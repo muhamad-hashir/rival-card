@@ -26,8 +26,25 @@ import type {
 // ============================================================================
 
 export const TURN_DURATION = 15;
+export const DEFENSE_REACTION_DURATION_MS = 6000;
 export const MATCH_DURATION_SECONDS = 180;
 export const MATCH_DURATION_MS = MATCH_DURATION_SECONDS * 1000;
+
+/**
+ * Computes remaining seconds in the 15s turn window after a reactive Shield defense
+ * so defense reaction time counts toward the defender's 15-second turn clock.
+ */
+export function computePostDefenseTurnDurationSeconds(
+  defenseStartedAtMs: number | null,
+  nowMs: number = Date.now(),
+  turnDurationSeconds: number = TURN_DURATION
+): number {
+  if (defenseStartedAtMs === null || !Number.isFinite(defenseStartedAtMs)) {
+    return turnDurationSeconds;
+  }
+  const elapsedSeconds = Math.max(0, Math.round((nowMs - defenseStartedAtMs) / 1000));
+  return Math.max(1, turnDurationSeconds - elapsedSeconds);
+}
 
 const TIMEOUT_TIER1_VALUES: ReadonlySet<CardValue> = new Set([
   'rival_swap',
@@ -975,7 +992,7 @@ function triggerOrApplyAttack(baseState: GameState, params: AttackResolutionPara
       attackType: params.attackType,
       drawPenalty: params.drawPenalty,
       mirrorBounceCount: 0,
-      expiresAt: Date.now() + 3000,
+      expiresAt: Date.now() + DEFENSE_REACTION_DURATION_MS,
       originalTargetIndex: params.targetIndex,
       pairCount: params.pairCount,
       defenseEventId: `def-${Date.now()}-${logCounter++}`,
@@ -1186,7 +1203,7 @@ export function resolveDefenseWithMirror(state: GameState, playerId: string): Ga
           attackType: defense.attackType,
           drawPenalty: defense.drawPenalty,
           mirrorBounceCount: 1,
-          expiresAt: Date.now() + 3000,
+          expiresAt: Date.now() + DEFENSE_REACTION_DURATION_MS,
           originalTargetIndex: defense.originalTargetIndex ?? defense.targetIndex,
           pairCount: defense.pairCount ?? 1,
           defenseEventId: `def-${Date.now()}-${logCounter++}`,

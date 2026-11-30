@@ -360,6 +360,19 @@ export function normalizeAnyAvatarKey(avatarId?: string | null): AnyAvatarKey | 
 }
 
 /**
+ * Normalizes a VIP Store Exclusive avatar ID ('robo_king', 'avatar_robo_king', etc.)
+ * or returns null for progression/unknown IDs.
+ */
+export function normalizeVipAvatarKey(avatarId?: string | null): VipAvatarKey | null {
+  if (!avatarId || typeof avatarId !== 'string') return null;
+  const cleaned = avatarId.trim().toLowerCase();
+  if (cleaned in VIP_AVATAR_ALIAS_MAP) {
+    return VIP_AVATAR_ALIAS_MAP[cleaned];
+  }
+  return null;
+}
+
+/**
  * Returns the strict progression AvatarOption for an unlocked/unlockable AvatarKey.
  */
 export function getProgressionAvatarConfig(key: AvatarKey): AvatarOption {
@@ -448,4 +461,53 @@ export function isAvatarUnlocked(
   if (DEFAULT_UNLOCKED_AVATARS.includes(key)) return true;
   if (!Array.isArray(unlockedAvatars)) return false;
   return unlockedAvatars.some((entry) => normalizeAvatarKey(entry) === key);
+}
+
+/**
+ * Checks whether a VIP Store Exclusive avatar is present in the unlocked list.
+ * VIP avatars are never unlocked for free by default.
+ */
+export function isVipAvatarUnlocked(
+  unlockedAvatars: readonly string[] | undefined,
+  avatarId: string
+): boolean {
+  const key = normalizeVipAvatarKey(avatarId);
+  if (!key || !Array.isArray(unlockedAvatars)) return false;
+  return unlockedAvatars.some((entry) => normalizeVipAvatarKey(entry) === key);
+}
+
+/**
+ * Checks whether either a progression avatar OR an IAP VIP avatar is unlocked.
+ */
+export function isAnyAvatarUnlocked(
+  unlockedAvatars: readonly string[] | undefined,
+  avatarId: string
+): boolean {
+  return (
+    isAvatarUnlocked(unlockedAvatars, avatarId) ||
+    isVipAvatarUnlocked(unlockedAvatars, avatarId)
+  );
+}
+
+/**
+ * Normalizes both progression avatars and unlocked VIP IAP avatars into deterministic catalog order.
+ */
+export function normalizeAllUnlockedAvatars(
+  rawUnlocked?: unknown,
+  equippedAvatarId?: string | null
+): AnyAvatarKey[] {
+  const progression = normalizeUnlockedAvatars(rawUnlocked, equippedAvatarId);
+  const vipSet = new Set<VipAvatarKey>();
+
+  if (Array.isArray(rawUnlocked)) {
+    for (const item of rawUnlocked) {
+      if (typeof item === 'string') {
+        const vipKey = normalizeVipAvatarKey(item);
+        if (vipKey) vipSet.add(vipKey);
+      }
+    }
+  }
+
+  const orderedVip = VIP_AVATAR_CATALOG.filter((v) => vipSet.has(v.id)).map((v) => v.id);
+  return [...progression, ...orderedVip];
 }

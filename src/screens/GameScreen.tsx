@@ -26,6 +26,7 @@ import {
   canPlayerCallRival,
   catchRival,
   chooseWildColor,
+  computePostDefenseTurnDurationSeconds,
   computeRemainingMsFromStart,
   createGame,
   declareRival,
@@ -695,7 +696,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       soundService.playRivalCallout();
       audioService.playRivalShout();
       hapticsService.rivalCallout();
-      showQuickBanner(`⚡ ${callerName || 'Opponent'} called RIVAL!`);
+      showQuickBanner(`${callerName || 'Opponent'} called RIVAL!`);
     },
     [myPlayer.id, showQuickBanner]
   );
@@ -1371,15 +1372,29 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [turnTimeRemaining, setTurnTimeRemaining] = useState<number>(TURN_DURATION);
   const turnTimerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const hasExecutedTimeoutRef = useRef<boolean>(false);
+  const defenseOpenedRef = useRef<{ eventId: string; startedAt: number } | null>(null);
+  const defenseCarryoverSecondsRef = useRef<number | null>(null);
 
-  // Conditions that pause the turn countdown
+  // Track when each Shield/Mirror reaction window opens so reaction time counts inside the 15s turn clock
+  useEffect(() => {
+    const defense = gameState.pendingDefense;
+    if (!defense) {
+      defenseOpenedRef.current = null;
+      return;
+    }
+    const eventId = defense.defenseEventId || `${defense.targetIndex}:${defense.expiresAt}`;
+    if (defenseOpenedRef.current?.eventId !== eventId) {
+      defenseOpenedRef.current = { eventId, startedAt: Date.now() };
+    }
+  }, [gameState.pendingDefense]);
+
+  // Conditions that pause the turn countdown (pendingDefense stays unpaused so Shield/Mirror time counts in 15s window)
   const isTimerPaused =
     isTutorial ||
     gameState.isGameOver ||
     isDealing ||
     isColorPickerOpen ||
     gameState.pendingColorChoice ||
-    Boolean(gameState.pendingDefense) ||
     gameState.privacyMask.isActive ||
     isLeaveModalOpen ||
     isModesModalOpen ||
@@ -1387,10 +1402,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     (!isOnlineMode && (isSettingsOpen || isHowToPlayOpen)) ||
     isReconnecting;
 
-  // Reset turn timer to 15s whenever the active player turn changes or game deals
+  // Reset turn timer to 15s (or remaining seconds after Shield defense) whenever turn changes
   useEffect(() => {
     hasExecutedTimeoutRef.current = false;
-    setTurnTimeRemaining(TURN_DURATION);
+    const carryover = defenseCarryoverSecondsRef.current;
+    defenseCarryoverSecondsRef.current = null;
+    setTurnTimeRemaining(carryover ?? TURN_DURATION);
   }, [gameState.currentTurnIndex, gameState.turnCount, gameState.gameMode, isDealing]);
 
   // Turn Countdown Interval (ticks every 1s when unpaused)
@@ -1431,7 +1448,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   // AFK Timeout Fallback Action (1v1 2-Missed-Turn Forfeit, 3-4P/2v2 AI Bot Takeover, or Offline AFK Auto-Play)
   const handleTimeoutFallback = useCallback(() => {
-    if (gameState.isGameOver || isDealing || gameState.privacyMask.isActive) return;
+    if (gameState.isGameOver || isDealing || gameState.privacyMask.isActive || gameState.pendingDefense) return;
 
     const timedOutPlayer = gameState.players[gameState.currentTurnIndex];
     if (!timedOutPlayer) return;
@@ -1526,7 +1543,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   // Watch for Turn Timeout trigger at 0s (immediate for local turn; 850ms grace for remote online turns)
   useEffect(() => {
-    if (turnTimeRemaining !== 0 || hasExecutedTimeoutRef.current || isTimerPaused) {
+    if (
+      turnTimeRemaining !== 0 ||
+      hasExecutedTimeoutRef.current ||
+      isTimerPaused ||
+      Boolean(gameState.pendingDefense)
+    ) {
       return;
     }
 
@@ -1549,6 +1571,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   }, [
     turnTimeRemaining,
     isTimerPaused,
+    gameState.pendingDefense,
     isOnlineMode,
     gameState.players,
     gameState.currentTurnIndex,
@@ -2532,9 +2555,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const handleDefenseUseShield = () => {
     if (!gameState.pendingDefense) return;
     try {
+      defenseCarryoverSecondsRef.current = computePostDefenseTurnDurationSeconds(
+        defenseOpenedRef.current?.startedAt ?? null,
+        Date.now(),
+        TURN_DURATION
+      );
       const nextState = resolveDefenseWithShield(gameState, myPlayer.id);
       commitGameState(nextState, `${myPlayer.name} blocked with Shield`);
     } catch (err: any) {
+      defenseCarryoverSecondsRef.current = null;
       hapticsService.invalidMove();
       soundService.playError();
       Alert.alert('Defense Error', err?.message || 'Unable to use Shield');
@@ -2794,8 +2823,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             triggerCardActionSfx(cardToStack.value, Boolean(chosenColor));
 
             const logMsg = playAsPair && pairCard
-              ? `⚡ ${currentPlayer.name} stacked pair of ${cardToStack.value}!`
-              : `⚡ ${currentPlayer.name} stacked ${cardToStack.value}!`;
+              ? `${currentPlayer.name} stacked pair of ${cardToStack.value}!`
+              : `${currentPlayer.name} stacked ${cardToStack.value}!`;
             commitGameState(nextState, logMsg);
             setIsBotProcessing(false);
             return;
@@ -3509,7 +3538,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
     commitGameState(nextState, `${myPlayer.name} declared RIVAL!`);
     if (isTutorial) {
-      showQuickBanner('⚡ RIVAL Called! Now play your second-to-last card!', 3500);
+      showQuickBanner('RIVAL Called! Now play your second-to-last card!', 3500);
     }
 
     if (catchTimerRef.current) {
@@ -4620,7 +4649,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         {Boolean(quickBannerMessage) && (
           <View style={styles.quickBannerOverlay} pointerEvents="none">
             <View style={styles.quickBannerBadge}>
-              <Text style={styles.quickBannerIcon}>⊘</Text>
               <Text style={styles.quickBannerText}>{quickBannerMessage}</Text>
             </View>
           </View>

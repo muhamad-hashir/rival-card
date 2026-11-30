@@ -15,10 +15,14 @@ import {
   DEFAULT_UNLOCKED_AVATARS,
   getAvatarConfig,
   getProgressionAvatarConfig,
+  isAnyAvatarUnlocked,
   isAvatarUnlocked,
+  isVipAvatarUnlocked,
+  normalizeAllUnlockedAvatars,
   normalizeAnyAvatarKey,
   normalizeAvatarKey,
   normalizeUnlockedAvatars,
+  normalizeVipAvatarKey,
 } from '../constants/avatars';
 
 export {
@@ -29,10 +33,14 @@ export {
   DEFAULT_UNLOCKED_AVATARS,
   getAvatarConfig,
   getProgressionAvatarConfig,
+  isAnyAvatarUnlocked,
   isAvatarUnlocked,
+  isVipAvatarUnlocked,
+  normalizeAllUnlockedAvatars,
   normalizeAnyAvatarKey,
   normalizeAvatarKey,
   normalizeUnlockedAvatars,
+  normalizeVipAvatarKey,
 };
 export type { AnyAvatarKey, AvatarKey, AvatarOption, VipAvatarKey, VipAvatarOption };
 
@@ -141,8 +149,8 @@ export function normalizePlayerStats(raw: any): PlayerStats {
 export interface PlayerProfile {
   id: string; // UUID generated on first run
   nickname: string; // defaults to "Player", user-editable
-  avatarId: string; // canonical AvatarKey (e.g. "fox", "bot", "dragon")
-  unlockedAvatars: AvatarKey[]; // permanently unlocked avatars (defaults to ['fox', 'bot'])
+  avatarId: string; // canonical AnyAvatarKey (e.g. "fox", "bot", "dragon", "robo_king")
+  unlockedAvatars: AnyAvatarKey[]; // permanently unlocked avatars (defaults to ['fox', 'bot'])
   level: number; // starts at 1
   currentXp: number; // starts at 0
   xpToNextLevel: number; // formula: level * 100
@@ -462,11 +470,15 @@ class PlayerProfileService {
         const gems = typeof best.gems === 'number' && best.gems >= 0 ? best.gems : 10;
         const isGuest = typeof best.isGuest === 'boolean' ? best.isGuest : true;
         const email = typeof best.email === 'string' && best.email ? best.email : undefined;
-        const normalizedAvatarId = normalizeAvatarKey(best.avatarId) || DEFAULT_AVATAR_ID;
-        const unlockedAvatars = normalizeUnlockedAvatars(
+        const unlockedAvatars = normalizeAllUnlockedAvatars(
           best.unlockedAvatars ?? best.unlocked_avatars,
-          normalizedAvatarId
+          best.avatarId
         );
+        const candidateAvatarId = normalizeAnyAvatarKey(best.avatarId);
+        const normalizedAvatarId =
+          candidateAvatarId && isAnyAvatarUnlocked(unlockedAvatars, candidateAvatarId)
+            ? candidateAvatarId
+            : DEFAULT_AVATAR_ID;
 
         this.cachedProfile = {
           id: typeof best.id === 'string' && best.id ? best.id : generateUUID(),
@@ -537,7 +549,7 @@ class PlayerProfileService {
    */
   public async updateAvatar(avatarId: string): Promise<PlayerProfile> {
     const current = await this.getProfile();
-    const normalizedKey = normalizeAvatarKey(avatarId);
+    const normalizedKey = normalizeAnyAvatarKey(avatarId);
 
     if (!normalizedKey) {
       const updated: PlayerProfile = {
@@ -553,8 +565,8 @@ class PlayerProfileService {
       return updated;
     }
 
-    // Guard against equipping locked avatars without unlocking them first
-    if (!isAvatarUnlocked(current.unlockedAvatars, normalizedKey)) {
+    // Guard against equipping locked progression or unpurchased VIP avatars
+    if (!isAnyAvatarUnlocked(current.unlockedAvatars, normalizedKey)) {
       return current;
     }
 
@@ -569,6 +581,60 @@ class PlayerProfileService {
       this.syncProfileToCloud(updated).catch(() => {});
     }
     return updated;
+  }
+
+  /**
+   * Grants a real-money IAP VIP Store Exclusive avatar unlock onto the player's profile
+   * (and optionally equips it immediately), persisting locally and syncing to Supabase.
+   * Distinct from `unlockAvatar`, which strictly enforces the Level + Coin/Gem progression ladder.
+   */
+  public async grantVipAvatarUnlock(
+    vipAvatarId: string,
+    options?: { equip?: boolean }
+  ): Promise<{
+    success: boolean;
+    newlyUnlocked: boolean;
+    profile: PlayerProfile;
+    error?: string;
+  }> {
+    const current = await this.getProfile();
+    const vipKey = normalizeVipAvatarKey(vipAvatarId);
+
+    if (!vipKey) {
+      return {
+        success: false,
+        newlyUnlocked: false,
+        profile: current,
+        error: 'Unknown VIP avatar.',
+      };
+    }
+
+    const wasAlreadyUnlocked = isVipAvatarUnlocked(current.unlockedAvatars, vipKey);
+    const shouldEquip = options?.equip ?? true;
+    const nextAvatarId = shouldEquip ? vipKey : current.avatarId;
+    const updatedUnlocked = normalizeAllUnlockedAvatars(
+      [...current.unlockedAvatars, vipKey],
+      nextAvatarId
+    );
+
+    const updated: PlayerProfile = {
+      ...current,
+      unlockedAvatars: updatedUnlocked,
+      avatarId: nextAvatarId,
+    };
+
+    this.cachedProfile = updated;
+    await persistProfile(updated);
+    this.notify();
+    if (!updated.isGuest) {
+      this.syncProfileToCloud(updated).catch(() => {});
+    }
+
+    return {
+      success: true,
+      newlyUnlocked: !wasAlreadyUnlocked,
+      profile: updated,
+    };
   }
 
   /**
@@ -712,7 +778,7 @@ class PlayerProfileService {
         email: profile.email || '',
         nickname: profile.nickname,
         avatar_id: profile.avatarId,
-        unlocked_avatars: normalizeUnlockedAvatars(profile.unlockedAvatars, profile.avatarId),
+        unlocked_avatars: normalizeAllUnlockedAvatars(profile.unlockedAvatars, profile.avatarId),
         level: profile.level,
         current_xp: profile.currentXp,
         xp_to_next_level: profile.xpToNextLevel,
@@ -1193,11 +1259,15 @@ class PlayerProfileService {
     const guestWins = currentGuest.stats?.wins || 0;
     const guestWinStreak = currentGuest.stats?.winStreak || 0;
     const guestNickname = currentGuest.nickname;
-    const guestAvatarId = normalizeAvatarKey(currentGuest.avatarId) || DEFAULT_AVATAR_ID;
-    const guestUnlockedAvatars = normalizeUnlockedAvatars(
+    const guestUnlockedAvatars = normalizeAllUnlockedAvatars(
       (currentGuest as any).unlockedAvatars ?? (currentGuest as any).unlocked_avatars,
-      guestAvatarId
+      currentGuest.avatarId
     );
+    const guestCandidateAvatar = normalizeAnyAvatarKey(currentGuest.avatarId);
+    const guestAvatarId =
+      guestCandidateAvatar && isAnyAvatarUnlocked(guestUnlockedAvatars, guestCandidateAvatar)
+        ? guestCandidateAvatar
+        : DEFAULT_AVATAR_ID;
 
     const authEmail = authUser.email?.trim().toLowerCase() || currentGuest.email;
     const authDisplayName =
@@ -1262,8 +1332,17 @@ class PlayerProfileService {
         ? (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak)
         : 0;
     const remoteNickname = remoteProfile?.nickname?.trim();
-    const remoteAvatarId = normalizeAvatarKey(remoteProfile?.avatar_id || remoteProfile?.avatarId);
     const remoteUnlockedRaw = remoteProfile?.unlocked_avatars ?? remoteProfile?.unlockedAvatars;
+    const remoteCandidateAvatar = normalizeAnyAvatarKey(
+      remoteProfile?.avatar_id || remoteProfile?.avatarId
+    );
+    const remoteAvatarId =
+      remoteCandidateAvatar &&
+      (normalizeAvatarKey(remoteCandidateAvatar) !== null ||
+        (Array.isArray(remoteUnlockedRaw) &&
+          isAnyAvatarUnlocked(remoteUnlockedRaw, remoteCandidateAvatar)))
+        ? remoteCandidateAvatar
+        : null;
 
     const hasRemoteProgress =
       Boolean(remoteProfile) &&
@@ -1288,7 +1367,7 @@ class PlayerProfileService {
           ? guestNickname
           : (authDisplayName ? authDisplayName.slice(0, 16) : (guestNickname || 'Player'));
 
-      const mergedUnlocked = normalizeUnlockedAvatars(
+      const mergedUnlocked = normalizeAllUnlockedAvatars(
         [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
         guestAvatarId
       );
@@ -1351,7 +1430,7 @@ class PlayerProfileService {
         }
 
         const resolvedAvatarId = remoteAvatarId || guestAvatarId || DEFAULT_AVATAR_ID;
-        const resolvedUnlocked = normalizeUnlockedAvatars(remoteUnlockedRaw, resolvedAvatarId);
+        const resolvedUnlocked = normalizeAllUnlockedAvatars(remoteUnlockedRaw, resolvedAvatarId);
 
         merged = {
           id: authUser.id,
@@ -1415,7 +1494,7 @@ class PlayerProfileService {
         }
 
         const mergedAvatarId = remoteAvatarId || guestAvatarId || DEFAULT_AVATAR_ID;
-        const mergedUnlocked = normalizeUnlockedAvatars(
+        const mergedUnlocked = normalizeAllUnlockedAvatars(
           [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
           mergedAvatarId
         );

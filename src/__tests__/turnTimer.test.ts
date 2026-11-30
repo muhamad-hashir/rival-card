@@ -1,8 +1,12 @@
 // src/__tests__/turnTimer.test.ts - Unit tests for 15-Second Turn Timer, AFK Auto-Play & Timeout Fallback
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
+  computePostDefenseTurnDurationSeconds,
   createGame,
+  DEFENSE_REACTION_DURATION_MS,
   isValidMove,
   isWildCard,
   getDominantColor,
@@ -277,5 +281,38 @@ describe('Pass & Play Mode Privacy Mask Pausing', () => {
     // Timer is paused while privacyMask.isActive is true
     const isTimerPaused = game.privacyMask.isActive;
     assert.strictEqual(isTimerPaused, true);
+  });
+
+  test('Shield & Mirror defense window is 6s and counts inside the 15s turn window', () => {
+    assert.strictEqual(DEFENSE_REACTION_DURATION_MS, 6000);
+
+    // 4s spent deciding Shield -> 11s remaining in 15s window
+    assert.strictEqual(computePostDefenseTurnDurationSeconds(10_000, 14_000, TURN_DURATION), 11);
+    // 6s spent deciding Shield -> 9s remaining in 15s window
+    assert.strictEqual(computePostDefenseTurnDurationSeconds(10_000, 16_000, TURN_DURATION), 9);
+    // Never drops below 1s
+    assert.strictEqual(computePostDefenseTurnDurationSeconds(10_000, 30_000, TURN_DURATION), 1);
+
+    const gameScreenSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/screens/GameScreen.tsx'),
+      'utf8'
+    );
+    assert.strictEqual(
+      gameScreenSrc.includes('quickBannerIcon}>⊘'),
+      false,
+      'Quick banner must not prepend hardcoded Skip symbol'
+    );
+    assert.strictEqual(
+      gameScreenSrc.includes('Boolean(gameState.pendingDefense) ||\n    gameState.privacyMask.isActive'),
+      false,
+      'Turn countdown must continue ticking during Shield/Mirror reaction window'
+    );
+
+    const defenseModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/DefenseReactionModal.tsx'),
+      'utf8'
+    );
+    assert.ok(defenseModalSrc.includes('DEFENSE_REACTION_DURATION_MS'));
+    assert.strictEqual(defenseModalSrc.includes('⚡ INCOMING'), false);
   });
 });

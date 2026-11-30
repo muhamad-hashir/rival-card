@@ -66,6 +66,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
               process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID.trim(),
           }
         : {}),
+      ...(process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY
+        ? {
+            EXPO_PUBLIC_REVENUECAT_ANDROID_KEY:
+              process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY.trim(),
+          }
+        : {}),
     },
   };
 };

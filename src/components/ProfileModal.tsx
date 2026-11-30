@@ -19,6 +19,7 @@ import {
   PlayerProfile,
   getAvatarConfig,
   isAvatarUnlocked,
+  normalizeAnyAvatarKey,
   normalizeAvatarKey,
   normalizePlayerStats,
   playerProfileService,
@@ -133,7 +134,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const currentLevel = activeProfile.level ?? 1;
   const currentCoins = activeProfile.coins ?? 250;
   const currentGems = activeProfile.gems ?? 10;
-  const equippedAvatarKey = normalizeAvatarKey(selectedAvatarId) || normalizeAvatarKey(activeProfile.avatarId) || 'fox';
+  const equippedAvatarKey =
+    normalizeAnyAvatarKey(selectedAvatarId) ||
+    normalizeAnyAvatarKey(activeProfile.avatarId) ||
+    'fox';
   const unlockedAvatarsList = activeProfile.unlockedAvatars ?? ['fox', 'bot'];
   const unlockedCount = AVATAR_OPTIONS.filter((a) => isAvatarUnlocked(unlockedAvatarsList, a.id)).length;
 

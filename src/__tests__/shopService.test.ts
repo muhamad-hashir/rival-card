@@ -344,6 +344,10 @@ describe('Streamlined Shop Catalog, Card Backs, Emotes & Currency Packs', () => 
     );
     assert.ok(shopModalSrc.includes('dualGemBadge'));
     assert.ok(shopModalSrc.includes('currentGems >= gemCost'));
+    assert.ok(
+      shopModalSrc.includes('{!isUnlocked && ('),
+      'Unlocked/equipped avatars must hide "Unlocks at Level X for Y Coins" description'
+    );
     assert.ok(profileModalSrc.includes('pendingUnlockAvatar.gemCost'));
     assert.ok(profileModalSrc.includes('missingGems'));
   });

@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import type { DefenseAttackType, PendingDefenseState } from '../types';
+import { DEFENSE_REACTION_DURATION_MS } from '../gameEngine';
 import {
   FONT_CARTOON_BOLD,
   FONT_CARTOON_HEAVY,
@@ -50,9 +51,9 @@ function getThreatCopy(attackType: DefenseAttackType, drawPenalty: number, mirro
   }
 
   return {
-    badge: `⚡ INCOMING ${threatLabel.toUpperCase()}!`,
+    badge: `INCOMING ${threatLabel.toUpperCase()}!`,
     title: `Incoming ${threatLabel}!`,
-    subtitle: 'React within 3s or take the hit.',
+    subtitle: `React within ${Math.round(DEFENSE_REACTION_DURATION_MS / 1000)}s or take the hit.`,
   };
 }
 
@@ -68,7 +69,9 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
   onTakeHit,
 }) => {
   const progressAnim = useRef(new Animated.Value(1)).current;
-  const [secondsLeft, setSecondsLeft] = useState('3.0s');
+  const [secondsLeft, setSecondsLeft] = useState(
+    `${(DEFENSE_REACTION_DURATION_MS / 1000).toFixed(1)}s`
+  );
 
   useEffect(() => {
     if (!visible || !pendingDefense) return;
@@ -79,7 +82,7 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
       return;
     }
 
-    const totalDuration = 3000;
+    const totalDuration = DEFENSE_REACTION_DURATION_MS;
     const remainingMs = Math.max(0, pendingDefense.expiresAt - Date.now());
     const initialFraction = Math.min(1, Math.max(0.05, remainingMs / totalDuration));
 

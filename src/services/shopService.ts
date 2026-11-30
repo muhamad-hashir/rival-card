@@ -1,6 +1,8 @@
 // src/services/shopService.ts - Cosmetics catalog, currency packs, inventory tracking, and purchasing service
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { playerProfileService } from './playerProfileService';
+import { getIapProductByShopItemId } from '../constants/iapProducts';
+import { iapService } from './iapService';
 import {
   AVATAR_CATALOG,
   DEFAULT_AVATAR_ID,
@@ -145,7 +147,9 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
       avatarKey: vip.id,
       name: vip.label,
       category: 'avatars',
-      price: { currency: 'gems', amount: 0 },
+      price: { currency: 'usd', amount: getIapProductByShopItemId(vip.shopId)?.fallbackAmountUsd ?? 1.99 },
+      usdPrice: getIapProductByShopItemId(vip.shopId)?.fallbackUsdPriceLabel ?? '$1.99 USD',
+      googlePlayProductId: getIapProductByShopItemId(vip.shopId)?.productId ?? `rivalcard_avatar_${vip.id}`,
       unlockType: 'iap',
       isRealMoneyExclusive: true,
       comingSoon: true,
@@ -302,7 +306,7 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
     description: 'Drop a stacked +4 or Rival Swap without holding back.',
   },
 
-  // --- COINS & GEMS PACKS (GOOGLE PLAY BILLING READY - COMING SOON v1.2.0) ---
+  // --- COINS & GEMS PACKS (GOOGLE PLAY BILLING READY) ---
   {
     id: 'pack_coins_starter',
     name: 'Starter Pouch',
@@ -311,7 +315,7 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
     usdPrice: '$0.99 USD',
     packType: 'coins',
     packAmount: 1500,
-    googlePlayProductId: 'com.hashir.rivalcard.coins_1500',
+    googlePlayProductId: 'rivalcard_coins_1500',
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
@@ -334,7 +338,7 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
     usdPrice: '$1.99 USD',
     packType: 'coins',
     packAmount: 3500,
-    googlePlayProductId: 'com.hashir.rivalcard.coins_3500',
+    googlePlayProductId: 'rivalcard_coins_3500',
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
@@ -357,7 +361,7 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
     usdPrice: '$2.99 USD',
     packType: 'coins',
     packAmount: 6000,
-    googlePlayProductId: 'com.hashir.rivalcard.coins_6000',
+    googlePlayProductId: 'rivalcard_coins_6000',
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
@@ -380,7 +384,7 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
     usdPrice: '$0.99 USD',
     packType: 'gems',
     packAmount: 30,
-    googlePlayProductId: 'com.hashir.rivalcard.gems_30',
+    googlePlayProductId: 'rivalcard_gems_30',
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
@@ -403,7 +407,7 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
     usdPrice: '$1.99 USD',
     packType: 'gems',
     packAmount: 75,
-    googlePlayProductId: 'com.hashir.rivalcard.gems_75',
+    googlePlayProductId: 'rivalcard_gems_75',
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
@@ -426,7 +430,7 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
     usdPrice: '$2.99 USD',
     packType: 'gems',
     packAmount: 130,
-    googlePlayProductId: 'com.hashir.rivalcard.gems_130',
+    googlePlayProductId: 'rivalcard_gems_130',
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
@@ -594,6 +598,32 @@ class ShopService {
       return { success: false, error: 'Item not found in catalog' };
     }
 
+    if (item.unlockType === 'iap') {
+      if (iapService.isIapConfigured()) {
+        const iapRes = await iapService.purchaseIapProduct(item.googlePlayProductId || item.id);
+        if (!iapRes.success) {
+          return {
+            success: false,
+            error: iapRes.error || iapRes.message,
+          };
+        }
+        const inventory = await this.getInventory();
+        return { success: true, inventory };
+      }
+
+      if (item.category === 'currency') {
+        return {
+          success: false,
+          error: IAP_UNAVAILABLE_MESSAGE,
+        };
+      }
+
+      return {
+        success: false,
+        error: 'Real-money Store & VIP packs coming in the next update!',
+      };
+    }
+
     if (item.category === 'currency') {
       return {
         success: false,
@@ -601,7 +631,7 @@ class ShopService {
       };
     }
 
-    if (item.isRealMoneyExclusive || item.comingSoon || item.unlockType === 'iap') {
+    if (item.isRealMoneyExclusive || item.comingSoon) {
       return {
         success: false,
         error: 'Real-money Store & VIP packs coming in the next update!',

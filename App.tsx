@@ -31,6 +31,7 @@ import { Asset } from 'expo-asset';
 import { audioService } from './src/services/audioService';
 import { soundService } from './src/services/soundService';
 import { adService } from './src/services/adService';
+import { iapService } from './src/services/iapService';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 let ExpoAudio: typeof import('expo-audio') | null = null;
@@ -138,6 +139,7 @@ function MainAppContent() {
         if (data?.session?.user) {
           await playerProfileService.migrateAndLinkGuestAccount(data.session.user);
           await playerProfileService.getProfile(true);
+          iapService.syncUser(data.session.user.id).catch(() => {});
         }
 
         // Re-enforce sticky fullscreen immersive mode after returning to the app from external email / browser intent
@@ -180,12 +182,14 @@ function MainAppContent() {
           try {
             await playerProfileService.migrateAndLinkGuestAccount(session.user);
             await playerProfileService.getProfile(true);
+            iapService.syncUser(session.user.id).catch(() => {});
           } catch (e) {
             console.warn('[App] onAuthStateChange migrate error:', e);
           }
         } else if (event === 'SIGNED_OUT') {
           try {
             await playerProfileService.getProfile(true);
+            iapService.syncUser(null).catch(() => {});
           } catch (e) {
             console.warn('[App] onAuthStateChange sign out error:', e);
           }
@@ -284,6 +288,7 @@ function MainAppContent() {
           setLoadProgress(70);
           setStatusText('Shuffling deck...');
         }
+        let bootUserId: string | null = null;
         try {
           const authRes = await Promise.race([
             supabase.auth.getSession().catch((authErr) => {
@@ -293,6 +298,7 @@ function MainAppContent() {
             new Promise<any>((res) => setTimeout(() => res({ data: { session: null }, error: null }), 1500)),
           ]);
           if (authRes?.data?.session?.user) {
+            bootUserId = authRes.data.session.user.id;
             await authService.syncAuthSessionToProfile(authRes.data.session.user);
           }
         } catch (supabaseErr) {
@@ -319,8 +325,9 @@ function MainAppContent() {
           console.warn('[RivalCard Boot] Audio engine initialization warning:', audioErr);
         }
 
-        // Preload Google AdMob SDK & ads silently in the background (never blocks boot or shows on launch)
+        // Preload Google AdMob SDK & initialize RevenueCat IAP silently in background
         adService.initialize().catch(() => {});
+        iapService.initialize(bootUserId).catch(() => {});
 
         // Step 4: Finalize & Ready Transition (Instantaneous once real resources resolve)
         if (isMounted) {

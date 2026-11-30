@@ -45,10 +45,16 @@ ehthumbs.db
 AGENT.md
 AGENTS.md
 .agent/
+.agents/
+.claude/
+.skills/
 .gemini/
 .impeccable/
+skills-lock.json
 card-previews/
 card-preview/
+promo-raw/
+promo-studio/
 *.aab
 *.apk
 *.keystore

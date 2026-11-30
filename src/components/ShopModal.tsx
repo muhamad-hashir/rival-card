@@ -26,10 +26,14 @@ import {
   playerProfileService,
   PlayerProfile,
   isAvatarUnlocked,
+  isVipAvatarUnlocked,
   normalizeAnyAvatarKey,
-  normalizeAvatarKey,
+  VipAvatarKey,
 } from '../services/playerProfileService';
+import { IapCatalogProduct, iapService } from '../services/iapService';
+import { getIapProductByShopItemId } from '../constants/iapProducts';
 import { AvatarIcon } from './AvatarIcon';
+import { ModalConfettiBurst } from './ModalConfettiBurst';
 import {
   FONT_CARTOON_BOLD,
   FONT_CARTOON_HEAVY,
@@ -97,6 +101,14 @@ export interface ShopModalProps {
   initialCategory?: ShopCategory;
 }
 
+interface PurchaseCelebrationState {
+  title: string;
+  subtitle: string;
+  badgeText: string;
+  icon: string;
+  unlockedAvatarId?: VipAvatarKey;
+}
+
 export const ShopModal: React.FC<ShopModalProps> = ({
   visible,
   onClose,
@@ -108,6 +120,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isWatchingAd, setIsWatchingAd] = useState(false);
+  const [iapEnabled, setIapEnabled] = useState<boolean>(() => iapService.isIapConfigured());
+  const [iapProductsById, setIapProductsById] = useState<Record<string, IapCatalogProduct>>({});
+  const [purchasingProductId, setPurchasingProductId] = useState<string | null>(null);
+  const [isRestoringPurchases, setIsRestoringPurchases] = useState(false);
+  const [celebration, setCelebration] = useState<PurchaseCelebrationState | null>(null);
   const [adCooldown, setAdCooldown] = useState<RewardedAdCooldownStatus>({
     placement: 'shop',
     canWatch: true,
@@ -120,14 +137,28 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const toastFadeAnim = useRef(new Animated.Value(0)).current;
 
-  // Sync inventory, profile, and rewarded ad cooldown on open and listen to changes
+  // Sync inventory, profile, live IAP products, and rewarded ad cooldown on open
   useEffect(() => {
     if (visible) {
       setSelectedCategory(initialCategory);
+      setIapEnabled(iapService.isIapConfigured());
       shopService.getInventory().then(setInventory);
       playerProfileService.getProfile().then(setProfile);
       adService.getRewardedAdCooldownStatus('shop').then(setAdCooldown).catch(() => {});
       adService.preloadRewardedAd();
+      iapService
+        .fetchStoreProducts()
+        .then((products) => {
+          const map: Record<string, IapCatalogProduct> = {};
+          for (const prod of products) {
+            map[prod.productId] = prod;
+          }
+          setIapProductsById(map);
+        })
+        .catch(() => {});
+    } else {
+      setCelebration(null);
+      setPurchasingProductId(null);
     }
   }, [visible, initialCategory]);
 
@@ -182,20 +213,130 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     }
   };
 
-  const handleBuyItem = async (item: ShopItem) => {
-    if (item.category === 'currency') {
+  const resolveIapDisplayPrice = (item: ShopItem): string => {
+    const productDef = getIapProductByShopItemId(item.id);
+    const sku = item.googlePlayProductId || productDef?.productId;
+    if (sku && iapProductsById[sku]?.displayPrice) {
+      return iapProductsById[sku].displayPrice;
+    }
+    return productDef?.fallbackDisplayPrice || item.usdPrice || `$${item.price.amount.toFixed(2)}`;
+  };
+
+  const handleBuyIapItem = async (item: ShopItem) => {
+    const productDef = getIapProductByShopItemId(item.id);
+    const productId = item.googlePlayProductId || productDef?.productId || item.id;
+
+    if (!iapEnabled) {
+      hapticsService.cardSnap();
+      showToast(
+        item.category === 'currency'
+          ? IAP_UNAVAILABLE_MESSAGE
+          : 'Real-money Store & VIP packs coming in the next update!'
+      );
+      return;
+    }
+
+    if (purchasingProductId || isRestoringPurchases) return;
+    hapticsService.cardSelection();
+    soundService.playCardSnap();
+    setPurchasingProductId(productId);
+
+    try {
+      const result = await iapService.purchaseIapProduct(productId);
+      if (result.cancelled) {
+        // Silent cancel per Play Billing UX guidelines
+        return;
+      }
+
+      if (result.success) {
+        if (result.profile) {
+          setProfile(result.profile);
+        }
+        const refreshedInv = await shopService.getInventory(true);
+        setInventory(refreshedInv);
+        hapticsService.victory();
+        soundService.playWinChime();
+
+        if (result.unlockedAvatarId) {
+          setCelebration({
+            title: `${item.name} Unlocked!`,
+            subtitle: 'Exclusive VIP Avatar added to your collection and equipped.',
+            badgeText: 'VIP EXCLUSIVE UNLOCKED',
+            icon: '👑',
+            unlockedAvatarId: result.unlockedAvatarId,
+          });
+        } else {
+          const badge =
+            (result.coinsAwarded ?? 0) > 0
+              ? `+${(result.coinsAwarded ?? 0).toLocaleString()} COINS`
+              : `+${(result.gemsAwarded ?? 0).toLocaleString()} GEMS`;
+          setCelebration({
+            title: `${item.name} Purchased!`,
+            subtitle: result.message,
+            badgeText: badge,
+            icon: item.previewStyle.emoji || '🎉',
+          });
+        }
+      } else {
+        hapticsService.cardSnap();
+        showToast(result.message || 'Purchase could not be completed.');
+      }
+    } catch {
+      showToast('Could not connect to Google Play Billing. Please try again.');
+    } finally {
+      setPurchasingProductId(null);
+    }
+  };
+
+  const handleRestorePurchases = async () => {
+    if (!iapEnabled) {
       hapticsService.cardSnap();
       showToast(IAP_UNAVAILABLE_MESSAGE);
       return;
     }
+    if (isRestoringPurchases || purchasingProductId) return;
 
-    if (item.isRealMoneyExclusive || item.comingSoon || item.unlockType === 'iap') {
-      hapticsService.cardSnap();
-      showToast('Real-money Store & VIP packs coming in the next update!');
+    hapticsService.cardSelection();
+    soundService.playCardSnap();
+    setIsRestoringPurchases(true);
+
+    try {
+      const result = await iapService.restoreIapPurchases();
+      if (result.profile) {
+        setProfile(result.profile);
+      }
+      const refreshedInv = await shopService.getInventory(true);
+      setInventory(refreshedInv);
+
+      if (result.success && result.restoredAvatarIds.length > 0) {
+        hapticsService.victory();
+        soundService.playWinChime();
+        setCelebration({
+          title: 'VIP Purchases Restored!',
+          subtitle: `${result.restoredAvatarIds.length} exclusive VIP Avatar${
+            result.restoredAvatarIds.length === 1 ? '' : 's'
+          } restored to your account.`,
+          badgeText: `${result.restoredAvatarIds.length} RESTORED`,
+          icon: '✨',
+          unlockedAvatarId: result.restoredAvatarIds[0],
+        });
+      } else {
+        showToast(result.message);
+      }
+    } catch {
+      showToast('Could not restore purchases. Please try again.');
+    } finally {
+      setIsRestoringPurchases(false);
+    }
+  };
+
+  const handleBuyItem = async (item: ShopItem) => {
+    if (item.unlockType === 'iap' || item.category === 'currency' || item.isRealMoneyExclusive) {
+      await handleBuyIapItem(item);
       return;
     }
 
-    if (item.purchasesUnavailable || item.isLocked) {
+    if (item.comingSoon || item.purchasesUnavailable || item.isLocked) {
       hapticsService.cardSnap();
       showToast('Store testing mode: Premium unlocks will be available at global launch!');
       return;
@@ -318,7 +459,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const currentLevel = profile?.level ?? 1;
   const currentCoins = profile?.coins ?? 250;
   const currentGems = profile?.gems ?? 10;
-  const equippedAvatarKey = normalizeAvatarKey(profile?.avatarId) || 'fox';
+  const equippedAvatarKey = normalizeAnyAvatarKey(profile?.avatarId) || 'fox';
   const unlockedAvatars = profile?.unlockedAvatars ?? ['fox', 'bot'];
 
   return (
@@ -461,49 +602,102 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           >
             {selectedCategory === 'avatars' ? (
               <>
-                {/* VIP Real-Money Store Exclusives (Coming Soon v1.2.0) */}
+                {/* VIP Real-Money Store Exclusives */}
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionHeaderTitle}>👑 VIP STORE EXCLUSIVES</Text>
-                  <View style={styles.vipSeasonPill}>
-                    <Text style={styles.vipSeasonPillText}>COMING SOON • v1.2.0</Text>
+                  <View
+                    style={[
+                      styles.vipSeasonPill,
+                      iapEnabled && styles.vipSeasonPillLive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.vipSeasonPillText,
+                        iapEnabled && styles.vipSeasonPillLiveText,
+                      ]}
+                    >
+                      {iapEnabled ? 'GOOGLE PLAY LIVE' : 'COMING SOON • v1.2.0'}
+                    </Text>
                   </View>
                 </View>
 
                 <View style={styles.itemsGridContent}>
-                  {vipAvatarItems.map((item) => (
-                    <View
-                      key={item.id}
-                      style={[styles.itemCard, styles.vipItemCard]}
-                      testID={`shop-item-${item.id}`}
-                    >
-                      <View style={styles.vipCrownTag}>
-                        <Text style={styles.vipCrownTagText}>VIP EXCLUSIVE</Text>
-                      </View>
+                  {vipAvatarItems.map((item) => {
+                    const vipKey = (item.avatarKey || item.id) as VipAvatarKey;
+                    const productDef = getIapProductByShopItemId(item.id);
+                    const productId = item.googlePlayProductId || productDef?.productId || item.id;
+                    const isVipUnlocked = isVipAvatarUnlocked(unlockedAvatars, vipKey);
+                    const isVipEquipped = isVipUnlocked && equippedAvatarKey === vipKey;
+                    const isItemPurchasing = purchasingProductId === productId;
+                    const displayPrice = resolveIapDisplayPrice(item);
 
-                      <ItemPreviewBox item={item} />
+                    return (
+                      <View
+                        key={item.id}
+                        style={[styles.itemCard, styles.vipItemCard]}
+                        testID={`shop-item-${item.id}`}
+                      >
+                        <View style={styles.vipCrownTag}>
+                          <Text style={styles.vipCrownTagText}>VIP EXCLUSIVE</Text>
+                        </View>
 
-                      <Text style={styles.itemTitle} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      {item.description ? (
-                        <Text style={styles.itemDescription} numberOfLines={2}>
-                          {item.description}
+                        <ItemPreviewBox item={item} />
+
+                        <Text style={styles.itemTitle} numberOfLines={1}>
+                          {item.name}
                         </Text>
-                      ) : null}
+                        {!isVipUnlocked && item.description ? (
+                          <Text style={styles.itemDescription} numberOfLines={2}>
+                            {item.description}
+                          </Text>
+                        ) : null}
 
-                      <View style={styles.itemActionWrapper}>
-                        <TactileButton
-                          onPress={() => handleBuyItem(item)}
-                          style={styles.comingSoonBtn}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${item.name} Coming Soon VIP Exclusive`}
-                          testID={`item-coming-soon-${item.id}`}
-                        >
-                          <Text style={styles.comingSoonBtnText}>COMING SOON</Text>
-                        </TactileButton>
+                        <View style={styles.itemActionWrapper}>
+                          {isVipEquipped ? (
+                            <View style={styles.equippedBadge} testID={`item-equipped-${item.id}`}>
+                              <Text style={styles.equippedBadgeText}>✓ EQUIPPED</Text>
+                            </View>
+                          ) : isVipUnlocked ? (
+                            <TactileButton
+                              onPress={() => handleEquipProgressionAvatar(item)}
+                              style={styles.equipBtn}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Equip ${item.name}`}
+                              testID={`item-equip-btn-${item.id}`}
+                            >
+                              <Text style={styles.equipBtnText}>EQUIP</Text>
+                            </TactileButton>
+                          ) : iapEnabled ? (
+                            <TactileButton
+                              onPress={() => handleBuyItem(item)}
+                              disabled={Boolean(purchasingProductId) || isRestoringPurchases}
+                              style={styles.vipBuyBtn}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Buy ${item.name} for ${displayPrice}`}
+                              testID={`item-iap-btn-${item.id}`}
+                            >
+                              {isItemPurchasing ? (
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                              ) : (
+                                <Text style={styles.vipBuyBtnText}>👑 {displayPrice}</Text>
+                              )}
+                            </TactileButton>
+                          ) : (
+                            <TactileButton
+                              onPress={() => handleBuyItem(item)}
+                              style={styles.comingSoonBtn}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${item.name} Coming Soon VIP Exclusive`}
+                              testID={`item-coming-soon-${item.id}`}
+                            >
+                              <Text style={styles.comingSoonBtnText}>COMING SOON</Text>
+                            </TactileButton>
+                          )}
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
 
                 {/* Level + Coin Unlockable Avatars (Excludes Guest Fox & Guest Bot starters) */}
@@ -533,11 +727,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         <Text style={styles.itemTitle} numberOfLines={1}>
                           {item.name}
                         </Text>
-                        <Text style={styles.itemDescription} numberOfLines={2}>
-                          {isLevelLocked
-                            ? `Reach Level ${reqLevel} to unlock`
-                            : item.description}
-                        </Text>
+                        {!isUnlocked && (
+                          <Text style={styles.itemDescription} numberOfLines={2}>
+                            {isLevelLocked
+                              ? `Reach Level ${reqLevel} to unlock`
+                              : item.description}
+                          </Text>
+                        )}
 
                         <View style={styles.itemActionWrapper}>
                           {isEquipped ? (
@@ -600,113 +796,185 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               </>
             ) : selectedCategory === 'currency' ? (
               <>
-                <View style={styles.treasuryNoticeBanner}>
-                  <Text style={styles.treasuryNoticeTitle}>
-                    🚀 GOOGLE PLAY BILLING • COMING SOON (v1.2.0)
+                <View
+                  style={[
+                    styles.treasuryNoticeBanner,
+                    iapEnabled && styles.treasuryLiveBanner,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.treasuryNoticeTitle,
+                      iapEnabled && styles.treasuryLiveTitle,
+                    ]}
+                  >
+                    {iapEnabled
+                      ? '🔒 SECURED BY GOOGLE PLAY BILLING'
+                      : '🚀 GOOGLE PLAY BILLING • COMING SOON (v1.2.0)'}
                   </Text>
-                  <Text style={styles.treasuryNoticeSubtitle}>
-                    Payments enabled after launch. Preview upcoming Coin & Gem bundles below.
+                  <Text
+                    style={[
+                      styles.treasuryNoticeSubtitle,
+                      iapEnabled && styles.treasuryLiveSubtitle,
+                    ]}
+                  >
+                    {iapEnabled
+                      ? 'Coins & Gems credit immediately to your profile and cloud save.'
+                      : 'Payments enabled after launch. Preview upcoming Coin & Gem bundles below.'}
                   </Text>
                 </View>
 
                 {/* Coin Packs Section */}
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionHeaderTitle}>🪙 COIN PACKS</Text>
-                  <View style={styles.vipSeasonPill}>
-                    <Text style={styles.vipSeasonPillText}>COMING SOON</Text>
+                  <View style={[styles.vipSeasonPill, iapEnabled && styles.vipSeasonPillLive]}>
+                    <Text
+                      style={[
+                        styles.vipSeasonPillText,
+                        iapEnabled && styles.vipSeasonPillLiveText,
+                      ]}
+                    >
+                      {iapEnabled ? 'INSTANT CREDIT' : 'COMING SOON'}
+                    </Text>
                   </View>
                 </View>
 
                 <View style={styles.itemsGridContent}>
-                  {coinPackItems.map((item) => (
-                    <View
-                      key={item.id}
-                      style={[styles.itemCard, styles.coinPackCard]}
-                      testID={`shop-item-${item.id}`}
-                    >
-                      <View style={styles.comingSoonTag}>
-                        <Text style={styles.comingSoonTagText}>COMING SOON</Text>
-                      </View>
+                  {coinPackItems.map((item) => {
+                    const productDef = getIapProductByShopItemId(item.id);
+                    const productId = item.googlePlayProductId || productDef?.productId || item.id;
+                    const isItemPurchasing = purchasingProductId === productId;
+                    const displayPrice = resolveIapDisplayPrice(item);
 
-                      <ItemPreviewBox item={item} />
-
-                      <Text style={styles.itemTitle} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      {item.description ? (
-                        <Text style={styles.itemDescription} numberOfLines={2}>
-                          {item.description}
-                        </Text>
-                      ) : null}
-
-                      <View style={styles.itemActionWrapper}>
-                        <TactileButton
-                          onPress={() => handleBuyItem(item)}
-                          style={styles.usdPriceBtn}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`}
-                          testID={`item-iap-btn-${item.id}`}
-                        >
-                          <Text style={styles.usdPriceBtnText}>
-                            {item.usdPrice || `$${item.price.amount.toFixed(2)} USD`}
+                    return (
+                      <View
+                        key={item.id}
+                        style={[styles.itemCard, styles.coinPackCard]}
+                        testID={`shop-item-${item.id}`}
+                      >
+                        <View style={styles.comingSoonTag}>
+                          <Text style={styles.comingSoonTagText}>
+                            {iapEnabled ? 'COIN PACK' : 'COMING SOON'}
                           </Text>
-                        </TactileButton>
-                        <Text style={styles.paymentsLaunchCaption}>
-                          Payments enabled after launch
+                        </View>
+
+                        <ItemPreviewBox item={item} />
+
+                        <Text style={styles.itemTitle} numberOfLines={1}>
+                          {item.name}
                         </Text>
+                        {item.description ? (
+                          <Text style={styles.itemDescription} numberOfLines={2}>
+                            {item.description}
+                          </Text>
+                        ) : null}
+
+                        <View style={styles.itemActionWrapper}>
+                          <TactileButton
+                            onPress={() => handleBuyItem(item)}
+                            disabled={iapEnabled && (Boolean(purchasingProductId) || isRestoringPurchases)}
+                            style={styles.usdPriceBtn}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              iapEnabled
+                                ? `Buy ${item.name} for ${displayPrice}`
+                                : `${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`
+                            }
+                            testID={`item-iap-btn-${item.id}`}
+                          >
+                            {isItemPurchasing ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <Text style={styles.usdPriceBtnText}>
+                                {iapEnabled
+                                  ? displayPrice
+                                  : item.usdPrice || `$${item.price.amount.toFixed(2)} USD`}
+                              </Text>
+                            )}
+                          </TactileButton>
+                          {!iapEnabled && (
+                            <Text style={styles.paymentsLaunchCaption}>
+                              Payments enabled after launch
+                            </Text>
+                          )}
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
 
                 {/* Gem Packs Section */}
                 <View style={[styles.sectionHeaderRow, { marginTop: 10 }]}>
                   <Text style={styles.sectionHeaderTitle}>💎 GEM PACKS</Text>
                   <View style={styles.gemPackHeaderPill}>
-                    <Text style={styles.gemPackHeaderPillText}>v1.2.0</Text>
+                    <Text style={styles.gemPackHeaderPillText}>
+                      {iapEnabled ? 'INSTANT CREDIT' : 'v1.2.0'}
+                    </Text>
                   </View>
                 </View>
 
                 <View style={styles.itemsGridContent}>
-                  {gemPackItems.map((item) => (
-                    <View
-                      key={item.id}
-                      style={[styles.itemCard, styles.gemPackCard]}
-                      testID={`shop-item-${item.id}`}
-                    >
-                      <View style={styles.comingSoonTagGem}>
-                        <Text style={styles.comingSoonTagGemText}>COMING SOON</Text>
-                      </View>
+                  {gemPackItems.map((item) => {
+                    const productDef = getIapProductByShopItemId(item.id);
+                    const productId = item.googlePlayProductId || productDef?.productId || item.id;
+                    const isItemPurchasing = purchasingProductId === productId;
+                    const displayPrice = resolveIapDisplayPrice(item);
 
-                      <ItemPreviewBox item={item} />
-
-                      <Text style={styles.itemTitle} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      {item.description ? (
-                        <Text style={styles.itemDescription} numberOfLines={2}>
-                          {item.description}
-                        </Text>
-                      ) : null}
-
-                      <View style={styles.itemActionWrapper}>
-                        <TactileButton
-                          onPress={() => handleBuyItem(item)}
-                          style={styles.usdPriceBtnGem}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`}
-                          testID={`item-iap-btn-${item.id}`}
-                        >
-                          <Text style={styles.usdPriceBtnText}>
-                            {item.usdPrice || `$${item.price.amount.toFixed(2)} USD`}
+                    return (
+                      <View
+                        key={item.id}
+                        style={[styles.itemCard, styles.gemPackCard]}
+                        testID={`shop-item-${item.id}`}
+                      >
+                        <View style={styles.comingSoonTagGem}>
+                          <Text style={styles.comingSoonTagGemText}>
+                            {iapEnabled ? 'GEM PACK' : 'COMING SOON'}
                           </Text>
-                        </TactileButton>
-                        <Text style={styles.paymentsLaunchCaption}>
-                          Payments enabled after launch
+                        </View>
+
+                        <ItemPreviewBox item={item} />
+
+                        <Text style={styles.itemTitle} numberOfLines={1}>
+                          {item.name}
                         </Text>
+                        {item.description ? (
+                          <Text style={styles.itemDescription} numberOfLines={2}>
+                            {item.description}
+                          </Text>
+                        ) : null}
+
+                        <View style={styles.itemActionWrapper}>
+                          <TactileButton
+                            onPress={() => handleBuyItem(item)}
+                            disabled={iapEnabled && (Boolean(purchasingProductId) || isRestoringPurchases)}
+                            style={styles.usdPriceBtnGem}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              iapEnabled
+                                ? `Buy ${item.name} for ${displayPrice}`
+                                : `${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`
+                            }
+                            testID={`item-iap-btn-${item.id}`}
+                          >
+                            {isItemPurchasing ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <Text style={styles.usdPriceBtnText}>
+                                {iapEnabled
+                                  ? displayPrice
+                                  : item.usdPrice || `$${item.price.amount.toFixed(2)} USD`}
+                              </Text>
+                            )}
+                          </TactileButton>
+                          {!iapEnabled && (
+                            <Text style={styles.paymentsLaunchCaption}>
+                              Payments enabled after launch
+                            </Text>
+                          )}
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
               </>
             ) : (
@@ -790,6 +1058,58 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               </View>
             )}
           </ScrollView>
+
+          {/* Store Footer: Restore Purchases (shown cleanly when IAP billing is configured) */}
+          {iapEnabled && (
+            <View style={styles.shopFooterRow}>
+              <TactileButton
+                onPress={handleRestorePurchases}
+                disabled={isRestoringPurchases || Boolean(purchasingProductId)}
+                style={styles.restorePurchasesBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Restore Purchases"
+                testID="shop-restore-purchases-btn"
+              >
+                {isRestoringPurchases ? (
+                  <ActivityIndicator size="small" color="#4338CA" />
+                ) : (
+                  <Text style={styles.restorePurchasesText}>↺ Restore Purchases</Text>
+                )}
+              </TactileButton>
+            </View>
+          )}
+
+          {/* Purchase Success Celebration Overlay */}
+          {celebration && (
+            <View style={styles.celebrationOverlay} testID="shop-purchase-celebration">
+              <ModalConfettiBurst active={Boolean(celebration)} />
+              <View style={styles.celebrationCard}>
+                <View style={styles.celebrationBadge}>
+                  <Text style={styles.celebrationBadgeText}>{celebration.badgeText}</Text>
+                </View>
+                {celebration.unlockedAvatarId ? (
+                  <AvatarIcon
+                    avatarId={celebration.unlockedAvatarId}
+                    size={84}
+                    style={{ marginVertical: 10 }}
+                  />
+                ) : (
+                  <Text style={styles.celebrationEmoji}>{celebration.icon}</Text>
+                )}
+                <Text style={styles.celebrationTitle}>{celebration.title}</Text>
+                <Text style={styles.celebrationSubtitle}>{celebration.subtitle}</Text>
+                <TactileButton
+                  onPress={() => setCelebration(null)}
+                  style={styles.celebrationDoneBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Awesome"
+                  testID="shop-celebration-done-btn"
+                >
+                  <Text style={styles.celebrationDoneBtnText}>AWESOME!</Text>
+                </TactileButton>
+              </View>
+            </View>
+          )}
         </View>
       </View>
     </Modal>
@@ -1175,6 +1495,13 @@ const styles = StyleSheet.create({
     color: '#5B21B6',
     letterSpacing: 0.4,
   },
+  vipSeasonPillLive: {
+    backgroundColor: '#DCFCE7',
+    borderColor: '#86EFAC',
+  },
+  vipSeasonPillLiveText: {
+    color: '#15803D',
+  },
   gemPackHeaderPill: {
     backgroundColor: '#E0F2FE',
     borderWidth: 1.5,
@@ -1225,6 +1552,138 @@ const styles = StyleSheet.create({
     color: '#B45309',
     textAlign: 'center',
     marginTop: 2,
+  },
+  treasuryLiveBanner: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#6EE7B7',
+  },
+  treasuryLiveTitle: {
+    color: '#047857',
+  },
+  treasuryLiveSubtitle: {
+    color: '#065F46',
+  },
+  vipBuyBtn: {
+    width: '100%',
+    backgroundColor: '#4F46E5',
+    borderBottomWidth: 3.5,
+    borderColor: '#3730A3',
+    borderRadius: 14,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#4338CA',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  vipBuyBtnText: {
+    ...FONT_CARTOON_HEAVY,
+    fontSize: 11,
+    color: '#FDE047',
+    letterSpacing: 0.4,
+  },
+  shopFooterRow: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1.5,
+    borderTopColor: '#E2D9C8',
+    alignItems: 'center',
+  },
+  restorePurchasesBtn: {
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1.5,
+    borderColor: '#C7D2FE',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    minWidth: 158,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restorePurchasesText: {
+    ...FONT_CARTOON_HEAVY,
+    fontSize: 11,
+    color: '#4338CA',
+    letterSpacing: 0.4,
+  },
+  celebrationOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    borderRadius: 21,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    zIndex: 40,
+  },
+  celebrationCard: {
+    width: '100%',
+    maxWidth: 310,
+    backgroundColor: '#FFFDF7',
+    borderRadius: 22,
+    borderWidth: 3,
+    borderColor: '#FACC15',
+    padding: 20,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 10,
+    zIndex: 35,
+  },
+  celebrationBadge: {
+    backgroundColor: '#312E81',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    marginBottom: 8,
+  },
+  celebrationBadgeText: {
+    ...FONT_CARTOON_HEAVY,
+    fontSize: 10,
+    color: '#FDE047',
+    letterSpacing: 0.7,
+  },
+  celebrationEmoji: {
+    fontSize: 52,
+    marginVertical: 8,
+  },
+  celebrationTitle: {
+    ...FONT_CARTOON_HEAVY,
+    fontSize: 18,
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  celebrationSubtitle: {
+    ...FONT_CARTOON_REGULAR,
+    fontSize: 12.5,
+    color: '#475569',
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  celebrationDoneBtn: {
+    width: '100%',
+    minWidth: 190,
+    backgroundColor: '#10B981',
+    borderBottomWidth: 4,
+    borderColor: '#047857',
+    borderRadius: 16,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  celebrationDoneBtnText: {
+    ...FONT_CARTOON_HEAVY,
+    fontSize: 14,
+    color: '#FFFFFF',
+    letterSpacing: 0.6,
   },
   vipItemCard: {
     backgroundColor: '#FFFDF5',
