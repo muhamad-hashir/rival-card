@@ -53,5 +53,10 @@ describe('Special Cards 4-Portion Catalogue Modal', () => {
 
     const mirror = SPECIAL_CARDS_CATALOG.find((c) => c.key === 'mirror')!;
     assert.ok(mirror.details.some((d) => d.description.includes('Counter-Mirror')));
+    assert.ok(mirror.details.some((d) => d.description.includes('+2') && d.description.includes('+4')));
+    assert.ok(
+      mirror.details.some((d) => d.description.includes('does not trigger on Skip')),
+      'Mirror catalog description must state Skip does not trigger Mirror'
+    );
   });
 });

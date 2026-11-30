@@ -126,7 +126,7 @@ export interface SeriesState {
   endedReason?: string;
 }
 
-export type DefenseAttackType = 'draw2' | 'wild_draw4' | 'skip' | 'mute' | 'rival_swap';
+export type DefenseAttackType = 'draw2' | 'wild_draw4';
 
 export interface PendingDefenseState {
   attackerIndex: number;
@@ -134,7 +134,7 @@ export interface PendingDefenseState {
   attackType: DefenseAttackType;
   drawPenalty: number; // e.g. 2, 4, or stacked total like 6/8
   mirrorBounceCount: number; // 0 = initial attack, 1 = reflected once (allows 1 Counter-Mirror)
-  expiresAt: number; // Date.now() + 3000
+  expiresAt: number;
   originalTargetIndex?: number;
   pairCount?: number;
   defenseEventId?: string;

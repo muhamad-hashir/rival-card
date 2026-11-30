@@ -4602,7 +4602,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   defense.attackType,
                   defense.mirrorBounceCount
                 )}
-                canUseMirror={canDefendWithMirror(myPlayer.hand, defense.mirrorBounceCount)}
+                canUseMirror={canDefendWithMirror(
+                  myPlayer.hand,
+                  defense.attackType,
+                  defense.mirrorBounceCount
+                )}
                 tutorialAllowedAction={
                   isTutorial
                     ? tutorialGuide?.targetControl === 'defense_shield'

@@ -59,21 +59,17 @@ describe('Interactive Tutorial Progression, One-Time Reward & Stat Isolation', (
     state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pBlue7.id);
     state = executeTutorialBotStep(state); // CoachBot plays Blue 2
 
-    // Step 3: Special Card #1 - Rival Swap (with color selection + CoachBot accepting swap)
+    // Step 3: Special Card #1 - Rival Swap executes immediately and advances to CoachBot
     guide = getTutorialStepGuide(state);
     assert.strictEqual(guide.id, 'rival_swap');
     assert.strictEqual(guide.stepNumber, 3);
     assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.pSwap.id);
     state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pSwap.id, { chosenColor: 'blue' });
-    // While CoachBot's swap defense reaction is pending, never flash Step 9/11 ("call_rival")!
-    const swapWaitGuide = getTutorialStepGuide(state);
-    assert.strictEqual(swapWaitGuide.targetControl, 'wait_bot');
-    assert.strictEqual(swapWaitGuide.stepNumber, 0);
-    assert.strictEqual(swapWaitGuide.title, 'CoachBot Turn');
-    state = executeTutorialBotStep(state); // CoachBot declines defense -> Swap executes cleanly!
+    assert.strictEqual(state.pendingDefense, null);
     const botWaitGuide = getTutorialStepGuide(state);
     assert.strictEqual(botWaitGuide.targetControl, 'wait_bot');
     assert.strictEqual(botWaitGuide.stepNumber, 0);
+    assert.strictEqual(botWaitGuide.title, 'CoachBot Turn');
     state = executeTutorialBotStep(state); // CoachBot attacks with +2 -> triggers Shield defense!
 
     // Step 4: Special Card #2 - Shield reactive block vs Draw Two (+2)
@@ -220,7 +216,6 @@ describe('Interactive Tutorial Progression, One-Time Reward & Stat Isolation', (
     state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pBlue7.id);
     state = executeTutorialBotStep(state);
     state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pSwap.id, { chosenColor: 'blue' });
-    state = executeTutorialBotStep(state);
     state = executeTutorialBotStep(state);
     state = resolveDefenseWithShield(state, TUTORIAL_PLAYER_ID);
     state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cBlueDraw2.id);

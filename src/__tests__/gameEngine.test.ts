@@ -23,6 +23,8 @@ import {
   getDominantColor,
   getCardSwapStrength,
   selectSwapTargetIndex,
+  canDefendWithMirror,
+  canDefendWithShield,
   resolveDefenseWithShield,
   resolveDefenseWithMirror,
   resolveDefenseTakeHit,
@@ -617,8 +619,16 @@ describe('Shield & Mirror Wild + Reactive Defense Mechanics', () => {
     assert.ok(stackState.lastDefenseBanner?.message.includes('blocked +6 with Shield'));
   });
 
-  test('3. Reactive Mirror reflects +4, Skip, Mute, and Rival Swap back onto the attacker', () => {
-    // A: Mirror reflects +4
+  test('3. Reactive Mirror reflects +2 and +4 draw attacks back onto the attacker, while Skip/Double Skip/Mute/Rival Swap resolve immediately without a Mirror window', () => {
+    // A: Helper checks strictly allow only draw2 & wild_draw4
+    const mirrorHand: Card[] = [{ id: 'mi_chk', color: 'wild', value: 'mirror', scoreValue: 50 }];
+    assert.equal(canDefendWithMirror(mirrorHand, 'draw2', 0), true);
+    assert.equal(canDefendWithMirror(mirrorHand, 'wild_draw4', 0), true);
+    assert.equal(canDefendWithMirror(mirrorHand, 'draw2', 1), true);
+    assert.equal(canDefendWithMirror(mirrorHand, 'draw2', 2), false);
+    assert.equal(canDefendWithShield(mirrorHand, 'draw2', 0), false);
+
+    // B: Mirror reflects +4
     let wd4State = makeDefenseTestGame(3);
     wd4State.players[0].hand = [
       { id: 'p0_wd4', color: 'wild', value: 'wild_draw4', scoreValue: 50 },
@@ -638,7 +648,28 @@ describe('Shield & Mirror Wild + Reactive Defense Mechanics', () => {
     assert.equal(wd4State.players[0].hand.length, 5, 'Attacker P0 drew 4 reflected cards (1 + 4)');
     assert.equal(wd4State.players[1].hand.length, 1, 'Defender P1 spent Mirror and drew 0 cards');
 
-    // B: Mirror reflects Skip back onto attacker (so Defender P1 gets to play instead of being skipped)
+    // C: Mirror reflects +2 back onto attacker
+    let d2State = makeDefenseTestGame(3);
+    d2State.players[0].hand = [
+      { id: 'p0_d2', color: 'red', value: 'draw2', scoreValue: 20 },
+      { id: 'p0_r1', color: 'red', value: '1', scoreValue: 1 },
+    ];
+    d2State.players[1].hand = [
+      { id: 'p1_mi', color: 'wild', value: 'mirror', scoreValue: 50 },
+      { id: 'p1_b2', color: 'blue', value: '2', scoreValue: 2 },
+    ];
+    d2State.players[2].hand = [{ id: 'p2_g1', color: 'green', value: '1', scoreValue: 1 }];
+
+    d2State = playCard(d2State, 'p0', 'p0_d2');
+    assert.equal(d2State.pendingDefense?.attackType, 'draw2');
+    assert.equal(d2State.pendingDefense?.drawPenalty, 2);
+    d2State = resolveDefenseWithMirror(d2State, 'p1');
+    assert.equal(d2State.pendingDefense, null);
+    assert.equal(d2State.players[0].hand.length, 3, 'Attacker P0 drew 2 reflected cards (1 + 2)');
+    assert.equal(d2State.players[1].hand.length, 1, 'Defender P1 spent Mirror and drew 0 cards');
+    assert.equal(d2State.currentTurnIndex, 1, 'Turn advances to P1');
+
+    // D: Skip & Double Skip resolve immediately even when target holds Mirror
     let skipState = makeDefenseTestGame(3);
     skipState.players[0].hand = [
       { id: 'p0_sk', color: 'red', value: 'skip', scoreValue: 20 },
@@ -651,10 +682,27 @@ describe('Shield & Mirror Wild + Reactive Defense Mechanics', () => {
     skipState.players[2].hand = [{ id: 'p2_g1', color: 'green', value: '1', scoreValue: 1 }];
 
     skipState = playCard(skipState, 'p0', 'p0_sk');
-    skipState = resolveDefenseWithMirror(skipState, 'p1');
-    assert.equal(skipState.currentTurnIndex, 1, 'P0 skip reflected, so turn moves to P1');
+    assert.equal(skipState.pendingDefense, null, 'Skip must never open a Mirror defense window');
+    assert.equal(skipState.currentTurnIndex, 2, 'P1 is skipped immediately and turn advances to P2');
+    assert.equal(skipState.players[1].hand.some((c) => c.value === 'mirror'), true, 'P1 Mirror stays untouched');
 
-    // C: Mirror reflects Mute back onto attacker
+    let doubleSkipState = makeDefenseTestGame(3);
+    doubleSkipState.players[0].hand = [
+      { id: 'p0_sk1', color: 'red', value: 'skip', scoreValue: 20 },
+      { id: 'p0_sk2', color: 'red', value: 'skip', scoreValue: 20 },
+      { id: 'p0_r1', color: 'red', value: '1', scoreValue: 1 },
+    ];
+    doubleSkipState.players[1].hand = [
+      { id: 'p1_mi', color: 'wild', value: 'mirror', scoreValue: 50 },
+      { id: 'p1_b2', color: 'blue', value: '2', scoreValue: 2 },
+    ];
+    doubleSkipState.players[2].hand = [{ id: 'p2_g1', color: 'green', value: '1', scoreValue: 1 }];
+
+    doubleSkipState = playPairCards(doubleSkipState, 'p0', 'p0_sk1', 'p0_sk2');
+    assert.equal(doubleSkipState.pendingDefense, null, 'Double Skip must never open a Mirror defense window');
+    assert.equal(doubleSkipState.currentTurnIndex, 0, 'Double Skip skips P1 & P2 in 3P immediately back to P0');
+
+    // E: Mute resolves immediately even when target holds Mirror
     let muteState = makeDefenseTestGame(3);
     muteState.players[0].hand = [
       { id: 'p0_mu', color: 'wild', value: 'mute', scoreValue: 50 },
@@ -667,11 +715,11 @@ describe('Shield & Mirror Wild + Reactive Defense Mechanics', () => {
     muteState.players[2].hand = [{ id: 'p2_g1', color: 'green', value: '1', scoreValue: 1 }];
 
     muteState = playCard(muteState, 'p0', 'p0_mu', { chosenColor: 'blue' });
-    muteState = resolveDefenseWithMirror(muteState, 'p1');
-    assert.equal(muteState.players[0].isMuted, true, 'Attacker P0 is muted by Mirror reflection');
-    assert.equal(muteState.players[1].isMuted, false, 'Defender P1 is not muted');
+    assert.equal(muteState.pendingDefense, null, 'Mute must resolve immediately without Mirror reaction');
+    assert.equal(muteState.players[1].isMuted, true, 'Target P1 is muted immediately');
+    assert.equal(muteState.players[0].isMuted, false);
 
-    // D: Mirror reflects Rival Swap back onto attacker (blocks swap so Defender keeps their small hand)
+    // F: Rival Swap resolves immediately even when target holds Mirror
     let swapState = makeDefenseTestGame(3);
     swapState.players[0].hand = [
       { id: 'p0_rs', color: 'wild', value: 'rival_swap', scoreValue: 50 },
@@ -690,11 +738,9 @@ describe('Shield & Mirror Wild + Reactive Defense Mechanics', () => {
     ];
 
     swapState = playCard(swapState, 'p0', 'p0_rs', { chosenColor: 'yellow' });
-    assert.equal(swapState.pendingDefense?.attackType, 'rival_swap');
-    assert.equal(swapState.pendingDefense?.targetIndex, 1);
-    swapState = resolveDefenseWithMirror(swapState, 'p1');
-    assert.deepEqual(swapState.players[1].hand.map((c) => c.id), ['p1_g7']);
-    assert.deepEqual(swapState.players[0].hand.map((c) => c.id), ['p0_r1', 'p0_r2', 'p0_r3']);
+    assert.equal(swapState.pendingDefense, null, 'Rival Swap must resolve immediately without Mirror reaction');
+    assert.deepEqual(swapState.players[0].hand.map((c) => c.id), ['p1_mi', 'p1_g7']);
+    assert.deepEqual(swapState.players[1].hand.map((c) => c.id), ['p0_r1', 'p0_r2', 'p0_r3']);
   });
 
   test('4. Counter-Mirror bounce: +4 -> Mirror -> Counter-Mirror resolves +4 onto defender and spends both Mirrors', () => {

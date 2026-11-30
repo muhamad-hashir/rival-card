@@ -33,14 +33,9 @@ function getThreatCopy(attackType: DefenseAttackType, drawPenalty: number, mirro
   title: string;
   subtitle: string;
 } {
-  const threatLabel =
-    drawPenalty > 0
-      ? `+${drawPenalty} Cards`
-      : attackType === 'skip'
-      ? 'Skip Turn'
-      : attackType === 'mute'
-      ? 'Mute + Skip'
-      : 'Rival Swap';
+  const safePenalty =
+    drawPenalty > 0 ? drawPenalty : attackType === 'wild_draw4' ? 4 : 2;
+  const threatLabel = `+${safePenalty} Cards`;
 
   if (mirrorBounceCount === 1) {
     return {

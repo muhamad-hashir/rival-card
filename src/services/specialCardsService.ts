@@ -65,9 +65,9 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
           'If swapping leaves you with 1 card, RIVAL! is automatically declared so opponents cannot hit you with a +2 penalty.',
       },
       {
-        label: 'Counterable',
+        label: 'Instant Swap',
         description:
-          'Opponents holding a Mirror have 3 seconds to reflect the swap attempt back at you.',
+          'Rival Swap executes immediately once you choose the new color—neither Shield nor Mirror can block or reflect it.',
       },
     ],
   },
@@ -100,9 +100,9 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
           'In 2-player matches, muting your rival skips them cleanly so play returns straight back to you.',
       },
       {
-        label: 'Counterable',
+        label: 'Unblockable Lockdown',
         description:
-          'A target holding a Mirror card can bounce the Mute penalty back onto you within 3 seconds.',
+          'Mute takes effect immediately when played—neither Shield nor Mirror can block or reflect a Mute.',
       },
     ],
   },
@@ -152,7 +152,7 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     accentColor: '#6D28D9',
     accentTintBg: '#F5F3FF',
     accentBorderColor: '#DDD6FE',
-    headline: 'Reflect hostile action cards right back at the attacker.',
+    headline: 'Reflect incoming +2 and +4 draw attacks right back at the attacker.',
     details: [
       {
         label: 'Active Play (Your Turn)',
@@ -160,14 +160,14 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
           'Play directly from your hand like a Wild card on your turn to change the active table color.',
       },
       {
-        label: '3-Second Full Reflection',
+        label: 'Draw Attacks Only (+2 & +4)',
         description:
-          'When targeted by +2, +4, Skip, Mute, or Rival Swap, tap Mirror within 3 seconds to deflect the entire effect back onto the attacker!',
+          'Mirror only activates against incoming Draw Two (+2) and Wild Draw 4 (+4) attacks—including escalated stacks! Tap Mirror to bounce the draw penalty back onto the attacker (does not trigger on Skip, Mute, or Swap).',
       },
       {
         label: 'Counter-Mirror Rule',
         description:
-          'If the original attacker also holds a Mirror, they can Counter-Mirror once to cancel your reflection—returning the penalty to you (both Mirrors are spent).',
+          'If the original attacker also holds a Mirror, they can Counter-Mirror once to cancel your reflection—returning the +2 or +4 penalty to you (both Mirrors are spent).',
       },
       {
         label: 'Top Tie-Breaker Tier',

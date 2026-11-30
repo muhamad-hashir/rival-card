@@ -712,8 +712,12 @@ function applyRivalSwap(
 }
 
 // ============================================================================
-// 5B. REACTIVE SHIELD & MIRROR DEFENSE HELPERS
+// 5B. REACTIVE SHIELD & MIRROR DEFENSE HELPERS (+2 & +4 ONLY)
 // ============================================================================
+
+export function isDrawDefenseAttack(attackType: string): attackType is DefenseAttackType {
+  return attackType === 'draw2' || attackType === 'wild_draw4';
+}
 
 export function canDefendWithShield(
   hand: readonly Card[],
@@ -722,16 +726,21 @@ export function canDefendWithShield(
 ): boolean {
   return (
     mirrorBounceCount === 0 &&
-    (attackType === 'draw2' || attackType === 'wild_draw4') &&
+    isDrawDefenseAttack(attackType) &&
     hand.some((c) => c.value === 'shield')
   );
 }
 
 export function canDefendWithMirror(
   hand: readonly Card[],
+  attackType: DefenseAttackType,
   mirrorBounceCount: number = 0
 ): boolean {
-  return mirrorBounceCount < 2 && hand.some((c) => c.value === 'mirror');
+  return (
+    mirrorBounceCount < 2 &&
+    isDrawDefenseAttack(attackType) &&
+    hand.some((c) => c.value === 'mirror')
+  );
 }
 
 export function hasReactiveDefense(
@@ -739,30 +748,19 @@ export function hasReactiveDefense(
   attackType: DefenseAttackType,
   mirrorBounceCount: number = 0
 ): boolean {
-  if (mirrorBounceCount >= 2) return false;
+  if (!isDrawDefenseAttack(attackType) || mirrorBounceCount >= 2) return false;
   if (mirrorBounceCount === 1) {
-    return canDefendWithMirror(hand, mirrorBounceCount);
+    return canDefendWithMirror(hand, attackType, mirrorBounceCount);
   }
   return (
     canDefendWithShield(hand, attackType, mirrorBounceCount) ||
-    canDefendWithMirror(hand, mirrorBounceCount)
+    canDefendWithMirror(hand, attackType, mirrorBounceCount)
   );
 }
 
 function formatAttackLabel(attackType: DefenseAttackType, drawPenalty: number): string {
   if (drawPenalty > 0) return `+${drawPenalty}`;
-  switch (attackType) {
-    case 'skip':
-      return 'Skip';
-    case 'mute':
-      return 'Mute';
-    case 'rival_swap':
-      return 'Swap';
-    case 'draw2':
-      return '+2';
-    case 'wild_draw4':
-      return '+4';
-  }
+  return attackType === 'wild_draw4' ? '+4' : '+2';
 }
 
 interface AttackResolutionParams {
@@ -775,6 +773,117 @@ interface AttackResolutionParams {
   allowStacking?: boolean;
 }
 
+function resolveImmediateSkip(baseState: GameState, pairCount: number): GameState {
+  const newLogs = [...baseState.logs];
+  let nextSteps: number;
+
+  if (pairCount === 2) {
+    nextSteps = baseState.players.length === 2 ? 2 : 3;
+    newLogs.push(
+      createLogEntry('PLAY_CARD', `Double Skip! Next two players lost their turns.`)
+    );
+  } else {
+    nextSteps = 2;
+    const skippedIndex = calculateNextPlayerIndex(
+      baseState.currentTurnIndex,
+      baseState.direction,
+      baseState.players.length,
+      1
+    );
+    const recipient = baseState.players[skippedIndex];
+    const skippedMsg =
+      recipient?.name === 'You' ? 'You were skipped!' : `${recipient?.name ?? 'Opponent'} was skipped!`;
+    newLogs.push(
+      createLogEntry('PLAY_CARD', skippedMsg, {
+        targetPlayerId: recipient?.id,
+        targetPlayerName: recipient?.name,
+      })
+    );
+  }
+
+  return advanceToNextTurn(
+    {
+      ...baseState,
+      pendingDefense: null,
+      logs: newLogs,
+    },
+    nextSteps
+  );
+}
+
+function resolveImmediateMute(
+  baseState: GameState,
+  targetIndex: number,
+  pairCount: number
+): GameState {
+  const rounds = pairCount === 2 ? 2 : 1;
+  const recipient = baseState.players[targetIndex];
+  if (!recipient) {
+    return advanceToNextTurn({ ...baseState, pendingDefense: null }, 1);
+  }
+
+  const updatedPlayers = baseState.players.map((p, idx) =>
+    idx === targetIndex ? { ...p, isMuted: true, mutedRoundsRemaining: rounds } : p
+  );
+
+  const immediateNext = calculateNextPlayerIndex(
+    baseState.currentTurnIndex,
+    baseState.direction,
+    updatedPlayers.length,
+    1
+  );
+  const nextSteps = targetIndex === immediateNext ? 2 : 1;
+
+  const muteMsg =
+    pairCount === 2
+      ? `🔇 DOUBLE MUTE! ${recipient.name} is muted for 2 rounds and skipped!`
+      : recipient.name === 'You'
+      ? '🔇 You were MUTED for 1 round! Turn skipped.'
+      : `🔇 ${recipient.name} was MUTED for 1 round! Turn skipped.`;
+
+  const newLogs = [
+    ...baseState.logs,
+    createLogEntry('MUTE_PLAYER', muteMsg, {
+      targetPlayerId: recipient.id,
+      targetPlayerName: recipient.name,
+    }),
+  ];
+
+  return advanceToNextTurn(
+    {
+      ...baseState,
+      players: updatedPlayers,
+      pendingDefense: null,
+      logs: newLogs,
+    },
+    nextSteps
+  );
+}
+
+function resolveImmediateRivalSwap(baseState: GameState, targetIndex: number): GameState {
+  if (targetIndex < 0 || targetIndex >= baseState.players.length) {
+    return advanceToNextTurn({ ...baseState, pendingDefense: null }, 1);
+  }
+
+  const newLogs = [...baseState.logs];
+  const updatedPlayers = applyRivalSwapWithTarget(
+    baseState.players,
+    baseState.currentTurnIndex,
+    targetIndex,
+    newLogs
+  );
+
+  return advanceToNextTurn(
+    {
+      ...baseState,
+      players: updatedPlayers,
+      pendingDefense: null,
+      logs: newLogs,
+    },
+    1
+  );
+}
+
 function applyIncomingAttackOutcome(
   baseState: GameState,
   params: AttackResolutionParams,
@@ -785,177 +894,84 @@ function applyIncomingAttackOutcome(
   let currentDeck = baseState.deck;
   let currentDiscard = baseState.discardPile;
   const newLogs = [...baseState.logs];
-  let nextSteps = 1;
-  let newPendingDrawCount = 0;
-
   const attacker = updatedPlayers[params.attackerIndex];
   const recipient = updatedPlayers[recipientIndex];
   const isPair = params.pairCount === 2;
 
-  switch (params.attackType) {
-    case 'skip': {
-      if (isReflectedOntoAttacker) {
-        nextSteps = 1; // Attacker was skipped by Mirror reflection, so turn advances past attacker
-        newLogs.push(
-          createLogEntry('PLAY_CARD', `🪞 ${recipient.name} was skipped by Mirror reflection!`, {
-            targetPlayerId: recipient.id,
-            targetPlayerName: recipient.name,
-          })
-        );
-      } else if (isPair) {
-        nextSteps = updatedPlayers.length === 2 ? 2 : 3;
-        newLogs.push(
-          createLogEntry('PLAY_CARD', `Double Skip! Next two players lost their turns.`)
-        );
-      } else {
-        nextSteps = 2;
-        const skippedMsg =
-          recipient.name === 'You' ? 'You were skipped!' : `${recipient.name} was skipped!`;
-        newLogs.push(
-          createLogEntry('PLAY_CARD', skippedMsg, {
-            targetPlayerId: recipient.id,
-            targetPlayerName: recipient.name,
-          })
-        );
-      }
-      break;
-    }
+  const penalty = params.drawPenalty;
+  const stackValue = params.attackType;
+  const isStackingAllowed = params.allowStacking ?? (baseState.allowStacking ?? false);
+  const canTargetStack =
+    !isReflectedOntoAttacker &&
+    Boolean(
+      params.forcePendingDraw ||
+        (isStackingAllowed && recipient.hand.some((c) => c.value === stackValue))
+    );
 
-    case 'draw2':
-    case 'wild_draw4': {
-      const penalty = params.drawPenalty;
-      const stackValue = params.attackType;
-      const isStackingAllowed = params.allowStacking ?? (baseState.allowStacking ?? false);
-      const canTargetStack =
-        !isReflectedOntoAttacker &&
-        Boolean(
-          params.forcePendingDraw ||
-            (isStackingAllowed && recipient.hand.some((c) => c.value === stackValue))
-        );
+  let nextSteps = 1;
+  let newPendingDrawCount = 0;
 
-      if (canTargetStack) {
-        nextSteps = 1;
-        newPendingDrawCount = penalty;
-        const label = stackValue === 'draw2' ? '+2' : '+4';
-        const prefix =
-          stackValue === 'wild_draw4'
-            ? isPair
-              ? '⚡ DOUBLE WILD STACK ESCALATED!'
-              : '⚡ WILD STACK ESCALATED!'
-            : isPair
-            ? '⚡ DOUBLE STACK ESCALATED!'
-            : '⚡ STACK ESCALATED!';
-        newLogs.push(
-          createLogEntry(
-            'PLAY_CARD',
-            `${prefix} ${attacker.name} stacked ${label} (Total: +${penalty}) onto ${recipient.name}!`,
-            {
-              playerId: attacker.id,
-              playerName: attacker.name,
-              targetPlayerId: recipient.id,
-              targetPlayerName: recipient.name,
-            }
-          )
-        );
-      } else {
-        nextSteps = isReflectedOntoAttacker ? 1 : 2;
-        newPendingDrawCount = 0;
-        const drawResult = drawFromDeck(currentDeck, currentDiscard, penalty);
-        currentDeck = drawResult.remainingDeck;
-        currentDiscard = drawResult.remainingDiscard;
-
-        if (drawResult.didReshuffle) {
-          newLogs.push(
-            createLogEntry(
-              'RESHUFFLE_DECK',
-              `Deck was reshuffled during ${stackValue === 'draw2' ? 'Draw 2' : 'Wild Draw 4'}.`
-            )
-          );
-        }
-
-        updatedPlayers = updatedPlayers.map((p, idx) =>
-          idx === recipientIndex
-            ? { ...p, hand: [...p.hand, ...drawResult.drawnCards], hasDeclaredRival: false }
-            : p
-        );
-
-        const defaultSingleCount = stackValue === 'draw2' ? 2 : 4;
-        newLogs.push(
-          createLogEntry(
-            'DRAW_CARD',
-            isReflectedOntoAttacker
-              ? `🪞 ${recipient.name} took +${penalty} reflected cards!`
-              : penalty > defaultSingleCount
-              ? `💥 STACK DETONATION! ${recipient.name} could not stack and drew ${penalty} cards!`
-              : `${recipient.name} drew ${penalty} cards and lost their turn!`,
-            {
-              targetPlayerId: recipient.id,
-              targetPlayerName: recipient.name,
-            }
-          )
-        );
-      }
-      break;
-    }
-
-    case 'mute': {
-      const rounds = isPair ? 2 : 1;
-      updatedPlayers = updatedPlayers.map((p, idx) =>
-        idx === recipientIndex ? { ...p, isMuted: true, mutedRoundsRemaining: rounds } : p
-      );
-
-      if (isReflectedOntoAttacker) {
-        nextSteps = 1;
-      } else {
-        const immediateNext = calculateNextPlayerIndex(
-          baseState.currentTurnIndex,
-          baseState.direction,
-          updatedPlayers.length,
-          1
-        );
-        nextSteps = recipientIndex === immediateNext ? 2 : 1;
-      }
-
-      const muteMsg = isReflectedOntoAttacker
-        ? `🪞 ${recipient.name} was MUTED by Mirror reflection for ${rounds} round${rounds > 1 ? 's' : ''}!`
+  if (canTargetStack) {
+    nextSteps = 1;
+    newPendingDrawCount = penalty;
+    const label = stackValue === 'draw2' ? '+2' : '+4';
+    const prefix =
+      stackValue === 'wild_draw4'
+        ? isPair
+          ? '⚡ DOUBLE WILD STACK ESCALATED!'
+          : '⚡ WILD STACK ESCALATED!'
         : isPair
-        ? `🔇 DOUBLE MUTE! ${recipient.name} is muted for 2 rounds and skipped!`
-        : recipient.name === 'You'
-        ? '🔇 You were MUTED for 1 round! Turn skipped.'
-        : `🔇 ${recipient.name} was MUTED for 1 round! Turn skipped.`;
-
-      newLogs.push(
-        createLogEntry('MUTE_PLAYER', muteMsg, {
+        ? '⚡ DOUBLE STACK ESCALATED!'
+        : '⚡ STACK ESCALATED!';
+    newLogs.push(
+      createLogEntry(
+        'PLAY_CARD',
+        `${prefix} ${attacker.name} stacked ${label} (Total: +${penalty}) onto ${recipient.name}!`,
+        {
+          playerId: attacker.id,
+          playerName: attacker.name,
           targetPlayerId: recipient.id,
           targetPlayerName: recipient.name,
-        })
+        }
+      )
+    );
+  } else {
+    nextSteps = isReflectedOntoAttacker ? 1 : 2;
+    newPendingDrawCount = 0;
+    const drawResult = drawFromDeck(currentDeck, currentDiscard, penalty);
+    currentDeck = drawResult.remainingDeck;
+    currentDiscard = drawResult.remainingDiscard;
+
+    if (drawResult.didReshuffle) {
+      newLogs.push(
+        createLogEntry(
+          'RESHUFFLE_DECK',
+          `Deck was reshuffled during ${stackValue === 'draw2' ? 'Draw 2' : 'Wild Draw 4'}.`
+        )
       );
-      break;
     }
 
-    case 'rival_swap': {
-      if (isReflectedOntoAttacker) {
-        newLogs.push(
-          createLogEntry(
-            'MIRROR_REFLECT',
-            `🪞 RIVAL SWAP DEFLECTED! ${recipient.name}'s swap was mirrored back!`,
-            {
-              playerId: recipient.id,
-              playerName: recipient.name,
-            }
-          )
-        );
-      } else {
-        updatedPlayers = applyRivalSwapWithTarget(
-          updatedPlayers,
-          params.attackerIndex,
-          recipientIndex,
-          newLogs
-        );
-      }
-      nextSteps = 1;
-      break;
-    }
+    updatedPlayers = updatedPlayers.map((p, idx) =>
+      idx === recipientIndex
+        ? { ...p, hand: [...p.hand, ...drawResult.drawnCards], hasDeclaredRival: false }
+        : p
+    );
+
+    const defaultSingleCount = stackValue === 'draw2' ? 2 : 4;
+    newLogs.push(
+      createLogEntry(
+        'DRAW_CARD',
+        isReflectedOntoAttacker
+          ? `🪞 ${recipient.name} took +${penalty} reflected cards!`
+          : penalty > defaultSingleCount
+          ? `💥 STACK DETONATION! ${recipient.name} could not stack and drew ${penalty} cards!`
+          : `${recipient.name} drew ${penalty} cards and lost their turn!`,
+        {
+          targetPlayerId: recipient.id,
+          targetPlayerName: recipient.name,
+        }
+      )
+    );
   }
 
   const intermediateState: GameState = {
@@ -1109,7 +1125,7 @@ export function resolveDefenseWithMirror(state: GameState, playerId: string): Ga
   if (!reactor || reactor.id !== playerId) {
     throw new Error(`It is not ${playerId}'s defense reaction.`);
   }
-  if (!canDefendWithMirror(reactor.hand, defense.mirrorBounceCount)) {
+  if (!canDefendWithMirror(reactor.hand, defense.attackType, defense.mirrorBounceCount)) {
     throw new Error('Mirror cannot be used right now.');
   }
 
@@ -1192,7 +1208,7 @@ export function resolveDefenseWithMirror(state: GameState, playerId: string): Ga
     ];
 
     // Check Counter-Mirror: if original attacker also holds a Mirror card, allow 1 Counter-Mirror window
-    if (canDefendWithMirror(originalAttacker.hand, 1)) {
+    if (canDefendWithMirror(originalAttacker.hand, defense.attackType, 1)) {
       return {
         ...state,
         players: updatedPlayers,
@@ -1317,8 +1333,12 @@ export function resolveBotPendingDefense(state: GameState): GameState {
     }
   }
 
+  if (!isDrawDefenseAttack(defense.attackType)) {
+    return resolveDefenseTakeHit(state, bot.id);
+  }
+
   if (defense.mirrorBounceCount === 1) {
-    if (canDefendWithMirror(bot.hand, 1)) {
+    if (canDefendWithMirror(bot.hand, defense.attackType, 1)) {
       return resolveDefenseWithMirror(state, bot.id);
     }
     return resolveDefenseTakeHit(state, bot.id);
@@ -1328,7 +1348,7 @@ export function resolveBotPendingDefense(state: GameState): GameState {
     return resolveDefenseWithShield(state, bot.id);
   }
 
-  if (canDefendWithMirror(bot.hand, 0)) {
+  if (canDefendWithMirror(bot.hand, defense.attackType, 0)) {
     return resolveDefenseWithMirror(state, bot.id);
   }
 
@@ -1849,14 +1869,7 @@ export function playCard(
 
   switch (cardToPlay.value) {
     case 'skip': {
-      const targetIndex = calculateNextPlayerIndex(state.currentTurnIndex, state.direction, updatedPlayers.length, 1);
-      return triggerOrApplyAttack(basePlayState, {
-        attackerIndex: state.currentTurnIndex,
-        targetIndex,
-        attackType: 'skip',
-        drawPenalty: 0,
-        pairCount: 1,
-      });
+      return resolveImmediateSkip(basePlayState, 1);
     }
 
     case 'reverse': {
@@ -1920,24 +1933,12 @@ export function playCard(
       } else {
         targetIndex = calculateNextPlayerIndex(state.currentTurnIndex, state.direction, updatedPlayers.length, 1);
       }
-      return triggerOrApplyAttack(basePlayState, {
-        attackerIndex: state.currentTurnIndex,
-        targetIndex,
-        attackType: 'mute',
-        drawPenalty: 0,
-        pairCount: 1,
-      });
+      return resolveImmediateMute(basePlayState, targetIndex, 1);
     }
 
     case 'rival_swap': {
       const targetIndex = selectSwapTargetIndex(updatedPlayers, state.currentTurnIndex, state.direction);
-      return triggerOrApplyAttack(basePlayState, {
-        attackerIndex: state.currentTurnIndex,
-        targetIndex,
-        attackType: 'rival_swap',
-        drawPenalty: 0,
-        pairCount: 1,
-      });
+      return resolveImmediateRivalSwap(basePlayState, targetIndex);
     }
 
     default:
@@ -2097,14 +2098,7 @@ export function playPairCards(
 
   switch (card1.value) {
     case 'skip': {
-      const targetIndex = calculateNextPlayerIndex(state.currentTurnIndex, state.direction, updatedPlayers.length, 1);
-      return triggerOrApplyAttack(basePairState, {
-        attackerIndex: state.currentTurnIndex,
-        targetIndex,
-        attackType: 'skip',
-        drawPenalty: 0,
-        pairCount: 2,
-      });
+      return resolveImmediateSkip(basePairState, 2);
     }
 
     case 'reverse': {
@@ -2147,24 +2141,12 @@ export function playPairCards(
 
     case 'mute': {
       const targetIndex = calculateNextPlayerIndex(state.currentTurnIndex, state.direction, updatedPlayers.length, 1);
-      return triggerOrApplyAttack(basePairState, {
-        attackerIndex: state.currentTurnIndex,
-        targetIndex,
-        attackType: 'mute',
-        drawPenalty: 0,
-        pairCount: 2,
-      });
+      return resolveImmediateMute(basePairState, targetIndex, 2);
     }
 
     case 'rival_swap': {
       const targetIndex = selectSwapTargetIndex(updatedPlayers, state.currentTurnIndex, state.direction);
-      return triggerOrApplyAttack(basePairState, {
-        attackerIndex: state.currentTurnIndex,
-        targetIndex,
-        attackType: 'rival_swap',
-        drawPenalty: 0,
-        pairCount: 2,
-      });
+      return resolveImmediateRivalSwap(basePairState, targetIndex);
     }
 
     default:
@@ -2226,23 +2208,11 @@ export function chooseWildColor(
   }
   if (wildCard.value === 'mute') {
     const targetIndex = calculateNextPlayerIndex(state.currentTurnIndex, state.direction, state.players.length, 1);
-    return triggerOrApplyAttack(baseWildState, {
-      attackerIndex: state.currentTurnIndex,
-      targetIndex,
-      attackType: 'mute',
-      drawPenalty: 0,
-      pairCount: 1,
-    });
+    return resolveImmediateMute(baseWildState, targetIndex, 1);
   }
   if (wildCard.value === 'rival_swap') {
     const targetIndex = selectSwapTargetIndex(state.players, state.currentTurnIndex, state.direction);
-    return triggerOrApplyAttack(baseWildState, {
-      attackerIndex: state.currentTurnIndex,
-      targetIndex,
-      attackType: 'rival_swap',
-      drawPenalty: 0,
-      pairCount: 1,
-    });
+    return resolveImmediateRivalSwap(baseWildState, targetIndex);
   }
 
   return advanceToNextTurn(baseWildState, 1);

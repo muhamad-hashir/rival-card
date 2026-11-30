@@ -400,7 +400,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
 export function executeTutorialBotStep(state: GameState): GameState {
   if (state.isGameOver) return state;
 
-  // If Rival Swap triggered a pendingDefense window on CoachBot, CoachBot accepts the swap cleanly
+  // If a pending defense window is active on CoachBot, CoachBot takes the hit cleanly
   if (state.pendingDefense && state.pendingDefense.targetIndex === 1) {
     return resolveDefenseTakeHit(state, TUTORIAL_COACH_ID);
   }

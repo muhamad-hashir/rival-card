@@ -353,7 +353,7 @@ const PageTwoActionCards: React.FC = () => {
           <View style={styles.actionInfoCol}>
             <Text style={styles.actionTitle}>Skip (⊘)</Text>
             <Text style={styles.ruleBodySmall}>
-              Skips the next player's turn in rotation.
+              Skips the next player's turn immediately (cannot be blocked or mirrored).
             </Text>
             <View style={styles.proTipBadge}>
               <Text style={styles.proTipText}>⚡ 1v1 Rule: Lets you play again immediately!</Text>
@@ -450,7 +450,7 @@ const PageThreeWildsAndRival: React.FC = () => {
           <Text style={[styles.ruleTitle, { color: '#5B21B6' }]}>Special Cards Catalogue</Text>
         </View>
         <Text style={[styles.ruleBodySmall, { color: '#4C1D95' }]}>
-          Open <Text style={styles.textHighlightDark}>Special Cards</Text> on the Home Screen for an interactive showcase of <Text style={styles.textHighlightDark}>Rival Swap, Mute, Shield & Mirror</Text>!
+          Open <Text style={styles.textHighlightDark}>Special Cards</Text> on the Home Screen for <Text style={styles.textHighlightDark}>Rival Swap, Mute, Shield & Mirror</Text>. Both Shield & Mirror only defend against incoming <Text style={styles.textHighlightDark}>+2 and +4 draw attacks</Text>!
         </Text>
       </View>
     </View>

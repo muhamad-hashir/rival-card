@@ -40,7 +40,7 @@ export const RULEBOOK_CHAPTERS: readonly RulebookChapter[] = [
     title: 'Action Cards',
     subtitle: 'Skip, Reverse, and Draw Two Stacking',
     topics: [
-      'Skip (⊘): Skips the next player (1v1 gives you another turn)',
+      'Skip (⊘): Skips the next player immediately — cannot be blocked or mirrored (1v1 gives you another turn)',
       'Reverse (⇄): Flips turn direction (1v1 acts as a Skip)',
       'Draw Two (+2): Next player draws 2 cards or stacks another +2 (+2 → +4 → +6)',
     ],
@@ -53,7 +53,7 @@ export const RULEBOOK_CHAPTERS: readonly RulebookChapter[] = [
     topics: [
       'Wild Card & Wild Draw 4 (+4): Change active color anytime (+4 is stackable)',
       'RIVAL! Shout: Tap RIVAL! when down to 1 card (2.5s CATCH RIVAL! +2 penalty if missed)',
-      'Special Cards Catalogue: Check Special Cards on Home Screen for Swap, Mute, Shield & Mirror',
+      'Special Cards Catalogue: Check Special Cards on Home Screen for Swap, Mute, and Shield / Mirror (defend & reflect +2 / +4 draw attacks only)',
     ],
   },
   {
