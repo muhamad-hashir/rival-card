@@ -4,11 +4,14 @@ import {
   Animated,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { multiplayerService, TauntMessage } from '../services/supabase';
 import { getAvatarConfig } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
@@ -130,10 +133,22 @@ export const TauntBar: React.FC<TauntBarProps> = ({
   disabled = false,
   hideToast = false,
 }) => {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [isTrayOpen, setIsTrayOpen] = useState(false);
   const [trayScale] = useState(() => new Animated.Value(0.88));
   const [trayOpacity] = useState(() => new Animated.Value(0));
   const [unlockedShopEmotes, setUnlockedShopEmotes] = useState<ShopItem[]>([]);
+
+  const isLandscape = screenWidth > screenHeight;
+  const safeHorizPad = Math.max(insets.left + insets.right, 24);
+  const safeVertPad = Math.max(insets.top + insets.bottom, 24);
+  const drawerWidth = Math.round(
+    Math.min(screenWidth - safeHorizPad - 16, isLandscape ? 430 : 320)
+  );
+  const drawerMaxHeight = Math.round(
+    Math.max(210, Math.min(screenHeight - safeVertPad - 20, 360))
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -238,33 +253,43 @@ export const TauntBar: React.FC<TauntBarProps> = ({
         statusBarTranslucent
         navigationBarTranslucent
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setIsTrayOpen(false)}>
-          <Pressable onPress={(e) => e.stopPropagation()}>
-            <Animated.View
-              style={[
-                styles.popoverDrawer,
-                {
-                  opacity: trayOpacity,
-                  transform: [{ scale: trayScale }],
-                },
-              ]}
-            >
-              <View style={styles.drawerHeader}>
-                <View style={styles.drawerTitleRow}>
-                  <View style={styles.drawerBadgePill}>
-                    <Text style={styles.drawerBadge}>⚡</Text>
-                  </View>
-                  <Text style={styles.drawerTitle}>QUICK TAUNTS</Text>
-                </View>
-                <TouchableOpacity
-                  onPress={() => setIsTrayOpen(false)}
-                  style={styles.drawerCloseBtn}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text style={styles.drawerCloseText}>✕</Text>
-                </TouchableOpacity>
-              </View>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setIsTrayOpen(false)} />
 
+          <Animated.View
+            style={[
+              styles.popoverDrawer,
+              {
+                width: drawerWidth,
+                maxHeight: drawerMaxHeight,
+                opacity: trayOpacity,
+                transform: [{ scale: trayScale }],
+              },
+            ]}
+          >
+            <View style={styles.drawerHeader}>
+              <View style={styles.drawerTitleRow}>
+                <View style={styles.drawerBadgePill}>
+                  <Text style={styles.drawerBadge}>⚡</Text>
+                </View>
+                <Text style={styles.drawerTitle}>QUICK TAUNTS</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsTrayOpen(false)}
+                style={styles.drawerCloseBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.drawerCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.drawerScroll}
+              contentContainerStyle={styles.drawerScrollContent}
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+              bounces={false}
+            >
               {unlockedShopEmotes.length > 0 && (
                 <View style={styles.unlockedEmotesSection}>
                   <Text style={styles.unlockedEmotesLabel}>MY EMOTES</Text>
@@ -297,6 +322,10 @@ export const TauntBar: React.FC<TauntBarProps> = ({
                 </View>
               )}
 
+              {unlockedShopEmotes.length > 0 && (
+                <Text style={styles.sectionLabel}>REACTIONS</Text>
+              )}
+
               <View style={styles.emojiGrid}>
                 {TAUNT_EMOJIS.map((emoji) => (
                   <TouchableOpacity
@@ -309,9 +338,9 @@ export const TauntBar: React.FC<TauntBarProps> = ({
                   </TouchableOpacity>
                 ))}
               </View>
-            </Animated.View>
-          </Pressable>
-        </Pressable>
+            </ScrollView>
+          </Animated.View>
+        </View>
       </Modal>
     </View>
   );
@@ -429,7 +458,9 @@ const styles = StyleSheet.create({
   popoverDrawer: {
     backgroundColor: '#FEF6E9',
     borderRadius: 22,
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 12,
     borderWidth: 3,
     borderColor: '#E2D9C8',
     shadowColor: '#0F172A',
@@ -437,16 +468,23 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.38,
     shadowRadius: 16,
     elevation: 12,
-    width: 264,
+    overflow: 'hidden',
   },
   drawerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 10,
     paddingBottom: 8,
     borderBottomWidth: 1.5,
     borderBottomColor: '#E2D9C8',
+    flexShrink: 0,
+  },
+  drawerScroll: {
+    flexShrink: 1,
+  },
+  drawerScrollContent: {
+    paddingBottom: 6,
   },
   drawerTitleRow: {
     flexDirection: 'row',
@@ -489,9 +527,16 @@ const styles = StyleSheet.create({
   },
   unlockedEmotesSection: {
     marginBottom: 10,
-    paddingBottom: 9,
+    paddingBottom: 10,
     borderBottomWidth: 1.5,
     borderBottomColor: '#E2D9C8',
+  },
+  sectionLabel: {
+    ...FONT_CARTOON_HEAVY,
+    fontSize: 9.5,
+    color: '#64748B',
+    letterSpacing: 0.6,
+    marginBottom: 6,
   },
   unlockedEmotesLabel: {
     ...FONT_CARTOON_HEAVY,
