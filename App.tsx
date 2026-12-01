@@ -387,13 +387,21 @@ function MainAppContent() {
     setCurrentScreen('home');
   }, []);
 
+  const handleLoadingScreenReady = useCallback(() => {
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
   // Guard condition: Show LoadingScreen with animated progress and status until ready
   if (!isReady) {
     return (
       <GestureHandlerRootView style={styles.root}>
         <StatusBar hidden={true} />
         {Platform.OS === 'android' && <NavigationBar.NavigationBar hidden style="light" />}
-        <LoadingScreen progress={loadProgress} status={statusText} />
+        <LoadingScreen
+          progress={loadProgress}
+          status={statusText}
+          onReady={handleLoadingScreenReady}
+        />
       </GestureHandlerRootView>
     );
   }

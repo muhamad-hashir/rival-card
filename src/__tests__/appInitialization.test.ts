@@ -122,4 +122,25 @@ describe('App Initialization & Crash Protections', () => {
     assert.strictEqual(state.error, null);
     assert.strictEqual(onResetTriggered, true);
   });
+
+  test('Animated Splash & LoadingScreen uses official assets, CardView cards, golden bar, and rotating tips', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+
+    const loadingSrc = fs.readFileSync(path.join(root, 'src/screens/LoadingScreen.tsx'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
+
+    // Uses official game assets + real animated CardView cards instead of knockoff SVG art
+    assert.match(loadingSrc, /\.\.\/\.\.\/assets\/logo\.png/);
+    assert.match(loadingSrc, /\.\.\/\.\.\/assets\/background1\.png/);
+    assert.match(loadingSrc, /CardView/);
+    assert.match(loadingSrc, /FloatingGameCard/);
+    assert.match(loadingSrc, /goldFill/);
+    assert.match(loadingSrc, /goldShimmerSweep/);
+    assert.match(loadingSrc, /LOADING_TIPS/);
+    assert.match(loadingSrc, /AccessibilityInfo/);
+    assert.match(loadingSrc, /onReady/);
+    assert.match(appSrc, /onReady=\{handleLoadingScreenReady\}/);
+  });
 });

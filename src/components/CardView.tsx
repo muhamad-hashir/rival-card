@@ -193,7 +193,7 @@ export const CardView: React.FC<CardViewProps> = ({
             <View style={styles.actionIconContainer}>
               <Image
                 source={actionIcon}
-                style={dimensions.actionIcon}
+                style={[dimensions.actionIcon, styles.actionIconImage]}
                 resizeMode="contain"
                 onError={() => setImageError(true)}
               />
@@ -568,14 +568,13 @@ const styles = StyleSheet.create({
     opacity: 1.0,
   },
   actionIconContainer: {
+    backgroundColor: 'transparent',
     justifyContent: 'center',
     alignItems: 'center',
     transform: [{ rotate: '18deg' }],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1.5 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 2,
+  },
+  actionIconImage: {
+    backgroundColor: 'transparent',
   },
   cornerMotifShadow: {
     paddingTop: 2,
