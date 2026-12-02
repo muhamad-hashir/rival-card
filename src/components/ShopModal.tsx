@@ -122,6 +122,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const [isWatchingAd, setIsWatchingAd] = useState(false);
   const [iapEnabled, setIapEnabled] = useState<boolean>(() => iapService.isIapConfigured());
   const [iapProductsById, setIapProductsById] = useState<Record<string, IapCatalogProduct>>({});
+  const [isIapCatalogLoaded, setIsIapCatalogLoaded] = useState(false);
   const [purchasingProductId, setPurchasingProductId] = useState<string | null>(null);
   const [isRestoringPurchases, setIsRestoringPurchases] = useState(false);
   const [celebration, setCelebration] = useState<PurchaseCelebrationState | null>(null);
@@ -154,20 +155,33 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             map[prod.productId] = prod;
           }
           setIapProductsById(map);
+          setIsIapCatalogLoaded(true);
         })
-        .catch(() => {});
+        .catch(() => {
+          setIsIapCatalogLoaded(true);
+        });
     } else {
       setCelebration(null);
       setPurchasingProductId(null);
+      setIsIapCatalogLoaded(false);
     }
   }, [visible, initialCategory]);
 
   useEffect(() => {
     const unsubShop = shopService.subscribe((inv) => setInventory(inv));
     const unsubProfile = playerProfileService.subscribe((p) => setProfile(p));
+    const unsubPurchases = iapService.subscribePurchases((res) => {
+      if (res.success) {
+        if (res.profile) {
+          setProfile(res.profile);
+        }
+        shopService.getInventory(true).then(setInventory).catch(() => {});
+      }
+    });
     return () => {
       unsubShop();
       unsubProfile();
+      unsubPurchases();
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
       }
@@ -213,13 +227,30 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     }
   };
 
-  const resolveIapDisplayPrice = (item: ShopItem): string => {
+  const resolveIapItemState = (
+    item: ShopItem
+  ): { displayPrice: string; isSkuActive: boolean } => {
     const productDef = getIapProductByShopItemId(item.id);
     const sku = item.googlePlayProductId || productDef?.productId;
-    if (sku && iapProductsById[sku]?.displayPrice) {
-      return iapProductsById[sku].displayPrice;
+    const liveProduct = sku ? iapProductsById[sku] : undefined;
+
+    if (iapEnabled) {
+      if (liveProduct) {
+        return {
+          displayPrice: liveProduct.isAvailable ? liveProduct.displayPrice : 'Coming Soon',
+          isSkuActive: liveProduct.isAvailable,
+        };
+      }
+      if (isIapCatalogLoaded) {
+        return { displayPrice: 'Coming Soon', isSkuActive: false };
+      }
     }
-    return productDef?.fallbackDisplayPrice || item.usdPrice || `$${item.price.amount.toFixed(2)}`;
+
+    return {
+      displayPrice:
+        productDef?.fallbackDisplayPrice || item.usdPrice || `$${item.price.amount.toFixed(2)}`,
+      isSkuActive: false,
+    };
   };
 
   const handleBuyIapItem = async (item: ShopItem) => {
@@ -630,7 +661,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     const isVipUnlocked = isVipAvatarUnlocked(unlockedAvatars, vipKey);
                     const isVipEquipped = isVipUnlocked && equippedAvatarKey === vipKey;
                     const isItemPurchasing = purchasingProductId === productId;
-                    const displayPrice = resolveIapDisplayPrice(item);
+                    const { displayPrice, isSkuActive } = resolveIapItemState(item);
+                    const canBuyVip = iapEnabled && (!isIapCatalogLoaded || isSkuActive);
 
                     return (
                       <View
@@ -668,7 +700,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             >
                               <Text style={styles.equipBtnText}>EQUIP</Text>
                             </TactileButton>
-                          ) : iapEnabled ? (
+                          ) : canBuyVip ? (
                             <TactileButton
                               onPress={() => handleBuyItem(item)}
                               disabled={Boolean(purchasingProductId) || isRestoringPurchases}
@@ -686,7 +718,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                           ) : (
                             <TactileButton
                               onPress={() => handleBuyItem(item)}
-                              style={styles.comingSoonBtn}
+                              disabled={iapEnabled && isIapCatalogLoaded && !isSkuActive}
+                              style={[
+                                styles.comingSoonBtn,
+                                iapEnabled && isIapCatalogLoaded && !isSkuActive && styles.disabledBtn,
+                              ]}
                               accessibilityRole="button"
                               accessibilityLabel={`${item.name} Coming Soon VIP Exclusive`}
                               testID={`item-coming-soon-${item.id}`}
@@ -844,7 +880,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     const productDef = getIapProductByShopItemId(item.id);
                     const productId = item.googlePlayProductId || productDef?.productId || item.id;
                     const isItemPurchasing = purchasingProductId === productId;
-                    const displayPrice = resolveIapDisplayPrice(item);
+                    const { displayPrice, isSkuActive } = resolveIapItemState(item);
+                    const isInactiveSku = iapEnabled && isIapCatalogLoaded && !isSkuActive;
 
                     return (
                       <View
@@ -854,7 +891,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       >
                         <View style={styles.comingSoonTag}>
                           <Text style={styles.comingSoonTagText}>
-                            {iapEnabled ? 'COIN PACK' : 'COMING SOON'}
+                            {iapEnabled && !isInactiveSku ? 'COIN PACK' : 'COMING SOON'}
                           </Text>
                         </View>
 
@@ -872,12 +909,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         <View style={styles.itemActionWrapper}>
                           <TactileButton
                             onPress={() => handleBuyItem(item)}
-                            disabled={iapEnabled && (Boolean(purchasingProductId) || isRestoringPurchases)}
-                            style={styles.usdPriceBtn}
+                            disabled={
+                              iapEnabled &&
+                              (isInactiveSku || Boolean(purchasingProductId) || isRestoringPurchases)
+                            }
+                            style={[styles.usdPriceBtn, isInactiveSku && styles.disabledBtn]}
                             accessibilityRole="button"
                             accessibilityLabel={
                               iapEnabled
-                                ? `Buy ${item.name} for ${displayPrice}`
+                                ? isInactiveSku
+                                  ? `${item.name} Coming Soon`
+                                  : `Buy ${item.name} for ${displayPrice}`
                                 : `${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`
                             }
                             testID={`item-iap-btn-${item.id}`}
@@ -918,7 +960,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     const productDef = getIapProductByShopItemId(item.id);
                     const productId = item.googlePlayProductId || productDef?.productId || item.id;
                     const isItemPurchasing = purchasingProductId === productId;
-                    const displayPrice = resolveIapDisplayPrice(item);
+                    const { displayPrice, isSkuActive } = resolveIapItemState(item);
+                    const isInactiveSku = iapEnabled && isIapCatalogLoaded && !isSkuActive;
 
                     return (
                       <View
@@ -928,7 +971,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       >
                         <View style={styles.comingSoonTagGem}>
                           <Text style={styles.comingSoonTagGemText}>
-                            {iapEnabled ? 'GEM PACK' : 'COMING SOON'}
+                            {iapEnabled && !isInactiveSku ? 'GEM PACK' : 'COMING SOON'}
                           </Text>
                         </View>
 
@@ -946,12 +989,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         <View style={styles.itemActionWrapper}>
                           <TactileButton
                             onPress={() => handleBuyItem(item)}
-                            disabled={iapEnabled && (Boolean(purchasingProductId) || isRestoringPurchases)}
-                            style={styles.usdPriceBtnGem}
+                            disabled={
+                              iapEnabled &&
+                              (isInactiveSku || Boolean(purchasingProductId) || isRestoringPurchases)
+                            }
+                            style={[styles.usdPriceBtnGem, isInactiveSku && styles.disabledBtn]}
                             accessibilityRole="button"
                             accessibilityLabel={
                               iapEnabled
-                                ? `Buy ${item.name} for ${displayPrice}`
+                                ? isInactiveSku
+                                  ? `${item.name} Coming Soon`
+                                  : `Buy ${item.name} for ${displayPrice}`
                                 : `${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`
                             }
                             testID={`item-iap-btn-${item.id}`}
@@ -2080,5 +2128,8 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#64748B',
     letterSpacing: 0.4,
+  },
+  disabledBtn: {
+    opacity: 0.55,
   },
 });

@@ -1,4 +1,4 @@
-// src/constants/iapProducts.ts - Standardized Play Console / RevenueCat Product SKU Catalog
+// src/constants/iapProducts.ts - Standardized Google Play Billing Product SKU Catalog
 import type { VipAvatarKey } from './avatars';
 
 export type IapProductType = 'non_consumable' | 'consumable';

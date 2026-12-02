@@ -12,7 +12,10 @@
     },
     "android": {
       "package": "com.hashir.rivalcard",
-      "versionCode": 4,
+      "versionCode": 6,
+      "permissions": [
+        "com.android.vending.BILLING"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#1E1B4B"
@@ -43,6 +46,7 @@
       "expo-audio",
       "@react-native-google-signin/google-signin",
       "expo-splash-screen",
+      "expo-iap",
       "expo-status-bar",
       [
         "expo-navigation-bar",

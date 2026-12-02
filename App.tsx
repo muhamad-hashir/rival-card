@@ -325,7 +325,7 @@ function MainAppContent() {
           console.warn('[RivalCard Boot] Audio engine initialization warning:', audioErr);
         }
 
-        // Preload Google AdMob SDK & initialize RevenueCat IAP silently in background
+        // Preload Google AdMob SDK & initialize Google Play Billing (expo-iap) silently in background
         adService.initialize().catch(() => {});
         iapService.initialize(bootUserId).catch(() => {});
 
@@ -355,6 +355,7 @@ function MainAppContent() {
 
     return () => {
       isMounted = false;
+      iapService.disconnect().catch(() => {});
     };
   }, []);
 

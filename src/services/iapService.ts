@@ -1,4 +1,4 @@
-// src/services/iapService.ts - RevenueCat In-App Purchase (IAP) Billing, Fulfillment & Restore Service
+// src/services/iapService.ts - Direct Client-Side Google Play Billing Service via expo-iap
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { VipAvatarKey } from '../constants/avatars';
 import {
@@ -13,18 +13,21 @@ import {
 } from '../constants/iapProducts';
 import { playerProfileService, PlayerProfile } from './playerProfileService';
 import { isExpoGoRuntime } from './googleMobileAdsLoader';
-import { getPurchasesModule } from './purchasesLoader';
+import { getExpoIapModule } from './expoIapLoader';
 import type {
-  CustomerInfoLike,
-  PurchasesModuleLike,
-  PurchasesStoreProductLike,
-} from './purchasesTypes';
+  ExpoIapErrorLike,
+  ExpoIapModuleLike,
+  ExpoIapProductLike,
+  ExpoIapPurchaseLike,
+  ExpoIapSubscriptionLike,
+} from './expoIapTypes';
 
 export const IAP_PROCESSED_TX_STORAGE_KEY = '@rivalcard:iap_processed_tx_ids';
 export const IAP_UNAVAILABLE_LAUNCH_MESSAGE =
   'In-app purchases will unlock once Rival Card goes live on Google Play!';
 
 const MAX_TRACKED_TRANSACTION_IDS = 200;
+const PURCHASE_RESPONSE_TIMEOUT_MS = 90_000;
 
 export interface IapCatalogProduct {
   productId: string;
@@ -35,7 +38,8 @@ export interface IapCatalogProduct {
   priceAmount: number;
   currencyCode: string;
   isLiveStorePrice: boolean;
-  storeProduct: PurchasesStoreProductLike | null;
+  isAvailable: boolean;
+  storeProduct: ExpoIapProductLike | null;
   reward: IapAvatarReward | IapCurrencyReward;
 }
 
@@ -65,9 +69,8 @@ export interface IapRestoreResult {
 
 export interface IapTestOverrides {
   platformOS?: string;
-  apiKey?: string | null;
   isExpoGo?: boolean;
-  purchasesModule?: PurchasesModuleLike | null;
+  expoIapModule?: ExpoIapModuleLike | null;
 }
 
 const memoryStorage: Record<string, string> = {};
@@ -120,17 +123,6 @@ function defaultPlatformOS(): string {
   }
 }
 
-function readExpoExtraRevenueCatKey(): string {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const Constants = require('expo-constants')?.default ?? require('expo-constants');
-    const extraKey = Constants?.expoConfig?.extra?.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
-    return typeof extraKey === 'string' ? extraKey.trim() : '';
-  } catch {
-    return '';
-  }
-}
-
 let shopServiceRef: any = null;
 function getShopService(): any {
   if (!shopServiceRef) {
@@ -144,87 +136,117 @@ function getShopService(): any {
   return shopServiceRef;
 }
 
-function isPurchaseCancelledError(err: any, purchasesMod?: PurchasesModuleLike | null): boolean {
+function normalizeErrorCode(err: unknown): string {
+  if (!err || typeof err !== 'object') return '';
+  const raw = (err as any).code;
+  return raw !== undefined && raw !== null ? String(raw).trim() : '';
+}
+
+function isCancelledBillingError(err: unknown, expoIap?: ExpoIapModuleLike | null): boolean {
   if (!err || typeof err !== 'object') return false;
-  if (err.userCancelled === true) return true;
-  const cancelledCode = purchasesMod?.PURCHASES_ERROR_CODE?.PURCHASE_CANCELLED_ERROR ?? '1';
-  const codeStr = err.code !== undefined && err.code !== null ? String(err.code) : '';
+  if (typeof expoIap?.isUserCancelledError === 'function' && expoIap.isUserCancelledError(err)) {
+    return true;
+  }
+  const code = normalizeErrorCode(err);
+  const cancelledEnum = expoIap?.ErrorCode?.UserCancelled ?? 'user-cancelled';
   return (
-    codeStr === String(cancelledCode) ||
-    codeStr === 'PURCHASE_CANCELLED_ERROR' ||
-    err.readableErrorCode === 'PURCHASE_CANCELLED_ERROR'
+    code === cancelledEnum ||
+    code === 'E_USER_CANCELLED' ||
+    code === 'E_USER_CANCELED' ||
+    code === 'user-cancelled' ||
+    code === 'UserCancelled' ||
+    (err as any).userCancelled === true
   );
 }
 
-function isPaymentPendingError(err: any, purchasesMod?: PurchasesModuleLike | null): boolean {
+function isAlreadyOwnedBillingError(err: unknown, expoIap?: ExpoIapModuleLike | null): boolean {
   if (!err || typeof err !== 'object') return false;
-  const pendingCode = purchasesMod?.PURCHASES_ERROR_CODE?.PAYMENT_PENDING_ERROR ?? '20';
-  const codeStr = err.code !== undefined && err.code !== null ? String(err.code) : '';
+  const code = normalizeErrorCode(err);
+  const alreadyEnum = expoIap?.ErrorCode?.AlreadyOwned ?? 'already-owned';
   return (
-    codeStr === String(pendingCode) ||
-    codeStr === 'PAYMENT_PENDING_ERROR' ||
-    err.readableErrorCode === 'PAYMENT_PENDING_ERROR'
+    code === alreadyEnum ||
+    code === 'E_ALREADY_OWNED' ||
+    code === 'already-owned' ||
+    code === 'AlreadyOwned'
   );
 }
 
-function isAlreadyPurchasedError(err: any, purchasesMod?: PurchasesModuleLike | null): boolean {
+function isPendingBillingError(err: unknown, expoIap?: ExpoIapModuleLike | null): boolean {
   if (!err || typeof err !== 'object') return false;
-  const alreadyCode = purchasesMod?.PURCHASES_ERROR_CODE?.PRODUCT_ALREADY_PURCHASED_ERROR ?? '6';
-  const codeStr = err.code !== undefined && err.code !== null ? String(err.code) : '';
+  const code = normalizeErrorCode(err);
+  const deferredEnum = expoIap?.ErrorCode?.DeferredPayment ?? 'deferred-payment';
   return (
-    codeStr === String(alreadyCode) ||
-    codeStr === 'PRODUCT_ALREADY_PURCHASED_ERROR' ||
-    err.readableErrorCode === 'PRODUCT_ALREADY_PURCHASED_ERROR'
+    code === deferredEnum ||
+    code === 'deferred-payment' ||
+    code === 'E_DEFERRED_PAYMENT' ||
+    code === 'PAYMENT_PENDING_ERROR'
   );
 }
 
-function extractOwnedProductIds(customerInfo?: CustomerInfoLike | null): string[] {
-  if (!customerInfo) return [];
-  const owned = new Set<string>();
-
-  if (Array.isArray(customerInfo.allPurchasedProductIdentifiers)) {
-    for (const id of customerInfo.allPurchasedProductIdentifiers) {
-      if (typeof id === 'string' && id.trim()) {
-        owned.add(id.trim());
+function extractReadableErrorMessage(err: unknown, expoIap?: ExpoIapModuleLike | null): string {
+  if (typeof expoIap?.getUserFriendlyErrorMessage === 'function') {
+    try {
+      const msg = expoIap.getUserFriendlyErrorMessage(err as any);
+      if (typeof msg === 'string' && msg.trim()) {
+        return msg.trim();
       }
+    } catch {
+      // ignore fallback to error.message
     }
   }
-
-  if (Array.isArray(customerInfo.nonSubscriptionTransactions)) {
-    for (const tx of customerInfo.nonSubscriptionTransactions) {
-      if (typeof tx?.productIdentifier === 'string' && tx.productIdentifier.trim()) {
-        owned.add(tx.productIdentifier.trim());
-      }
-    }
+  if (err && typeof err === 'object' && typeof (err as any).message === 'string') {
+    const raw = (err as any).message.trim();
+    if (raw) return raw;
   }
-
-  const activeEntitlements = customerInfo.entitlements?.active;
-  if (activeEntitlements && typeof activeEntitlements === 'object') {
-    for (const entitlement of Object.values(activeEntitlements)) {
-      if (typeof entitlement?.productIdentifier === 'string' && entitlement.productIdentifier.trim()) {
-        owned.add(entitlement.productIdentifier.trim());
-      }
-    }
-  }
-
-  return Array.from(owned);
+  return 'Could not complete purchase. Please try again.';
 }
+
+function getPurchaseSku(purchase?: ExpoIapPurchaseLike | null): string {
+  if (!purchase) return '';
+  if (typeof purchase.productId === 'string' && purchase.productId.trim()) {
+    return purchase.productId.trim();
+  }
+  if (Array.isArray(purchase.ids) && typeof purchase.ids[0] === 'string') {
+    return purchase.ids[0].trim();
+  }
+  return '';
+}
+
+function getPurchaseTransactionKey(purchase?: ExpoIapPurchaseLike | null): string {
+  if (!purchase) return '';
+  const txId = typeof purchase.transactionId === 'string' ? purchase.transactionId.trim() : '';
+  if (txId) return txId;
+  const token = typeof purchase.purchaseToken === 'string' ? purchase.purchaseToken.trim() : '';
+  if (token) return token;
+  const fallbackId = typeof purchase.id === 'string' ? purchase.id.trim() : '';
+  return fallbackId;
+}
+
+function toObfuscatedAccountId(userId?: string | null): string | undefined {
+  const clean = userId?.trim();
+  if (!clean) return undefined;
+  return clean.slice(0, 64);
+}
+
+interface PendingPurchaseResolver {
+  productId: string;
+  resolve: (result: IapPurchaseResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+type PurchaseOutcomeListener = (result: IapPurchaseResult) => void;
 
 class IapService {
   private testOverrides: IapTestOverrides | null = null;
-  private initializedApiKey: string | null = null;
-  private loggedInUserId: string | null = null;
-  private storeProductsById: Map<string, PurchasesStoreProductLike> = new Map();
+  private isConnected = false;
+  private connectPromise: Promise<boolean> | null = null;
+  private currentUserId: string | null = null;
+  private storeProductsById: Map<string, ExpoIapProductLike> = new Map();
   private processedTxIdsCache: string[] | null = null;
-
-  public getRevenueCatAndroidKey(): string {
-    if (this.testOverrides && 'apiKey' in this.testOverrides) {
-      return (this.testOverrides.apiKey ?? '').trim();
-    }
-    const envKey = process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY?.trim();
-    if (envKey) return envKey;
-    return readExpoExtraRevenueCatKey();
-  }
+  private updatedSub: ExpoIapSubscriptionLike | null = null;
+  private errorSub: ExpoIapSubscriptionLike | null = null;
+  private activePurchase: PendingPurchaseResolver | null = null;
+  private purchaseListeners: Set<PurchaseOutcomeListener> = new Set();
 
   private getPlatformOS(): string {
     return this.testOverrides?.platformOS ?? defaultPlatformOS();
@@ -237,16 +259,16 @@ class IapService {
     return isExpoGoRuntime();
   }
 
-  private resolvePurchasesModule(): PurchasesModuleLike | null {
-    if (this.testOverrides && 'purchasesModule' in this.testOverrides) {
-      return this.testOverrides.purchasesModule ?? null;
+  private resolveExpoIapModule(): ExpoIapModuleLike | null {
+    if (this.testOverrides && 'expoIapModule' in this.testOverrides) {
+      return this.testOverrides.expoIapModule ?? null;
     }
-    return getPurchasesModule();
+    return getExpoIapModule();
   }
 
   /**
-   * Returns true only on Android native builds when EXPO_PUBLIC_REVENUECAT_ANDROID_KEY is set.
-   * Web, Expo Go, and pre-launch builds without the key safely return false.
+   * Returns true on Android native builds where the `expo-iap` module is linked
+   * (excluding Web, Node, and Expo Go).
    */
   public isIapConfigured(): boolean {
     if (this.getPlatformOS() !== 'android') {
@@ -255,112 +277,201 @@ class IapService {
     if (this.getIsExpoGo()) {
       return false;
     }
-    return Boolean(this.getRevenueCatAndroidKey());
+    return Boolean(this.resolveExpoIapModule());
   }
 
   /**
-   * Configures RevenueCat once on startup when Android native IAP is enabled,
-   * and links the authenticated Supabase user ID if available.
+   * Keeps the signed-in Supabase user ID locally so Android Play Billing can optionally
+   * attach an `obfuscatedAccountId` without needing any external third-party SDK.
+   */
+  public async syncUser(userId?: string | null): Promise<void> {
+    this.currentUserId = userId?.trim() || null;
+  }
+
+  /**
+   * Subscribe to background or foreground purchase outcomes (e.g., pending payments
+   * resolving asynchronously while the Shop is open).
+   */
+  public subscribePurchases(listener: PurchaseOutcomeListener): () => void {
+    this.purchaseListeners.add(listener);
+    return () => {
+      this.purchaseListeners.delete(listener);
+    };
+  }
+
+  private emitPurchaseOutcome(result: IapPurchaseResult): void {
+    for (const listener of this.purchaseListeners) {
+      try {
+        listener(result);
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
+  private settleActivePurchase(result: IapPurchaseResult): void {
+    const pending = this.activePurchase;
+    if (pending && (!result.productId || pending.productId === result.productId)) {
+      clearTimeout(pending.timer);
+      this.activePurchase = null;
+      pending.resolve(result);
+    }
+    this.emitPurchaseOutcome(result);
+  }
+
+  private attachListeners(expoIap: ExpoIapModuleLike): void {
+    if (!this.updatedSub) {
+      this.updatedSub = expoIap.purchaseUpdatedListener((purchase) => {
+        void this.handlePurchaseUpdate(purchase, expoIap);
+      });
+    }
+    if (!this.errorSub) {
+      this.errorSub = expoIap.purchaseErrorListener((error) => {
+        void this.handlePurchaseError(error, expoIap);
+      });
+    }
+  }
+
+  private detachListeners(): void {
+    try {
+      this.updatedSub?.remove?.();
+    } catch {
+      // ignore
+    }
+    try {
+      this.errorSub?.remove?.();
+    } catch {
+      // ignore
+    }
+    this.updatedSub = null;
+    this.errorSub = null;
+  }
+
+  /**
+   * Initializes Google Play Billing connection once on startup or Shop open,
+   * registering purchase update/error listeners cleanly.
    */
   public async initialize(userId?: string | null): Promise<boolean> {
+    if (userId !== undefined) {
+      this.currentUserId = userId?.trim() || null;
+    }
+
     if (!this.isIapConfigured()) {
       return false;
     }
 
-    const apiKey = this.getRevenueCatAndroidKey();
-    const purchases = this.resolvePurchasesModule();
-    if (!apiKey || !purchases) {
+    const expoIap = this.resolveExpoIapModule();
+    if (!expoIap) {
       return false;
     }
 
-    try {
-      if (this.initializedApiKey !== apiKey) {
-        purchases.configure({
-          apiKey,
-          appUserID: userId?.trim() || undefined,
-        });
-        this.initializedApiKey = apiKey;
-        if (userId?.trim()) {
-          this.loggedInUserId = userId.trim();
-        }
-      } else if (userId?.trim()) {
-        await this.syncUser(userId);
-      }
+    if (this.isConnected) {
+      this.attachListeners(expoIap);
       return true;
-    } catch (err) {
-      console.warn('[IapService] RevenueCat configure warning:', err);
-      return false;
     }
+
+    if (this.connectPromise) {
+      return this.connectPromise;
+    }
+
+    this.connectPromise = (async () => {
+      try {
+        this.attachListeners(expoIap);
+        const connected = await expoIap.initConnection();
+        this.isConnected = Boolean(connected);
+        if (!this.isConnected) {
+          this.detachListeners();
+        }
+        return this.isConnected;
+      } catch (err) {
+        console.warn('[IapService] Google Play Billing initConnection warning:', err);
+        this.isConnected = false;
+        this.detachListeners();
+        return false;
+      } finally {
+        this.connectPromise = null;
+      }
+    })();
+
+    return this.connectPromise;
   }
 
   /**
-   * Links a signed-in Supabase user ID with RevenueCat, or resets to anonymous on sign-out.
+   * Closes the Google Play Billing connection and unregisters active listeners.
    */
-  public async syncUser(userId?: string | null): Promise<void> {
-    if (!this.isIapConfigured()) return;
-    const purchases = this.resolvePurchasesModule();
-    if (!purchases) return;
-
-    const cleanId = userId?.trim() || null;
-    if (!this.initializedApiKey) {
-      if (cleanId) {
-        await this.initialize(cleanId);
-      }
-      return;
+  public async disconnect(): Promise<void> {
+    if (this.activePurchase) {
+      clearTimeout(this.activePurchase.timer);
+      const pending = this.activePurchase;
+      this.activePurchase = null;
+      pending.resolve({
+        success: false,
+        cancelled: true,
+        productId: pending.productId,
+        message: 'Store connection closed.',
+      });
     }
 
+    this.detachListeners();
+    const wasConnected = this.isConnected;
+    this.isConnected = false;
+    this.connectPromise = null;
+
+    if (!wasConnected) return;
+    const expoIap = this.resolveExpoIapModule();
+    if (!expoIap) return;
+
     try {
-      if (cleanId) {
-        if (this.loggedInUserId !== cleanId) {
-          await purchases.logIn(cleanId);
-          this.loggedInUserId = cleanId;
-        }
-      } else if (this.loggedInUserId !== null) {
-        await purchases.logOut();
-        this.loggedInUserId = null;
-      }
-    } catch (err) {
-      console.warn('[IapService] RevenueCat user sync warning:', err);
+      await expoIap.endConnection();
+    } catch {
+      // ignore cleanup failures
     }
   }
 
-  private buildFallbackCatalog(): IapCatalogProduct[] {
+  private buildUnavailableCatalog(displayLabel: string, useFallbackPrices: boolean): IapCatalogProduct[] {
     return IAP_PRODUCT_LIST.map((def) => ({
       productId: def.productId,
       shopItemId: def.shopItemId,
       title: def.title,
       type: def.type,
-      displayPrice: def.fallbackDisplayPrice,
+      displayPrice: useFallbackPrices ? def.fallbackDisplayPrice : displayLabel,
       priceAmount: def.fallbackAmountUsd,
       currencyCode: 'USD',
       isLiveStorePrice: false,
+      isAvailable: false,
       storeProduct: this.storeProductsById.get(def.productId) ?? null,
       reward: def.reward,
     }));
   }
 
   /**
-   * Fetches localized Google Play prices via RevenueCat when configured,
-   * falling back cleanly to our USD display prices otherwise.
+   * Queries Google Play Billing via `fetchProducts({ skus, type: 'in-app' })`
+   * and maps localized prices to the catalog. Active SKUs show live Play pricing;
+   * inactive/unreturned SKUs cleanly fall back to `'Coming Soon'` (`isAvailable: false`).
    */
   public async fetchStoreProducts(): Promise<IapCatalogProduct[]> {
     if (!this.isIapConfigured()) {
-      return this.buildFallbackCatalog();
+      return this.buildUnavailableCatalog('Coming Soon', true);
     }
 
-    const initialized = await this.initialize();
-    const purchases = this.resolvePurchasesModule();
-    if (!initialized || !purchases) {
-      return this.buildFallbackCatalog();
+    const connected = await this.initialize();
+    const expoIap = this.resolveExpoIapModule();
+    if (!connected || !expoIap) {
+      return this.buildUnavailableCatalog('Coming Soon', false);
     }
+
+    this.storeProductsById.clear();
 
     try {
-      const category = purchases.PRODUCT_CATEGORY?.NON_SUBSCRIPTION ?? 'NON_SUBSCRIPTION';
-      const liveProducts = await purchases.getProducts([...IAP_PRODUCT_IDS], category);
+      const liveProducts = await expoIap.fetchProducts({
+        skus: [...IAP_PRODUCT_IDS],
+        type: 'in-app',
+      });
       if (Array.isArray(liveProducts)) {
         for (const prod of liveProducts) {
-          if (prod?.identifier) {
-            this.storeProductsById.set(prod.identifier, prod);
+          const id = prod?.id?.trim();
+          if (id) {
+            this.storeProductsById.set(id, prod);
           }
         }
       }
@@ -370,15 +481,22 @@ class IapService {
 
     return IAP_PRODUCT_LIST.map((def) => {
       const live = this.storeProductsById.get(def.productId) ?? null;
+      const livePrice =
+        live?.displayPrice?.trim() ||
+        live?.localizedPrice?.trim() ||
+        '';
+      const isLive = Boolean(live && livePrice);
+
       return {
         productId: def.productId,
         shopItemId: def.shopItemId,
-        title: live?.title || def.title,
+        title: live?.title || live?.displayName || live?.nameAndroid || def.title,
         type: def.type,
-        displayPrice: live?.priceString || def.fallbackDisplayPrice,
+        displayPrice: isLive ? livePrice : 'Coming Soon',
         priceAmount: typeof live?.price === 'number' ? live.price : def.fallbackAmountUsd,
-        currencyCode: live?.currencyCode || 'USD',
-        isLiveStorePrice: Boolean(live?.priceString),
+        currencyCode: live?.currency || 'USD',
+        isLiveStorePrice: isLive,
+        isAvailable: isLive,
         storeProduct: live,
         reward: def.reward,
       };
@@ -449,9 +567,214 @@ class IapService {
     return { restoredAvatarIds, restoredProductIds, profile: latestProfile };
   }
 
+  private async finalizePlayTransaction(
+    expoIap: ExpoIapModuleLike,
+    purchase: ExpoIapPurchaseLike,
+    isConsumable: boolean
+  ): Promise<void> {
+    if (!isConsumable && purchase.isAcknowledgedAndroid === true) {
+      return;
+    }
+    try {
+      await expoIap.finishTransaction({ purchase, isConsumable });
+    } catch (err) {
+      console.warn('[IapService] finishTransaction warning:', err);
+    }
+  }
+
+  private async handlePurchaseUpdate(
+    purchase: ExpoIapPurchaseLike,
+    expoIap: ExpoIapModuleLike
+  ): Promise<void> {
+    const sku = getPurchaseSku(purchase);
+    const def = getIapProductById(sku);
+    if (!def) {
+      if (this.activePurchase) {
+        this.settleActivePurchase({
+          success: false,
+          cancelled: false,
+          productId: sku,
+          message: 'Unknown product returned by Google Play.',
+          error: 'Unknown product returned by Google Play.',
+        });
+      }
+      return;
+    }
+
+    if (purchase.purchaseState === 'pending') {
+      this.settleActivePurchase({
+        success: false,
+        cancelled: false,
+        pending: true,
+        productId: def.productId,
+        message: 'Payment is pending Google Play confirmation.',
+      });
+      return;
+    }
+
+    const hasValidProof =
+      purchase.purchaseState === 'purchased' ||
+      (purchase.purchaseState !== 'unknown' &&
+        Boolean(purchase.purchaseToken?.trim() || purchase.transactionId?.trim()));
+
+    if (!hasValidProof) {
+      this.settleActivePurchase({
+        success: false,
+        cancelled: false,
+        productId: def.productId,
+        message: 'Purchase could not be verified with Google Play.',
+        error: 'Purchase state not confirmed.',
+      });
+      return;
+    }
+
+    const isConsumable = def.type === 'consumable';
+    const txKey = getPurchaseTransactionKey(purchase);
+
+    if (txKey) {
+      const processed = await this.getProcessedTransactionIds();
+      if (processed.includes(txKey)) {
+        await this.finalizePlayTransaction(expoIap, purchase, isConsumable);
+        this.settleActivePurchase({
+          success: true,
+          cancelled: false,
+          alreadyProcessed: true,
+          productId: def.productId,
+          transactionId: txKey,
+          profile: await playerProfileService.getProfile(),
+          message: `${def.title} was already credited!`,
+        });
+        return;
+      }
+    }
+
+    if (def.type === 'non_consumable' && isIapAvatarReward(def.reward)) {
+      const grantRes = await playerProfileService.grantVipAvatarUnlock(def.reward.avatarId, {
+        equip: true,
+      });
+      if (!grantRes.success) {
+        this.settleActivePurchase({
+          success: false,
+          cancelled: false,
+          productId: def.productId,
+          transactionId: txKey || undefined,
+          message: grantRes.error || 'Could not unlock VIP avatar.',
+          error: grantRes.error || 'Could not unlock VIP avatar.',
+        });
+        return;
+      }
+
+      const shop = getShopService();
+      if (shop && typeof shop.mergeInventory === 'function') {
+        await shop.mergeInventory([def.shopItemId]).catch(() => {});
+      }
+
+      if (txKey) {
+        await this.markTransactionProcessed(txKey);
+      }
+      await this.finalizePlayTransaction(expoIap, purchase, false);
+
+      this.settleActivePurchase({
+        success: true,
+        cancelled: false,
+        productId: def.productId,
+        transactionId: txKey || undefined,
+        unlockedAvatarId: def.reward.avatarId,
+        profile: grantRes.profile,
+        message: `Unlocked & Equipped ${def.title}!`,
+      });
+      return;
+    }
+
+    // Consumable currency pack fulfillment
+    const currencyReward = def.reward as IapCurrencyReward;
+    const updatedProfile = await playerProfileService.addCurrency(
+      currencyReward.coins,
+      currencyReward.gems
+    );
+
+    if (txKey) {
+      await this.markTransactionProcessed(txKey);
+    }
+    await this.finalizePlayTransaction(expoIap, purchase, true);
+
+    const rewardParts: string[] = [];
+    if (currencyReward.coins > 0) {
+      rewardParts.push(`+${currencyReward.coins.toLocaleString()} Coins`);
+    }
+    if (currencyReward.gems > 0) {
+      rewardParts.push(`+${currencyReward.gems.toLocaleString()} Gems`);
+    }
+
+    this.settleActivePurchase({
+      success: true,
+      cancelled: false,
+      productId: def.productId,
+      transactionId: txKey || undefined,
+      coinsAwarded: currencyReward.coins,
+      gemsAwarded: currencyReward.gems,
+      profile: updatedProfile,
+      message: `${rewardParts.join(' & ')} added to your balance!`,
+    });
+  }
+
+  private async handlePurchaseError(
+    error: ExpoIapErrorLike,
+    expoIap: ExpoIapModuleLike
+  ): Promise<void> {
+    const sku = error?.productId?.trim() || this.activePurchase?.productId || '';
+    const def = getIapProductById(sku);
+
+    if (isCancelledBillingError(error, expoIap)) {
+      this.settleActivePurchase({
+        success: false,
+        cancelled: true,
+        productId: def?.productId ?? sku,
+        message: 'Purchase cancelled.',
+      });
+      return;
+    }
+
+    if (isPendingBillingError(error, expoIap)) {
+      this.settleActivePurchase({
+        success: false,
+        cancelled: false,
+        pending: true,
+        productId: def?.productId ?? sku,
+        message: 'Payment is pending Google Play confirmation.',
+      });
+      return;
+    }
+
+    if (isAlreadyOwnedBillingError(error, expoIap) && def?.type === 'non_consumable') {
+      const restored = await this.restoreIapPurchases();
+      if (restored.restoredProductIds.includes(def.productId)) {
+        this.settleActivePurchase({
+          success: true,
+          cancelled: false,
+          alreadyProcessed: true,
+          productId: def.productId,
+          unlockedAvatarId: isIapAvatarReward(def.reward) ? def.reward.avatarId : undefined,
+          profile: restored.profile,
+          message: `${def.title} restored & equipped!`,
+        });
+        return;
+      }
+    }
+
+    const msg = extractReadableErrorMessage(error, expoIap);
+    this.settleActivePurchase({
+      success: false,
+      cancelled: false,
+      productId: def?.productId ?? sku,
+      message: msg,
+      error: msg,
+    });
+  }
+
   /**
-   * Executes a Google Play Store purchase via RevenueCat, prevents duplicate transaction
-   * crediting, handles user cancellations silently, and immediately fulfills rewards.
+   * Triggers a direct Google Play Billing purchase via `requestPurchase`
+   * and resolves once `purchaseUpdatedListener` or `purchaseErrorListener` settles.
    */
   public async purchaseIapProduct(productIdOrShopItemId: string): Promise<IapPurchaseResult> {
     const def =
@@ -478,9 +801,19 @@ class IapService {
       };
     }
 
-    const initialized = await this.initialize();
-    const purchases = this.resolvePurchasesModule();
-    if (!initialized || !purchases) {
+    if (this.activePurchase) {
+      return {
+        success: false,
+        cancelled: false,
+        productId: def.productId,
+        message: 'Another purchase is already in progress.',
+        error: 'Another purchase is already in progress.',
+      };
+    }
+
+    const connected = await this.initialize();
+    const expoIap = this.resolveExpoIapModule();
+    if (!connected || !expoIap) {
       return {
         success: false,
         cancelled: false,
@@ -501,148 +834,59 @@ class IapService {
         success: false,
         cancelled: false,
         productId: def.productId,
-        message: `${def.title} is not available on Google Play yet.`,
+        message: `${def.title} is coming soon on Google Play.`,
         error: 'Store product unavailable.',
       };
     }
 
-    try {
-      const purchaseRes = await purchases.purchaseStoreProduct(storeProduct);
-      const txId =
-        purchaseRes?.transaction?.transactionIdentifier?.trim() ||
-        purchaseRes?.transaction?.purchaseToken?.trim() ||
-        '';
-
-      if (txId) {
-        const processed = await this.getProcessedTransactionIds();
-        if (processed.includes(txId)) {
-          return {
-            success: true,
-            cancelled: false,
-            alreadyProcessed: true,
-            productId: def.productId,
-            transactionId: txId,
-            profile: await playerProfileService.getProfile(),
-            message: `${def.title} was already credited!`,
-          };
-        }
-      }
-
-      if (def.type === 'non_consumable' && isIapAvatarReward(def.reward)) {
-        const grantRes = await playerProfileService.grantVipAvatarUnlock(def.reward.avatarId, {
-          equip: true,
-        });
-        if (!grantRes.success) {
-          return {
+    return new Promise<IapPurchaseResult>((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.activePurchase?.productId === def.productId) {
+          this.activePurchase = null;
+          resolve({
             success: false,
             cancelled: false,
             productId: def.productId,
-            transactionId: txId || undefined,
-            message: grantRes.error || 'Could not unlock VIP avatar.',
-            error: grantRes.error || 'Could not unlock VIP avatar.',
-          };
+            message: 'Google Play Billing timed out. Please try again.',
+            error: 'Purchase request timed out.',
+          });
         }
+      }, PURCHASE_RESPONSE_TIMEOUT_MS);
 
-        const shop = getShopService();
-        if (shop && typeof shop.mergeInventory === 'function') {
-          await shop.mergeInventory([def.shopItemId]).catch(() => {});
-        }
-        if (txId) {
-          await this.markTransactionProcessed(txId);
-        }
-
-        return {
-          success: true,
-          cancelled: false,
-          productId: def.productId,
-          transactionId: txId || undefined,
-          unlockedAvatarId: def.reward.avatarId,
-          profile: grantRes.profile,
-          message: `Unlocked & Equipped ${def.title}!`,
-        };
-      }
-
-      // Consumable currency pack fulfillment
-      const currencyReward = def.reward as IapCurrencyReward;
-      const updatedProfile = await playerProfileService.addCurrency(
-        currencyReward.coins,
-        currencyReward.gems
-      );
-      if (txId) {
-        await this.markTransactionProcessed(txId);
-      }
-
-      const rewardParts: string[] = [];
-      if (currencyReward.coins > 0) {
-        rewardParts.push(`+${currencyReward.coins.toLocaleString()} Coins`);
-      }
-      if (currencyReward.gems > 0) {
-        rewardParts.push(`+${currencyReward.gems.toLocaleString()} Gems`);
-      }
-
-      return {
-        success: true,
-        cancelled: false,
+      this.activePurchase = {
         productId: def.productId,
-        transactionId: txId || undefined,
-        coinsAwarded: currencyReward.coins,
-        gemsAwarded: currencyReward.gems,
-        profile: updatedProfile,
-        message: `${rewardParts.join(' & ')} added to your balance!`,
+        resolve,
+        timer,
       };
-    } catch (err: any) {
-      if (isPurchaseCancelledError(err, purchases)) {
-        return {
-          success: false,
-          cancelled: true,
-          productId: def.productId,
-          message: 'Purchase cancelled.',
-        };
-      }
 
-      if (isPaymentPendingError(err, purchases)) {
-        return {
-          success: false,
-          cancelled: false,
-          pending: true,
-          productId: def.productId,
-          message: 'Payment is pending Google Play confirmation.',
-        };
-      }
-
-      if (isAlreadyPurchasedError(err, purchases) && def.type === 'non_consumable') {
-        const fulfilled = await this.fulfillOwnedVipAvatars([def.productId], { equipFirst: true });
-        if (fulfilled.restoredAvatarIds.length > 0) {
-          return {
-            success: true,
-            cancelled: false,
-            alreadyProcessed: true,
-            productId: def.productId,
-            unlockedAvatarId: fulfilled.restoredAvatarIds[0],
-            profile: fulfilled.profile,
-            message: `${def.title} restored & equipped!`,
-          };
-        }
-      }
-
-      const errorMessage =
-        typeof err?.message === 'string' && err.message.trim()
-          ? err.message.trim()
-          : 'Could not complete purchase. Please try again.';
-
-      return {
-        success: false,
-        cancelled: false,
-        productId: def.productId,
-        message: errorMessage,
-        error: errorMessage,
-      };
-    }
+      const obfuscatedAccountId = toObfuscatedAccountId(this.currentUserId);
+      expoIap
+        .requestPurchase({
+          request: {
+            google: {
+              skus: [def.productId],
+              ...(obfuscatedAccountId ? { obfuscatedAccountId } : {}),
+            },
+          },
+          type: 'in-app',
+        })
+        .catch((err) => {
+          void this.handlePurchaseError(
+            {
+              ...(err && typeof err === 'object' ? err : {}),
+              productId: def.productId,
+              message: err?.message,
+              code: err?.code,
+            },
+            expoIap
+          );
+        });
+    });
   }
 
   /**
-   * Restores previous non-consumable VIP Avatar purchases from Google Play / RevenueCat.
-   * Consumable packs are intentionally excluded per Google Play & RevenueCat policy.
+   * Restores owned non-consumable VIP Avatar purchases from Google Play via `getAvailablePurchases()`.
+   * Consumable packs are intentionally excluded per Google Play policy.
    */
   public async restoreIapPurchases(): Promise<IapRestoreResult> {
     if (!this.isIapConfigured()) {
@@ -655,9 +899,9 @@ class IapService {
       };
     }
 
-    const initialized = await this.initialize();
-    const purchases = this.resolvePurchasesModule();
-    if (!initialized || !purchases) {
+    const connected = await this.initialize();
+    const expoIap = this.resolveExpoIapModule();
+    if (!connected || !expoIap) {
       return {
         success: false,
         restoredAvatarIds: [],
@@ -668,10 +912,26 @@ class IapService {
     }
 
     try {
-      const customerInfo = await purchases.restorePurchases();
-      const ownedProductIds = extractOwnedProductIds(customerInfo);
+      const available = await expoIap.getAvailablePurchases();
+      const nonPendingPurchases = Array.isArray(available)
+        ? available.filter((p) => p && p.purchaseState !== 'pending')
+        : [];
+
+      const ownedNonConsumableIds: string[] = [];
+      for (const purchase of nonPendingPurchases) {
+        const sku = getPurchaseSku(purchase);
+        const def = getIapProductById(sku);
+        if (!def || def.type !== 'non_consumable') {
+          continue;
+        }
+        ownedNonConsumableIds.push(def.productId);
+        await this.finalizePlayTransaction(expoIap, purchase, false);
+      }
+
       const { restoredAvatarIds, restoredProductIds, profile } =
-        await this.fulfillOwnedVipAvatars(ownedProductIds, { equipFirst: false });
+        await this.fulfillOwnedVipAvatars(Array.from(new Set(ownedNonConsumableIds)), {
+          equipFirst: false,
+        });
 
       if (restoredAvatarIds.length === 0) {
         return {
@@ -691,10 +951,7 @@ class IapService {
         message: `Restored ${restoredAvatarIds.length} VIP Avatar${restoredAvatarIds.length === 1 ? '' : 's'}!`,
       };
     } catch (err: any) {
-      const errorMessage =
-        typeof err?.message === 'string' && err.message.trim()
-          ? err.message.trim()
-          : 'Could not restore purchases. Please try again.';
+      const errorMessage = extractReadableErrorMessage(err, expoIap);
       return {
         success: false,
         restoredAvatarIds: [],
@@ -706,21 +963,34 @@ class IapService {
   }
 
   /**
-   * Test-only helper to inject mock RevenueCat SDK, platform OS, and API keys cleanly.
+   * Test-only helper to inject mock expo-iap module & platform OS cleanly.
    */
   public __setTestOverrides(overrides: IapTestOverrides | null): void {
+    if (this.activePurchase) {
+      clearTimeout(this.activePurchase.timer);
+      this.activePurchase = null;
+    }
+    this.detachListeners();
     this.testOverrides = overrides;
-    this.initializedApiKey = null;
-    this.loggedInUserId = null;
+    this.isConnected = false;
+    this.connectPromise = null;
+    this.currentUserId = null;
     this.storeProductsById.clear();
   }
 
   public async __resetForTests(): Promise<void> {
+    if (this.activePurchase) {
+      clearTimeout(this.activePurchase.timer);
+      this.activePurchase = null;
+    }
+    this.detachListeners();
     this.testOverrides = null;
-    this.initializedApiKey = null;
-    this.loggedInUserId = null;
+    this.isConnected = false;
+    this.connectPromise = null;
+    this.currentUserId = null;
     this.storeProductsById.clear();
     this.processedTxIdsCache = null;
+    this.purchaseListeners.clear();
     await storageRemove(IAP_PROCESSED_TX_STORAGE_KEY);
   }
 }
