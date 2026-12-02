@@ -49,7 +49,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         new Set([
           ...(config.android?.blockedPermissions ?? []),
           'android.permission.FOREGROUND_SERVICE',
+          'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
           'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+          'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+          'android.permission.FOREGROUND_SERVICE_LOCATION',
+          'android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING',
+          'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
         ])
       ),
     },

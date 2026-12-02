@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.hashir.rivalcard",
-      "versionCode": 6,
+      "versionCode": 7,
       "permissions": [
         "com.android.vending.BILLING"
       ],
@@ -22,7 +22,12 @@
       },
       "blockedPermissions": [
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING",
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
       ]
     },
     "androidStatusBar": {
@@ -43,7 +48,14 @@
         }
       ],
       "expo-asset",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "@react-native-google-signin/google-signin",
       "expo-splash-screen",
       "expo-iap",
@@ -62,7 +74,8 @@
           "androidAppId": "ca-app-pub-3940256099942544~3347511713",
           "iosAppId": "ca-app-pub-3940256099942544~1458002511"
         }
-      ]
+      ],
+      "./plugins/withStripForegroundServices"
     ],
     "extra": {
       "eas": {
