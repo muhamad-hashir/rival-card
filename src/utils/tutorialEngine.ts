@@ -75,7 +75,7 @@ export function getTutorialDefenseOutcomeExplanation(
     return {
       type: 'shield',
       badge: 'SHIELD EXPLAINED',
-      title: '🛡️ Shield Blocked the Attack!',
+      title: 'Shield Blocked the Attack!',
       explanation:
         'Shield absorbed 100% of CoachBot\'s +2 draw attack — you drew 0 penalty cards and kept your turn!',
     };
@@ -83,7 +83,7 @@ export function getTutorialDefenseOutcomeExplanation(
   return {
     type: 'mirror',
     badge: 'MIRROR EXPLAINED',
-    title: '🪞 Mirror Reflected +4!',
+    title: 'Mirror Reflected +4!',
     explanation:
       'Mirror bounced CoachBot\'s Wild +4 right back at them — CoachBot drew 4 penalty cards and lost their turn instead of you!',
   };
@@ -232,7 +232,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
         id: 'shield_block',
         stepNumber: 4,
         totalSteps: TUTORIAL_TOTAL_STEPS,
-        title: 'Special Card: Shield 🛡️',
+        title: 'Special Card: Shield',
         instruction: `Incoming +${defense.drawPenalty} attack! Tap SHIELD to block 100% of the penalty and draw 0 cards.`,
         targetControl: 'defense_shield',
       };
@@ -242,7 +242,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
         id: 'mirror_reflect',
         stepNumber: 7,
         totalSteps: TUTORIAL_TOTAL_STEPS,
-        title: 'Special Card: Mirror 🪞',
+        title: 'Special Card: Mirror',
         instruction: 'CoachBot played Wild +4! Tap MIRROR to reflect all +4 cards straight back at CoachBot!',
         targetControl: 'defense_mirror',
       };
@@ -267,7 +267,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
       id: 'wild_color',
       stepNumber: 6,
       totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Choose Color 🎨',
+      title: 'Choose Color',
       instruction: 'Pick any color for the table to continue!',
       targetControl: 'color_picker',
     };
@@ -316,7 +316,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
       id: 'rival_swap',
       stepNumber: 3,
       totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Special Card: Rival Swap 🔄',
+      title: 'Special Card: Rival Swap',
       instruction: 'Play Rival Swap and pick a color to trade your entire hand with CoachBot!',
       targetControl: 'card',
       highlightedCardId: TUTORIAL_CARDS.pSwap.id,
@@ -328,7 +328,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
       id: 'draw_two',
       stepNumber: 5,
       totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Draw Two (+2) ➕',
+      title: 'Draw Two (+2)',
       instruction: 'Play Blue +2 to force CoachBot to draw 2 cards and skip their turn!',
       targetControl: 'card',
       highlightedCardId: TUTORIAL_CARDS.cBlueDraw2.id,
@@ -340,7 +340,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
       id: 'wild_color',
       stepNumber: 6,
       totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Color Change (Wild) 🎨',
+      title: 'Color Change (Wild)',
       instruction: 'Play Color Change anytime on your turn, then pick a new color!',
       targetControl: 'card',
       highlightedCardId: TUTORIAL_CARDS.cWild.id,
@@ -352,7 +352,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
       id: 'wild_draw4',
       stepNumber: 8,
       totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Wild Draw 4 (+4) ⚡',
+      title: 'Wild Draw 4 (+4)',
       instruction: 'Play Wild +4 and pick a color to make CoachBot draw 4 cards and lose their turn!',
       targetControl: 'card',
       highlightedCardId: TUTORIAL_CARDS.cWildDraw4.id,
@@ -364,7 +364,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
       id: 'call_rival',
       stepNumber: 9,
       totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Call Last Card! ⚡',
+      title: 'Call Last Card!',
       instruction: 'Down to 2 cards! Always tap RIVAL! right BEFORE playing your second-to-last card!',
       targetControl: 'call_rival',
     };
@@ -375,7 +375,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
       id: 'mute_rival',
       stepNumber: 10,
       totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Special Card: Mute 🔇',
+      title: 'Special Card: Mute',
       instruction: 'Play Mute (your second-to-last card) and pick a color to silence CoachBot and skip their turn!',
       targetControl: 'card',
       highlightedCardId: TUTORIAL_CARDS.cMute.id,
@@ -387,7 +387,7 @@ export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
     id: 'final_card',
     stepNumber: 11,
     totalSteps: TUTORIAL_TOTAL_STEPS,
-    title: 'Play Final Card & Win! 🏆',
+    title: 'Play Final Card & Win!',
     instruction: 'Play your final Wild card (pick any color) to win the Tutorial!',
     targetControl: 'card',
     highlightedCardId: finalCard?.id,

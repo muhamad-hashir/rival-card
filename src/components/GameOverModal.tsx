@@ -10,6 +10,9 @@ import {
   View,
 } from 'react-native';
 import type { GameMode, Player, SeriesState, TimeoutStandingBreakdown } from '../types';
+import { Ionicons } from '@expo/vector-icons';
+import { CurrencyIcon } from './ui/CurrencyIcon';
+import { StatIcon } from './ui/StatIcon';
 import { getTimeoutTieBreakerNote } from '../gameEngine';
 import { isSeriesNaturallyCompleted } from '../utils/seriesEngine';
 import type { SetupPreset } from '../screens/HomeScreen';
@@ -329,7 +332,11 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                       isLocalWinner ? styles.trophyCircleVictory : styles.trophyCircleDefeat,
                     ]}
                   >
-                    <Text style={styles.trophyEmoji}>{isLocalWinner ? '🏆' : '🛡️'}</Text>
+                    {isLocalWinner ? (
+                      <StatIcon name="trophy" size={32} framed={false} />
+                    ) : (
+                      <StatIcon name="shield" size={32} framed={false} />
+                    )}
                   </View>
                 </View>
 
@@ -355,7 +362,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     ]}
                   >
                     {endedByTimeout
-                      ? `⏱️ TIME'S UP! • ${isLocalWinner ? 'VICTORY' : 'DEFEAT'}`
+                      ? `TIME'S UP! • ${isLocalWinner ? 'VICTORY' : 'DEFEAT'}`
                       : seriesStatusLabel
                       ? `${seriesStatusLabel.toUpperCase()} • ${isLocalWinner ? 'VICTORY' : 'DEFEAT'}`
                       : isLocalWinner
@@ -480,9 +487,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   style={[styles.continueBtn, isScorecardHoldLocked && styles.continueBtnDisabled]}
                   accessibilityState={{ disabled: isScorecardHoldLocked }}
                 >
-                  <Text style={styles.continueBtnText}>
-                    {isScorecardHoldLocked ? `Continue in ${scorecardHoldSeconds}s...` : 'Continue ➔'}
-                  </Text>
+                  {isScorecardHoldLocked ? (
+                    <Text style={styles.continueBtnText}>
+                      {`Continue in ${scorecardHoldSeconds}s...`}
+                    </Text>
+                  ) : (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.continueBtnText}>Continue</Text>
+                      <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+                    </View>
+                  )}
                 </TouchableOpacity>
               </View>
             )}
@@ -499,7 +513,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
                 {/* Celebratory Icon */}
                 <View style={styles.rewardsIconCircle}>
-                  <Text style={styles.rewardsIconEmoji}>🎁</Text>
+                  <CurrencyIcon type="chest" size={44} />
                 </View>
 
                 {/* Screen 2 Header */}
@@ -514,14 +528,14 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <View style={styles.rewardsSummaryRow}>
                   {/* XP Summary Badge */}
                   <View style={styles.rewardSummaryBadgeXp}>
-                    <Text style={styles.rewardSummaryIcon}>⚡</Text>
+                    <CurrencyIcon type="xp" size={32} />
                     <Text style={styles.rewardSummaryValue}>+{earnedXp} XP</Text>
                     <Text style={styles.rewardSummaryLabel}>XP EARNED</Text>
                   </View>
 
                   {/* Coins Summary Badge */}
                   <View style={styles.rewardSummaryBadgeCoin}>
-                    <Text style={styles.rewardSummaryIcon}>🪙</Text>
+                    <Text style={{ fontSize: 26, lineHeight: 30 }}>🪙</Text>
                     <Text style={styles.rewardSummaryValue}>+{earnedCoins} Coins</Text>
                     <Text style={styles.rewardSummaryLabel}>COINS EARNED</Text>
                   </View>
@@ -552,7 +566,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 {didLevelUp && (
                   <View style={styles.levelUpCard}>
                     <View style={styles.levelUpCardHeader}>
-                      <Text style={styles.levelUpEmoji}>🎉</Text>
                       <Text style={styles.levelUpTitle}>LEVEL UP!</Text>
                     </View>
                     <Text style={styles.levelUpSubtitle}>
@@ -588,22 +601,35 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     >
                       {isWatchingAd ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : adRewardClaimed ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
+                          <Text style={styles.rewardedAdBtnText}>
+                            {`2x Rewards Claimed! (+${doubleRewardPreview.bonusCoins} Coins${
+                              doubleRewardPreview.bonusXp > 0
+                                ? `, +${doubleRewardPreview.bonusXp} XP`
+                                : ''
+                            })`}
+                          </Text>
+                        </View>
+                      ) : adCooldown.canWatch ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="play-circle" size={17} color="#FFFFFF" />
+                          <Text style={styles.rewardedAdBtnText}>
+                            {`Watch Ad • 2x Rewards (+${doubleRewardPreview.bonusCoins} Coins${
+                              doubleRewardPreview.bonusXp > 0
+                                ? `, +${doubleRewardPreview.bonusXp} XP`
+                                : ''
+                            })`}
+                          </Text>
+                        </View>
                       ) : (
-                        <Text style={styles.rewardedAdBtnText}>
-                          {adRewardClaimed
-                            ? `✓ 2x Rewards Claimed! (+${doubleRewardPreview.bonusCoins} Coins${
-                                doubleRewardPreview.bonusXp > 0
-                                  ? `, +${doubleRewardPreview.bonusXp} XP`
-                                  : ''
-                              })`
-                            : adCooldown.canWatch
-                            ? `🎬 Watch Ad • 2x Rewards (+${doubleRewardPreview.bonusCoins} Coins${
-                                doubleRewardPreview.bonusXp > 0
-                                  ? `, +${doubleRewardPreview.bonusXp} XP`
-                                  : ''
-                              })`
-                            : '🎬 No more ads available for today'}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="time-outline" size={16} color="#FFFFFF" />
+                          <Text style={styles.rewardedAdBtnText}>
+                            No more ads available for today
+                          </Text>
+                        </View>
                       )}
                     </TouchableOpacity>
                     {Boolean(adFeedbackMessage) && (
@@ -733,7 +759,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   }}
                   style={styles.viewStandingsLink}
                 >
-                  <Text style={styles.viewStandingsLinkText}>◀ View Final Standings</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Ionicons name="arrow-back" size={14} color="#64748B" />
+                    <Text style={styles.viewStandingsLinkText}>View Final Standings</Text>
+                  </View>
                 </TouchableOpacity>
               </View>
             )}
@@ -793,21 +822,22 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   trophyCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
+    borderWidth: 2.5,
+    borderBottomWidth: 4,
     zIndex: 2,
   },
   trophyCircleVictory: {
     backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
+    borderColor: '#D97706',
   },
   trophyCircleDefeat: {
     backgroundColor: '#F1F5F9',
-    borderColor: '#CBD5E1',
+    borderColor: '#64748B',
   },
   trophyEmoji: {
     fontSize: 28,
@@ -862,12 +892,13 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   rewardsIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     backgroundColor: '#EFF6FF',
-    borderWidth: 2,
-    borderColor: '#BFDBFE',
+    borderWidth: 2.5,
+    borderBottomWidth: 4,
+    borderColor: '#3B82F6',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
@@ -1083,21 +1114,25 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#EFF6FF',
     borderWidth: 2,
-    borderColor: '#BFDBFE',
+    borderBottomWidth: 3.5,
+    borderColor: '#60A5FA',
     borderRadius: 16,
     paddingVertical: 12,
     paddingHorizontal: 8,
     alignItems: 'center',
+    gap: 2,
   },
   rewardSummaryBadgeCoin: {
     flex: 1,
     backgroundColor: '#FEF3C7',
     borderWidth: 2,
-    borderColor: '#FDE68A',
+    borderBottomWidth: 3.5,
+    borderColor: '#F59E0B',
     borderRadius: 16,
     paddingVertical: 12,
     paddingHorizontal: 8,
     alignItems: 'center',
+    gap: 2,
   },
   rewardSummaryIcon: {
     fontSize: 22,

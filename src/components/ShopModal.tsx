@@ -12,6 +12,8 @@ import {
   TouchableOpacityProps,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon } from './ui/StatIcon';
 import {
   ShopCategory,
   ShopItem,
@@ -105,7 +107,7 @@ interface PurchaseCelebrationState {
   title: string;
   subtitle: string;
   badgeText: string;
-  icon: string;
+  celebrationKind: 'crown' | 'coins' | 'gems' | 'restore';
   unlockedAvatarId?: VipAvatarKey;
 }
 
@@ -293,10 +295,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             title: `${item.name} Unlocked!`,
             subtitle: 'Exclusive VIP Avatar added to your collection and equipped.',
             badgeText: 'VIP EXCLUSIVE UNLOCKED',
-            icon: '👑',
+            celebrationKind: 'crown',
             unlockedAvatarId: result.unlockedAvatarId,
           });
         } else {
+          const isGemPack = item.packType === 'gems' || (result.gemsAwarded ?? 0) > 0;
           const badge =
             (result.coinsAwarded ?? 0) > 0
               ? `+${(result.coinsAwarded ?? 0).toLocaleString()} COINS`
@@ -305,7 +308,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             title: `${item.name} Purchased!`,
             subtitle: result.message,
             badgeText: badge,
-            icon: item.previewStyle.emoji || '🎉',
+            celebrationKind: isGemPack ? 'gems' : 'coins',
           });
         }
       } else {
@@ -348,7 +351,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             result.restoredAvatarIds.length === 1 ? '' : 's'
           } restored to your account.`,
           badgeText: `${result.restoredAvatarIds.length} RESTORED`,
-          icon: '✨',
+          celebrationKind: 'restore',
           unlockedAvatarId: result.restoredAvatarIds[0],
         });
       } else {
@@ -390,7 +393,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           hapticsService.victory();
           soundService.playWinChime();
           setProfile(res.profile);
-          showToast(`Unlocked & Equipped ${item.name}! 🎉`);
+          showToast(`Unlocked & Equipped ${item.name}!`);
         } else {
           hapticsService.cardSnap();
           showToast(res.error || 'Unable to unlock avatar.');
@@ -412,7 +415,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         hapticsService.cardSnap();
         soundService.playCardSnap();
         setInventory(res.inventory);
-        showToast(`Unlocked & Equipped ${item.name}! 🎉`);
+        showToast(`Unlocked & Equipped ${item.name}!`);
       } else {
         hapticsService.cardSnap();
         showToast(res.error || `Not enough ${item.price.currency}!`);
@@ -507,14 +510,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           {/* Header Row */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleRow}>
-              <Text style={styles.headerIcon}>🛍️</Text>
+              <Ionicons name="bag-handle" size={20} color="#0F172A" />
               <Text style={styles.headerTitle}>RIVAL SHOP</Text>
             </View>
 
             {/* Currency Pill Cluster */}
             <View style={styles.currencyHeaderCluster}>
               <View style={styles.headerCoinPill}>
-                <Text style={styles.currencyIcon}>🟡</Text>
+                <Text style={styles.currencyIcon}>🪙</Text>
                 <Text style={styles.headerCoinText}>
                   {(profile?.coins ?? 250).toLocaleString()}
                 </Text>
@@ -535,7 +538,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel="Close Shop"
               >
-                <Text style={styles.closeBtnText}>✕</Text>
+                <Ionicons name="close" size={16} color="#475569" />
               </TouchableOpacity>
             </View>
           </View>
@@ -569,7 +572,28 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     accessibilityLabel={cat.label}
                     testID={`shop-category-${cat.key}`}
                   >
-                    <Text style={styles.categoryIcon}>{cat.icon}</Text>
+                    {cat.key === 'card_backs' ? (
+                      <StatIcon
+                        name="cards"
+                        size={15}
+                        framed={false}
+                        color={isActive ? '#FFFFFF' : '#2563EB'}
+                      />
+                    ) : cat.key === 'avatars' ? (
+                      <Ionicons
+                        name="person"
+                        size={15}
+                        color={isActive ? '#FFFFFF' : '#7C3AED'}
+                      />
+                    ) : cat.key === 'emotes' ? (
+                      <Ionicons
+                        name="chatbubble-ellipses"
+                        size={15}
+                        color={isActive ? '#FFFFFF' : '#EA580C'}
+                      />
+                    ) : (
+                      <Text style={styles.categoryIcon}>🪙</Text>
+                    )}
                     <Text
                       style={[
                         styles.categoryLabel,
@@ -597,7 +621,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             testID="shop-watch-ad-btn"
           >
             <View style={styles.rewardedAdLeft}>
-              <Text style={styles.rewardedAdIcon}>🎬</Text>
+              <Ionicons name="play-circle" size={24} color="#F59E0B" />
               <View style={styles.rewardedAdTextCol}>
                 <Text style={styles.rewardedAdTitle} numberOfLines={1}>
                   Watch Ad for +{REWARDED_AD_COIN_PAYOUT} Coins
@@ -635,7 +659,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               <>
                 {/* VIP Real-Money Store Exclusives */}
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeaderTitle}>👑 VIP STORE EXCLUSIVES</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <StatIcon name="crown" size={14} badgeSize={22} />
+                    <Text style={styles.sectionHeaderTitle}>VIP STORE EXCLUSIVES</Text>
+                  </View>
                   <View
                     style={[
                       styles.vipSeasonPill,
@@ -687,8 +714,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
                         <View style={styles.itemActionWrapper}>
                           {isVipEquipped ? (
-                            <View style={styles.equippedBadge} testID={`item-equipped-${item.id}`}>
-                              <Text style={styles.equippedBadgeText}>✓ EQUIPPED</Text>
+                            <View
+                              style={[styles.equippedBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                              testID={`item-equipped-${item.id}`}
+                            >
+                              <Ionicons name="checkmark-circle" size={13} color="#15803D" />
+                              <Text style={styles.equippedBadgeText}>EQUIPPED</Text>
                             </View>
                           ) : isVipUnlocked ? (
                             <TactileButton
@@ -712,7 +743,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               {isItemPurchasing ? (
                                 <ActivityIndicator size="small" color="#FFFFFF" />
                               ) : (
-                                <Text style={styles.vipBuyBtnText}>👑 {displayPrice}</Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+                                  <StatIcon name="crown" size={13} framed={false} color="#FDE047" />
+                                  <Text style={styles.vipBuyBtnText}>{displayPrice}</Text>
+                                </View>
                               )}
                             </TactileButton>
                           ) : (
@@ -773,8 +807,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
                         <View style={styles.itemActionWrapper}>
                           {isEquipped ? (
-                            <View style={styles.equippedBadge} testID={`item-equipped-${item.id}`}>
-                              <Text style={styles.equippedBadgeText}>✓ EQUIPPED</Text>
+                            <View
+                              style={[styles.equippedBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                              testID={`item-equipped-${item.id}`}
+                            >
+                              <Ionicons name="checkmark-circle" size={13} color="#15803D" />
+                              <Text style={styles.equippedBadgeText}>EQUIPPED</Text>
                             </View>
                           ) : isUnlocked ? (
                             <TactileButton
@@ -794,7 +832,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               accessibilityLabel={`${item.name} locked until Level ${reqLevel}`}
                               testID={`item-level-locked-${item.id}`}
                             >
-                              <Text style={styles.unavailableBadgeText}>🔒 LV. {reqLevel}</Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                                <Ionicons name="lock-closed" size={11} color="#475569" />
+                                <Text style={styles.unavailableBadgeText}>{`LV. ${reqLevel}`}</Text>
+                              </View>
                             </TactileButton>
                           ) : (
                             <TactileButton
@@ -814,7 +855,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             >
                               <View style={styles.dualCostRow}>
                                 <Text style={styles.buyBtnPrice}>
-                                  🟡 {item.price.amount.toLocaleString()}
+                                  🪙 {item.price.amount.toLocaleString()}
                                 </Text>
                                 {gemCost > 0 && (
                                   <View style={styles.dualGemBadge}>
@@ -845,8 +886,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     ]}
                   >
                     {iapEnabled
-                      ? '🔒 SECURED BY GOOGLE PLAY BILLING'
-                      : '🚀 GOOGLE PLAY BILLING • COMING SOON (v1.2.0)'}
+                      ? 'SECURED BY GOOGLE PLAY BILLING'
+                      : 'GOOGLE PLAY BILLING • COMING SOON (v1.2.0)'}
                   </Text>
                   <Text
                     style={[
@@ -1052,8 +1093,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       {/* Dynamic Action Button */}
                       <View style={styles.itemActionWrapper}>
                         {isEquipped ? (
-                          <View style={styles.equippedBadge} testID={`item-equipped-${item.id}`}>
-                            <Text style={styles.equippedBadgeText}>✓ EQUIPPED</Text>
+                          <View
+                            style={[styles.equippedBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                            testID={`item-equipped-${item.id}`}
+                          >
+                            <Ionicons name="checkmark-circle" size={13} color="#15803D" />
+                            <Text style={styles.equippedBadgeText}>EQUIPPED</Text>
                           </View>
                         ) : isOwned ? (
                           <TactileButton
@@ -1068,7 +1113,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         ) : item.purchasesUnavailable || item.isLocked ? (
                           <View style={styles.lockedItemCol}>
                             <Text style={styles.pricePlaceholderText}>
-                              {item.price.currency === 'gems' ? '💎' : '🟡'}{' '}
+                              {item.price.currency === 'gems' ? '💎' : '🪙'}{' '}
                               {item.price.amount.toLocaleString()}
                             </Text>
                             <TactileButton
@@ -1094,7 +1139,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             testID={`item-buy-btn-${item.id}`}
                           >
                             <Text style={styles.buyBtnPrice}>
-                              {item.price.currency === 'gems' ? '💎' : '🟡'}{' '}
+                              {item.price.currency === 'gems' ? '💎' : '🪙'}{' '}
                               {item.price.amount.toLocaleString()}
                             </Text>
                           </TactileButton>
@@ -1121,7 +1166,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 {isRestoringPurchases ? (
                   <ActivityIndicator size="small" color="#4338CA" />
                 ) : (
-                  <Text style={styles.restorePurchasesText}>↺ Restore Purchases</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Ionicons name="refresh" size={14} color="#4338CA" />
+                    <Text style={styles.restorePurchasesText}>Restore Purchases</Text>
+                  </View>
                 )}
               </TactileButton>
             </View>
@@ -1142,7 +1190,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     style={{ marginVertical: 10 }}
                   />
                 ) : (
-                  <Text style={styles.celebrationEmoji}>{celebration.icon}</Text>
+                  <View style={{ marginVertical: 10 }}>
+                    {celebration.celebrationKind === 'crown' ? (
+                      <StatIcon name="crown" size={44} framed={false} />
+                    ) : celebration.celebrationKind === 'gems' ? (
+                      <Text style={{ fontSize: 44 }}>💎</Text>
+                    ) : celebration.celebrationKind === 'restore' ? (
+                      <Ionicons name="sparkles" size={44} color="#7C3AED" />
+                    ) : (
+                      <Text style={{ fontSize: 44 }}>🪙</Text>
+                    )}
+                  </View>
                 )}
                 <Text style={styles.celebrationTitle}>{celebration.title}</Text>
                 <Text style={styles.celebrationSubtitle}>{celebration.subtitle}</Text>
@@ -1190,7 +1248,7 @@ const ItemPreviewBox: React.FC<{ item: ShopItem }> = ({ item }) => {
           },
         ]}
       >
-        <Text style={styles.previewAvatarEmoji}>{previewStyle.emoji || '👤'}</Text>
+        <Ionicons name="person" size={26} color="#FFFFFF" />
       </View>
     );
   }
@@ -1220,7 +1278,7 @@ const ItemPreviewBox: React.FC<{ item: ShopItem }> = ({ item }) => {
         ]}
       >
         <View style={styles.previewCardInner}>
-          <Text style={styles.previewCardBackIcon}>🎴</Text>
+          <StatIcon name="cards" size={22} framed={false} color="#FFFFFF" />
         </View>
       </View>
     );
@@ -1238,7 +1296,7 @@ const ItemPreviewBox: React.FC<{ item: ShopItem }> = ({ item }) => {
           },
         ]}
       >
-        <Text style={styles.previewCurrencyEmoji}>{previewStyle.emoji || (isGems ? '💎' : '🪙')}</Text>
+        <Text style={styles.previewCurrencyEmoji}>{isGems ? '💎' : '🪙'}</Text>
         <View
           style={[
             styles.previewCurrencyAmountPill,
@@ -1340,32 +1398,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FEF3C7',
     borderWidth: 1.5,
-    borderColor: '#FDE68A',
+    borderBottomWidth: 2.5,
+    borderColor: '#F59E0B',
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    gap: 3,
+    gap: 4,
   },
   headerCoinText: {
     ...FONT_CARTOON_HEAVY,
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#92400E',
+    fontVariant: ['tabular-nums'],
   },
   headerGemPill: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#E0F2FE',
     borderWidth: 1.5,
-    borderColor: '#BAE6FD',
+    borderBottomWidth: 2.5,
+    borderColor: '#38BDF8',
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    gap: 3,
+    gap: 4,
   },
   headerGemText: {
     ...FONT_CARTOON_HEAVY,
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#0369A1',
+    fontVariant: ['tabular-nums'],
   },
   currencyIcon: {
     fontSize: 11,
@@ -1418,6 +1480,7 @@ const styles = StyleSheet.create({
   categoryBoxInactive: {
     backgroundColor: '#FFFFFF',
     borderColor: '#CBD5E1',
+    borderBottomWidth: 3.5,
   },
   categoryBoxActive: {
     backgroundColor: '#10B981',
@@ -1437,7 +1500,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   categoryLabelInactive: {
-    color: '#475569',
+    color: '#334155',
   },
   categoryLabelActive: {
     color: '#FFFFFF',

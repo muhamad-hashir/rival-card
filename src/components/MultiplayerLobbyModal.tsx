@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   ConnectionStatus,
   generateRoomCode,
@@ -356,7 +357,7 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
                 <Text style={styles.subtitle}>Quick Match & Private Rooms</Text>
               </View>
               <TouchableOpacity onPress={handleClose} style={styles.closeBtn} activeOpacity={0.75}>
-                <Text style={styles.closeBtnText}>✕</Text>
+                <Ionicons name="close" size={18} color="#0F172A" />
               </TouchableOpacity>
             </View>
 
@@ -435,7 +436,10 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
 
               {showQuickMatchInfo && (
                 <View style={styles.quickMatchInfoNote} testID="quick-match-info-note">
-                  <Text style={styles.quickMatchInfoTitle}>ℹ️ About Quick Match</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <Ionicons name="information-circle" size={16} color="#1D4ED8" />
+                    <Text style={styles.quickMatchInfoTitle}>About Quick Match</Text>
+                  </View>
                   <Text style={styles.quickMatchInfoBody}>
                     Quick Match is currently 1v1 while our player base grows. 4-Player Rumble
                     will be available soon! Want a 4-player match now? Create or join a Private

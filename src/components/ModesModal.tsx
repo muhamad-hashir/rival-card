@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon, StatIconName } from './ui/StatIcon';
 import { SetupPreset } from '../screens/HomeScreen';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
@@ -18,7 +20,7 @@ import {
 
 interface BotOption {
   preset: SetupPreset;
-  icon: string;
+  statIcon: StatIconName;
   badge: string;
   title: string;
   subtitle: string;
@@ -28,7 +30,7 @@ interface BotOption {
 const BOT_OPTIONS: BotOption[] = [
   {
     preset: 'vs_bot_2p',
-    icon: '⚔️',
+    statIcon: 'sword',
     badge: '1v1 DUEL',
     title: '1 BOT',
     subtitle: '1v1 Match',
@@ -36,7 +38,7 @@ const BOT_OPTIONS: BotOption[] = [
   },
   {
     preset: 'vs_bot_3p',
-    icon: '⚡',
+    statIcon: 'energy',
     badge: '3P BRAWL',
     title: '2 BOTS',
     subtitle: '3-Player',
@@ -44,7 +46,7 @@ const BOT_OPTIONS: BotOption[] = [
   },
   {
     preset: 'vs_bot_4p',
-    icon: '🔥',
+    statIcon: 'streak',
     badge: '4P CHAOS',
     title: '3 BOTS',
     subtitle: '4-Player',
@@ -114,7 +116,7 @@ export const ModesModal: React.FC<ModesModalProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Close Bot Selection"
           >
-            <Text style={styles.closeBtnText}>✕</Text>
+            <Ionicons name="close" size={18} color="#FFFFFF" />
           </TouchableOpacity>
 
           {/* Modal Header */}
@@ -165,7 +167,20 @@ export const ModesModal: React.FC<ModesModalProps> = ({
                       isSelected ? styles.iconCircleSelected : styles.iconCircleUnselected,
                     ]}
                   >
-                    <Text style={styles.cardIcon}>{opt.icon}</Text>
+                    <StatIcon
+                      name={opt.statIcon}
+                      size={24}
+                      framed={false}
+                      color={
+                        isSelected
+                          ? '#059669'
+                          : opt.statIcon === 'sword'
+                          ? '#EF4444'
+                          : opt.statIcon === 'energy'
+                          ? '#D97706'
+                          : '#EA580C'
+                      }
+                    />
                   </View>
 
                   {/* Title & Subtitle */}
@@ -196,8 +211,9 @@ export const ModesModal: React.FC<ModesModalProps> = ({
 
                   {/* Selected Indicator Pill */}
                   {isSelected && (
-                    <View style={styles.selectedPill}>
-                      <Text style={styles.selectedPillText}>✓ ACTIVE</Text>
+                    <View style={[styles.selectedPill, { flexDirection: 'row', alignItems: 'center', gap: 3 }]}>
+                      <Ionicons name="checkmark" size={11} color="#FFFFFF" />
+                      <Text style={styles.selectedPillText}>ACTIVE</Text>
                     </View>
                   )}
                 </TouchableOpacity>
@@ -226,7 +242,10 @@ export const ModesModal: React.FC<ModesModalProps> = ({
               }}
               style={styles.returnHomeLink}
             >
-              <Text style={styles.returnHomeText}>🏠 Return to Main Menu</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="home" size={15} color="#475569" />
+                <Text style={styles.returnHomeText}>Return to Main Menu</Text>
+              </View>
             </TouchableOpacity>
           )}
         </View>
@@ -387,11 +406,13 @@ const styles = StyleSheet.create({
   iconCircleUnselected: {
     backgroundColor: '#FEF3C7',
     borderWidth: 2,
-    borderColor: '#FDE68A',
+    borderBottomWidth: 3.5,
+    borderColor: '#F59E0B',
   },
   iconCircleSelected: {
     backgroundColor: '#D1FAE5',
     borderWidth: 2,
+    borderBottomWidth: 3.5,
     borderColor: '#10B981',
   },
   cardIcon: {
@@ -472,7 +493,7 @@ const styles = StyleSheet.create({
   },
   returnHomeText: {
     ...FONT_CARTOON_BOLD,
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: 12.5,
+    color: '#475569',
   },
 });

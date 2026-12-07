@@ -559,12 +559,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               testID="special-cards-trigger"
               onPress={handlePressSpecialCards}
               style={({ pressed }) => [
-                styles.specialCardsPill,
-                pressed && styles.headerPillPressed,
+                styles.specialCardsShadowOuter,
+                pressed && styles.specialCardsPressed,
               ]}
             >
-              <Text style={styles.specialCardsIcon}>✨</Text>
-              <Text style={styles.specialCardsText}>Special Cards</Text>
+              <View style={styles.specialCardsNavyOutline}>
+                <View style={styles.specialCardsFace}>
+                  <View style={styles.specialCardsTopSheen} pointerEvents="none" />
+                  {/* Crisp Fanned Trio of Mini Playing Cards (Crimson & Gold) */}
+                  <View style={styles.miniCardsFan} pointerEvents="none">
+                    <View style={[styles.miniFanCard, styles.miniFanCardBack]} />
+                    <View style={[styles.miniFanCard, styles.miniFanCardMid]} />
+                    <View style={[styles.miniFanCard, styles.miniFanCardFront]}>
+                      <View style={styles.miniFanCardPip} />
+                    </View>
+                  </View>
+                  <Text style={styles.specialCardsText}>Special Cards</Text>
+                </View>
+              </View>
             </Pressable>
 
             <View style={styles.headerCurrencyGroup} pointerEvents="box-none">
@@ -580,7 +592,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   pressed && styles.headerPillPressed,
                 ]}
               >
-                <Text style={styles.coinIcon}>🪙</Text>
+                <View style={styles.currencyPillTopSheen} pointerEvents="none" />
+                <Text style={styles.currencyEmoji}>🪙</Text>
                 <Text style={styles.coinText}>{profile?.coins ?? 250}</Text>
               </Pressable>
 
@@ -596,7 +609,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   pressed && styles.headerPillPressed,
                 ]}
               >
-                <Text style={styles.gemIcon}>💎</Text>
+                <View style={styles.currencyPillTopSheen} pointerEvents="none" />
+                <Text style={styles.currencyEmoji}>💎</Text>
                 <Text style={styles.gemText}>{profile?.gems ?? 10}</Text>
               </Pressable>
             </View>
@@ -967,31 +981,99 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     gap: 7,
   },
-  specialCardsPill: {
+  specialCardsShadowOuter: {
+    borderRadius: 999,
+    shadowColor: '#8B6D52',
+    shadowOffset: { width: 0, height: 3.5 },
+    shadowOpacity: 0.28,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  specialCardsPressed: {
+    transform: [{ translateY: 1.5 }, { scale: 0.96 }],
+  },
+  specialCardsNavyOutline: {
+    backgroundColor: OUTLINE_NAVY,
+    borderRadius: 999,
+    padding: 2.5,
+  },
+  specialCardsFace: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#EDE9FE',
-    borderWidth: 2.5,
-    borderColor: OUTLINE_NAVY,
+    gap: 7,
+    backgroundColor: '#7C3AED',
+    borderBottomWidth: 4,
+    borderBottomColor: '#5B21B6',
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 3,
-    elevation: 3,
+    paddingHorizontal: 11,
+    paddingVertical: 5.5,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  specialCardsIcon: {
-    fontSize: 13.5,
-    marginRight: 5,
+  specialCardsTopSheen: {
+    position: 'absolute',
+    top: 2,
+    left: 14,
+    right: 14,
+    height: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  miniCardsFan: {
+    width: 22,
+    height: 18,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniFanCard: {
+    position: 'absolute',
+    width: 11,
+    height: 15,
+    borderRadius: 2.8,
+    borderWidth: 1.5,
+    borderColor: '#14141A',
+  },
+  miniFanCardBack: {
+    left: 1,
+    top: 2,
+    backgroundColor: '#FACC15',
+    transform: [{ rotate: '-18deg' }],
+  },
+  miniFanCardMid: {
+    left: 5.5,
+    top: 1,
+    backgroundColor: '#EF4444',
+    transform: [{ rotate: '-2deg' }],
+  },
+  miniFanCardFront: {
+    right: 1,
+    top: 2,
+    backgroundColor: '#FDE047',
+    transform: [{ rotate: '14deg' }],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniFanCardPip: {
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 1,
+    backgroundColor: '#DC2626',
+    transform: [{ rotate: '45deg' }],
   },
   specialCardsText: {
-    ...FONT_CARTOON_BOLD,
-    fontSize: 12.5,
-    color: '#4C1D95',
-    letterSpacing: 0.2,
+    ...FONT_CARTOON_HEAVY,
+    fontSize: 12,
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+    textShadowColor: '#2E1065',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 1,
+  },
+  currencyEmoji: {
+    fontSize: 15,
+    lineHeight: 18,
   },
   headerCurrencyGroup: {
     flexDirection: 'row',
@@ -1080,52 +1162,63 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
     backgroundColor: '#FEF3C7',
     borderWidth: 2.5,
+    borderBottomWidth: 4,
     borderColor: OUTLINE_NAVY,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
     shadowColor: '#8B6D52',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.24,
     shadowRadius: 3,
     elevation: 3,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  coinIcon: {
-    fontSize: 13,
-    marginRight: 4,
+  currencyPillTopSheen: {
+    position: 'absolute',
+    top: 1.5,
+    left: 10,
+    right: 10,
+    height: 2.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   coinText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_CARTOON_HEAVY,
     fontSize: 12.5,
     color: '#78350F',
+    fontVariant: ['tabular-nums'],
   },
   gemPill: {
     flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
     backgroundColor: '#E0F2FE',
     borderWidth: 2.5,
+    borderBottomWidth: 4,
     borderColor: OUTLINE_NAVY,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
     shadowColor: '#8B6D52',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.24,
     shadowRadius: 3,
     elevation: 3,
-  },
-  gemIcon: {
-    fontSize: 13,
-    marginRight: 4,
+    overflow: 'hidden',
+    position: 'relative',
   },
   gemText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_CARTOON_HEAVY,
     fontSize: 12.5,
     color: '#0369A1',
+    fontVariant: ['tabular-nums'],
   },
 
   // Main Vertical Stack

@@ -8,6 +8,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { COLOR_HEX } from '../types';
 import type { Card } from '../types';
 import { hapticsService } from '../services/hapticsService';
@@ -23,6 +24,8 @@ const ACTION_ICONS: Record<string, any> = {
   wild_draw4: require('../../assets/icons/icon_wild_4.png'),
   mute: require('../../assets/icons/icon_mute.png'),
   rival_swap: require('../../assets/icons/icon_swap.png'),
+  shield: require('../../assets/icons/icon_shield.png'),
+  mirror: require('../../assets/icons/icon_mirror.png'),
 };
 
 export interface CardViewProps {
@@ -120,6 +123,46 @@ export const CardView: React.FC<CardViewProps> = ({
   const label = getCardDisplayLabel(card.value);
   const cornerLabel = getCornerDisplayLabel(card.value);
   const actionIcon = ACTION_ICONS[card.value];
+  const useCornerActionImage = (isShield || isMirror) && Boolean(actionIcon) && !imageError;
+
+  const renderCornerBadge = () => {
+    if (card.value === 'reverse') {
+      return (
+        <View style={styles.cornerMotifShadow}>
+          <ReverseArrowsMotif
+            size={size === 'small' ? 'corner_small' : size === 'large' ? 'corner_large' : 'corner_medium'}
+            color="#FFFFFF"
+          />
+        </View>
+      );
+    }
+    if (useCornerActionImage) {
+      return (
+        <View style={styles.cornerMotifShadow}>
+          <Image
+            source={actionIcon}
+            style={dimensions.cornerIcon}
+            resizeMode="contain"
+            onError={() => setImageError(true)}
+          />
+        </View>
+      );
+    }
+    if (card.value === 'mute' || card.value === 'rival_swap') {
+      const glyph = card.value === 'mute' ? 'volume-off' : 'swap-horizontal';
+      const iconSz = size === 'small' ? 8 : size === 'large' ? 13 : 11;
+      return (
+        <View style={styles.cornerMotifShadow}>
+          <MaterialCommunityIcons name={glyph} size={iconSz} color="#FFFFFF" />
+        </View>
+      );
+    }
+    return (
+      <Text style={[styles.cornerText, dimensions.cornerText]}>
+        {cornerLabel}
+      </Text>
+    );
+  };
 
   return (
     <TouchableOpacity
@@ -152,20 +195,7 @@ export const CardView: React.FC<CardViewProps> = ({
         ]}
       >
         {/* Top-Left Corner Badge */}
-        <View style={styles.topLeftCorner}>
-          {card.value === 'reverse' ? (
-            <View style={styles.cornerMotifShadow}>
-              <ReverseArrowsMotif
-                size={size === 'small' ? 'corner_small' : size === 'large' ? 'corner_large' : 'corner_medium'}
-                color="#FFFFFF"
-              />
-            </View>
-          ) : (
-            <Text style={[styles.cornerText, dimensions.cornerText]}>
-              {cornerLabel}
-            </Text>
-          )}
-        </View>
+        <View style={styles.topLeftCorner}>{renderCornerBadge()}</View>
 
         {/* Center Oval Visual */}
         <View
@@ -181,19 +211,15 @@ export const CardView: React.FC<CardViewProps> = ({
             <View style={styles.actionIconContainer}>
               <ReverseArrowsMotif size={size} color={bgColor} />
             </View>
-          ) : isShield ? (
-            <View style={styles.actionIconContainer}>
-              <ShieldEmblemMotif size={size} />
-            </View>
-          ) : isMirror ? (
-            <View style={styles.actionIconContainer}>
-              <MirrorEmblemMotif size={size} />
-            </View>
           ) : actionIcon && !imageError ? (
             <View style={styles.actionIconContainer}>
               <Image
                 source={actionIcon}
-                style={[dimensions.actionIcon, styles.actionIconImage]}
+                style={[
+                  dimensions.actionIcon,
+                  (isShield || isMirror) && dimensions.specialIcon,
+                  styles.actionIconImage,
+                ]}
                 resizeMode="contain"
                 onError={() => setImageError(true)}
               />
@@ -226,20 +252,7 @@ export const CardView: React.FC<CardViewProps> = ({
         </View>
 
         {/* Bottom-Right Corner Badge */}
-        <View style={styles.bottomRightCorner}>
-          {card.value === 'reverse' ? (
-            <View style={styles.cornerMotifShadow}>
-              <ReverseArrowsMotif
-                size={size === 'small' ? 'corner_small' : size === 'large' ? 'corner_large' : 'corner_medium'}
-                color="#FFFFFF"
-              />
-            </View>
-          ) : (
-            <Text style={[styles.cornerText, dimensions.cornerText]}>
-              {cornerLabel}
-            </Text>
-          )}
-        </View>
+        <View style={styles.bottomRightCorner}>{renderCornerBadge()}</View>
       </View>
     </TouchableOpacity>
   );
@@ -253,7 +266,9 @@ function getCardDimensions(size: 'small' | 'medium' | 'large') {
         centerOval: { width: 20, height: 30, borderRadius: 10 },
         centerText: { fontSize: 10 },
         cornerText: { fontSize: 6.5 },
+        cornerIcon: { width: 9, height: 9 },
         actionIcon: { width: 13, height: 13 },
+        specialIcon: { width: 17, height: 17 },
       };
     case 'large':
       return {
@@ -261,7 +276,9 @@ function getCardDimensions(size: 'small' | 'medium' | 'large') {
         centerOval: { width: 56, height: 80, borderRadius: 28 },
         centerText: { fontSize: 22 },
         cornerText: { fontSize: 11 },
+        cornerIcon: { width: 17, height: 17 },
         actionIcon: { width: 38, height: 38 },
+        specialIcon: { width: 48, height: 48 },
       };
     case 'medium':
     default:
@@ -270,7 +287,9 @@ function getCardDimensions(size: 'small' | 'medium' | 'large') {
         centerOval: { width: 44, height: 62, borderRadius: 22 },
         centerText: { fontSize: 17 },
         cornerText: { fontSize: 9.5 },
+        cornerIcon: { width: 14, height: 14 },
         actionIcon: { width: 28, height: 28 },
+        specialIcon: { width: 36, height: 36 },
       };
   }
 }
@@ -309,17 +328,17 @@ function getCornerDisplayLabel(value: string): string {
     case 'draw2':
       return '+2';
     case 'wild':
-      return '★';
+      return 'W';
     case 'wild_draw4':
       return '+4';
     case 'mute':
-      return '🔇';
+      return 'MT';
     case 'rival_swap':
-      return '🔄';
+      return 'SW';
     case 'shield':
-      return '🛡️';
+      return 'SH';
     case 'mirror':
-      return '🪞';
+      return 'MR';
     default:
       return value;
   }
@@ -393,94 +412,6 @@ const ReverseArrowsMotif: React.FC<{ size: ReverseMotifSize; color: string }> = 
       <View style={[styles.reverseArrowLayerBottom, { width: boxW, height: arcH }]}>
         <SingleCurvedArrow width={boxW} arcH={arcH} stroke={stroke} arrowHead={arrowHead} color={color} />
       </View>
-    </View>
-  );
-};
-
-// Golden Sun-Crest Shield emblem for Shield card
-const ShieldEmblemMotif: React.FC<{ size: 'small' | 'medium' | 'large' }> = ({ size }) => {
-  const isSmall = size === 'small';
-  const isLarge = size === 'large';
-  const shieldW = isSmall ? 14 : isLarge ? 30 : 23;
-  const shieldH = isSmall ? 16 : isLarge ? 34 : 26;
-  const labelSize = isSmall ? 4.5 : isLarge ? 8 : 6.5;
-
-  return (
-    <View style={styles.customEmblemStack}>
-      <View
-        style={[
-          styles.shieldCrestOuter,
-          {
-            width: shieldW,
-            height: shieldH,
-            borderRadius: shieldW * 0.25,
-            borderBottomLeftRadius: shieldW * 0.55,
-            borderBottomRightRadius: shieldW * 0.55,
-            borderWidth: isSmall ? 1.5 : 2.5,
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.shieldCrestInnerSun,
-            {
-              width: shieldW * 0.45,
-              height: shieldW * 0.45,
-              borderRadius: shieldW * 0.25,
-            },
-          ]}
-        />
-      </View>
-      {!isSmall && (
-        <Text style={[styles.shieldBadgeLabel, { fontSize: labelSize }]} numberOfLines={1}>
-          SHIELD
-        </Text>
-      )}
-    </View>
-  );
-};
-
-// Ornate Golden Hand-Mirror & Arcane Swirl emblem for Mirror card
-const MirrorEmblemMotif: React.FC<{ size: 'small' | 'medium' | 'large' }> = ({ size }) => {
-  const isSmall = size === 'small';
-  const isLarge = size === 'large';
-  const glassW = isSmall ? 13 : isLarge ? 26 : 20;
-  const glassH = isSmall ? 15 : isLarge ? 30 : 23;
-  const handleW = isSmall ? 3 : isLarge ? 5.5 : 4.5;
-  const handleH = isSmall ? 4 : isLarge ? 9 : 7;
-  const labelSize = isSmall ? 4.5 : isLarge ? 8 : 6.5;
-
-  return (
-    <View style={styles.customEmblemStack}>
-      <View
-        style={[
-          styles.mirrorFrameOuter,
-          {
-            width: glassW,
-            height: glassH,
-            borderRadius: glassW * 0.5,
-            borderWidth: isSmall ? 1.5 : 2.5,
-          },
-        ]}
-      >
-        <View style={styles.mirrorGlassSheen} />
-      </View>
-      <View
-        style={[
-          styles.mirrorHandle,
-          {
-            width: handleW,
-            height: handleH,
-            borderBottomLeftRadius: handleW * 0.5,
-            borderBottomRightRadius: handleW * 0.5,
-          },
-        ]}
-      />
-      {!isSmall && (
-        <Text style={[styles.mirrorBadgeLabel, { fontSize: labelSize }]} numberOfLines={1}>
-          MIRROR
-        </Text>
-      )}
     </View>
   );
 };
@@ -681,57 +612,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#F5F3FF',
     borderWidth: 2,
     borderColor: '#A78BFA',
-  },
-  customEmblemStack: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shieldCrestOuter: {
-    backgroundColor: '#0F766E',
-    borderColor: '#F59E0B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.45,
-    shadowRadius: 3,
-  },
-  shieldCrestInnerSun: {
-    backgroundColor: '#FDE047',
-    borderWidth: 1.5,
-    borderColor: '#FEF9C3',
-  },
-  shieldBadgeLabel: {
-    ...FONT_CARTOON_HEAVY,
-    color: '#0F2B46',
-    marginTop: 2,
-    letterSpacing: 0.3,
-  },
-  mirrorFrameOuter: {
-    backgroundColor: '#E0F2FE',
-    borderColor: '#F59E0B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  mirrorGlassSheen: {
-    width: '45%',
-    height: '85%',
-    backgroundColor: '#FFFFFF',
-    opacity: 0.75,
-    transform: [{ rotate: '22deg' }],
-    borderRadius: 4,
-  },
-  mirrorHandle: {
-    backgroundColor: '#D97706',
-    borderWidth: 1,
-    borderColor: '#FBBF24',
-    marginTop: -1,
-  },
-  mirrorBadgeLabel: {
-    ...FONT_CARTOON_HEAVY,
-    color: '#4C1D95',
-    marginTop: 1,
-    letterSpacing: 0.3,
   },
 });

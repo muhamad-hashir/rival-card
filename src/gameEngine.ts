@@ -680,7 +680,7 @@ function applyRivalSwapWithTarget(
   logs.push(
     createLogEntry(
       'SWAP_HANDS',
-      `🔄 RIVAL SWAP! ${currentPlayer.name} (${playerHandBeforeSwap.length} cards) swapped hands with ${targetPlayer.name} (${targetHandBeforeSwap.length} cards)!`,
+      `RIVAL SWAP! ${currentPlayer.name} (${playerHandBeforeSwap.length} cards) swapped hands with ${targetPlayer.name} (${targetHandBeforeSwap.length} cards)!`,
       {
         playerId: currentPlayer.id,
         playerName: currentPlayer.name,
@@ -836,10 +836,10 @@ function resolveImmediateMute(
 
   const muteMsg =
     pairCount === 2
-      ? `🔇 DOUBLE MUTE! ${recipient.name} is muted for 2 rounds and skipped!`
+      ? `DOUBLE MUTE! ${recipient.name} is muted for 2 rounds and skipped!`
       : recipient.name === 'You'
-      ? '🔇 You were MUTED for 1 round! Turn skipped.'
-      : `🔇 ${recipient.name} was MUTED for 1 round! Turn skipped.`;
+      ? 'You were MUTED for 1 round! Turn skipped.'
+      : `${recipient.name} was MUTED for 1 round! Turn skipped.`;
 
   const newLogs = [
     ...baseState.logs,
@@ -918,11 +918,11 @@ function applyIncomingAttackOutcome(
     const prefix =
       stackValue === 'wild_draw4'
         ? isPair
-          ? '⚡ DOUBLE WILD STACK ESCALATED!'
-          : '⚡ WILD STACK ESCALATED!'
+          ? 'DOUBLE WILD STACK ESCALATED!'
+          : 'WILD STACK ESCALATED!'
         : isPair
-        ? '⚡ DOUBLE STACK ESCALATED!'
-        : '⚡ STACK ESCALATED!';
+        ? 'DOUBLE STACK ESCALATED!'
+        : 'STACK ESCALATED!';
     newLogs.push(
       createLogEntry(
         'PLAY_CARD',
@@ -962,9 +962,9 @@ function applyIncomingAttackOutcome(
       createLogEntry(
         'DRAW_CARD',
         isReflectedOntoAttacker
-          ? `🪞 ${recipient.name} took +${penalty} reflected cards!`
+          ? `${recipient.name} took +${penalty} reflected cards!`
           : penalty > defaultSingleCount
-          ? `💥 STACK DETONATION! ${recipient.name} could not stack and drew ${penalty} cards!`
+          ? `STACK DETONATION! ${recipient.name} could not stack and drew ${penalty} cards!`
           : `${recipient.name} drew ${penalty} cards and lost their turn!`,
         {
           targetPlayerId: recipient.id,
@@ -1058,7 +1058,7 @@ export function resolveDefenseWithShield(state: GameState, playerId: string): Ga
     idx === defense.targetIndex ? updatedDefender : p
   );
 
-  const bannerMsg = `🛡️ ${defender.name} blocked +${defense.drawPenalty} with Shield!`;
+  const bannerMsg = `${defender.name} blocked +${defense.drawPenalty} with Shield!`;
   const banner: DefenseBannerState = {
     id: `def-banner-${Date.now()}-${logCounter++}`,
     type: 'shield',
@@ -1077,7 +1077,7 @@ export function resolveDefenseWithShield(state: GameState, playerId: string): Ga
 
   if (newDefenderHand.length === 0) {
     newLogs.push(
-      createLogEntry('PLAY_CARD', `🎉 ${defender.name} played their last card (Shield) and WON!`, {
+      createLogEntry('PLAY_CARD', `${defender.name} played their last card (Shield) and WON!`, {
         playerId: defender.id,
         playerName: defender.name,
       })
@@ -1146,7 +1146,7 @@ export function resolveDefenseWithMirror(state: GameState, playerId: string): Ga
 
   // If reactor emptied their hand with Mirror, reactor wins immediately
   if (newReactorHand.length === 0) {
-    const winBannerMsg = `🪞 ${reactor.name} mirrored ${attackLabel} with their final card!`;
+    const winBannerMsg = `${reactor.name} mirrored ${attackLabel} with their final card!`;
     const winLogs = [
       ...state.logs,
       createLogEntry('MIRROR_REFLECT', winBannerMsg, {
@@ -1154,7 +1154,7 @@ export function resolveDefenseWithMirror(state: GameState, playerId: string): Ga
         playerName: reactor.name,
         card: mirrorCard,
       }),
-      createLogEntry('PLAY_CARD', `🎉 ${reactor.name} played all their cards and WON the game!`, {
+      createLogEntry('PLAY_CARD', `${reactor.name} played all their cards and WON the game!`, {
         playerId: reactor.id,
         playerName: reactor.name,
       }),
@@ -1189,7 +1189,7 @@ export function resolveDefenseWithMirror(state: GameState, playerId: string): Ga
 
   if (defense.mirrorBounceCount === 0) {
     const originalAttacker = updatedPlayers[defense.attackerIndex];
-    const bannerMsg = `🪞 ${reactor.name} mirrored ${attackLabel} back to ${originalAttacker.name}!`;
+    const bannerMsg = `${reactor.name} mirrored ${attackLabel} back to ${originalAttacker.name}!`;
     const banner: DefenseBannerState = {
       id: `def-banner-${Date.now()}-${logCounter++}`,
       type: 'mirror',
@@ -1243,7 +1243,7 @@ export function resolveDefenseWithMirror(state: GameState, playerId: string): Ga
   }
 
   // Counter-Mirror (mirrorBounceCount === 1): both Mirrors spent, no further bounces allowed!
-  const counterMsg = `🪞 ${reactor.name} Counter-Mirrored!`;
+  const counterMsg = `${reactor.name} Counter-Mirrored!`;
   const counterBanner: DefenseBannerState = {
     id: `def-banner-${Date.now()}-${logCounter++}`,
     type: 'counter_mirror',
@@ -1803,7 +1803,7 @@ export function playCard(
   // 1. Check Win Condition
   if (newHand.length === 0) {
     newLogs.push(
-      createLogEntry('PLAY_CARD', `🎉 ${currentPlayer.name} has played all their cards and WON the game!`, {
+      createLogEntry('PLAY_CARD', `${currentPlayer.name} has played all their cards and WON the game!`, {
         playerId,
         playerName: currentPlayer.name,
       })
@@ -2022,7 +2022,7 @@ export function playPairCards(
     ...state.logs,
     createLogEntry(
       'PLAY_CARD',
-      `⚡ PAIR PLAY! ${currentPlayer.name} played TWO ${card1.color === 'wild' ? 'WILD' : card1.color.toUpperCase()} ${card1.value.toUpperCase()} cards!`,
+      `PAIR PLAY! ${currentPlayer.name} played TWO ${card1.color === 'wild' ? 'WILD' : card1.color.toUpperCase()} ${card1.value.toUpperCase()} cards!`,
       {
         playerId,
         playerName: currentPlayer.name,
@@ -2034,7 +2034,7 @@ export function playPairCards(
   // Win condition check
   if (newHand.length === 0) {
     newLogs.push(
-      createLogEntry('PLAY_CARD', `🎉 ${currentPlayer.name} has played all their cards and WON the game!`, {
+      createLogEntry('PLAY_CARD', `${currentPlayer.name} has played all their cards and WON the game!`, {
         playerId,
         playerName: currentPlayer.name,
       })
@@ -2312,7 +2312,7 @@ export function declareRival(state: GameState, playerId: string): GameState {
     players: updatedPlayers,
     logs: [
       ...state.logs,
-      createLogEntry('DECLARE_RIVAL', `⚡ ${player.name} shouted RIVAL!`, {
+      createLogEntry('DECLARE_RIVAL', `${player.name} shouted RIVAL!`, {
         playerId,
         playerName: player.name,
       }),
@@ -2358,7 +2358,7 @@ export function catchRival(
     newLogs.push(
       createLogEntry(
         'CATCH_RIVAL',
-        `🚨 ${accuser.name} CAUGHT ${accused.name} for not declaring RIVAL! ${accused.name} drew 2 penalty cards.`,
+        `${accuser.name} CAUGHT ${accused.name} for not declaring RIVAL! ${accused.name} drew 2 penalty cards.`,
         {
           playerId: accuser.id,
           playerName: accuser.name,

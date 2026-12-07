@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { errorToastService, ToastPayload } from '../services/errorToastService';
 import { FONT_CARTOON_BOLD, FONT_CARTOON_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
@@ -93,9 +94,13 @@ export const ErrorToast: React.FC = () => {
       >
         <View style={styles.contentRow}>
           {/* Status Icon */}
-          <Text style={styles.statusIcon}>
-            {isError ? '🚨' : isWarning ? '⚠️' : 'ℹ️'}
-          </Text>
+          <View style={styles.statusIcon}>
+            <Ionicons
+              name={isError ? 'alert-circle' : isWarning ? 'warning' : 'information-circle'}
+              size={20}
+              color={isError ? '#DC2626' : isWarning ? '#D97706' : '#0284C7'}
+            />
+          </View>
 
           {/* Message Text */}
           <View style={styles.messageContainer}>
@@ -118,15 +123,11 @@ export const ErrorToast: React.FC = () => {
             style={styles.dismissBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text
-              style={[
-                styles.dismissText,
-                isError && styles.errorDismissText,
-                isWarning && styles.warningDismissText,
-              ]}
-            >
-              ✕
-            </Text>
+            <Ionicons
+              name="close"
+              size={18}
+              color={isError ? '#B91C1C' : isWarning ? '#B45309' : '#475569'}
+            />
           </TouchableOpacity>
         </View>
 

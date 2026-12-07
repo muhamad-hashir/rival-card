@@ -12,6 +12,8 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon } from './ui/StatIcon';
 import {
   FONT_CARTOON_BOLD,
   FONT_CARTOON_HEAVY,
@@ -135,7 +137,7 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
           {/* Header Row */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeftGroup}>
-              <Text style={styles.headerEmoji}>✨</Text>
+              <StatIcon name="cards" size={16} badgeSize={28} />
               <Text style={styles.headerTitle}>SPECIAL CARDS</Text>
             </View>
 
@@ -151,7 +153,7 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Close Special Cards Catalogue"
             >
-              <Text style={styles.closeBtnText}>✕</Text>
+              <Ionicons name="close" size={16} color="#334155" />
             </TouchableOpacity>
           </View>
 
@@ -175,15 +177,23 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.portionTabText,
-                      isSelected && styles.portionTabTextActive,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {item.emoji} {item.shortName}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+                    <StatIcon
+                      name={item.iconName}
+                      size={15}
+                      framed={false}
+                      color={isSelected ? '#FFFFFF' : item.accentColor}
+                    />
+                    <Text
+                      style={[
+                        styles.portionTabText,
+                        isSelected && styles.portionTabTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.shortName}
+                    </Text>
+                  </View>
                 </TouchableOpacity>
               );
             })}
@@ -290,9 +300,16 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
               accessibilityLabel="Previous Special Card"
               testID="special-cards-back-btn"
             >
-              <Text style={[styles.backBtnText, currentPage === 1 && styles.textDisabled]}>
-                ← Back
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons
+                  name="arrow-back"
+                  size={14}
+                  color={currentPage === 1 ? '#94A3B8' : '#475569'}
+                />
+                <Text style={[styles.backBtnText, currentPage === 1 && styles.textDisabled]}>
+                  Back
+                </Text>
+              </View>
             </TouchableOpacity>
 
             <View style={styles.dotsContainer}>
@@ -332,7 +349,17 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
               accessibilityLabel={getSpecialCardNextLabel(currentPage)}
               testID="special-cards-next-btn"
             >
-              <Text style={styles.nextBtnText}>{getSpecialCardNextLabel(currentPage)}</Text>
+              {currentPage >= SPECIAL_CARDS_TOTAL ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text style={styles.nextBtnText}>Got It!</Text>
+                  <Ionicons name="checkmark" size={15} color="#FFFFFF" />
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text style={styles.nextBtnText}>Next</Text>
+                  <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+                </View>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -424,9 +451,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FFFDF9',
     borderWidth: 1.5,
-    borderColor: '#E2D9C8',
+    borderBottomWidth: 3,
+    borderColor: '#CBD5E1',
     borderRadius: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
     paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
@@ -434,7 +462,7 @@ const styles = StyleSheet.create({
   portionTabText: {
     ...FONT_CARTOON_BOLD,
     fontSize: 10.5,
-    color: '#475569',
+    color: '#334155',
   },
   portionTabTextActive: {
     color: '#FFFFFF',

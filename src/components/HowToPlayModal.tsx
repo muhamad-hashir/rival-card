@@ -11,6 +11,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon } from './ui/StatIcon';
 import {
   FONT_CARTOON_BOLD,
   FONT_CARTOON_HEAVY,
@@ -143,7 +145,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
           {/* Book Header Row */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeftGroup}>
-              <Text style={styles.bookIcon}>📖</Text>
+              <Ionicons name="book" size={18} color="#0F172A" />
               <Text style={styles.headerTitle}>RIVAL RULEBOOK</Text>
             </View>
 
@@ -161,7 +163,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Close Rulebook"
             >
-              <Text style={styles.closeBtnText}>✕</Text>
+              <Ionicons name="close" size={16} color="#475569" />
             </TouchableOpacity>
           </View>
 
@@ -218,9 +220,16 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
               accessibilityLabel="Previous Page"
               testID="rulebook-back-btn"
             >
-              <Text style={[styles.backBtnText, currentPage === 1 && styles.textDisabled]}>
-                ← Back
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons
+                  name="arrow-back"
+                  size={14}
+                  color={currentPage === 1 ? '#94A3B8' : '#475569'}
+                />
+                <Text style={[styles.backBtnText, currentPage === 1 && styles.textDisabled]}>
+                  Back
+                </Text>
+              </View>
             </TouchableOpacity>
 
             {/* Dot Pagination Indicators */}
@@ -250,7 +259,17 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
               accessibilityLabel={getNextButtonLabel(currentPage)}
               testID="rulebook-next-btn"
             >
-              <Text style={styles.nextBtnText}>{getNextButtonLabel(currentPage)}</Text>
+              {currentPage >= RULEBOOK_TOTAL_PAGES ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text style={styles.nextBtnText}>Got It!</Text>
+                  <Ionicons name="checkmark" size={15} color="#FFFFFF" />
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text style={styles.nextBtnText}>Next</Text>
+                  <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+                </View>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -266,7 +285,7 @@ const PageOneBasics: React.FC<{ onStartTutorial?: () => void }> = ({ onStartTuto
       {/* Chapter Subtitle Badge + Top-Right Tutorial Launch Button */}
       <View style={styles.pageOneHeaderRow}>
         <View style={styles.chapterBadge}>
-          <Text style={styles.chapterBadgeText}>🎯 CHAPTER 1 • OBJECTIVE & BASICS</Text>
+          <Text style={styles.chapterBadgeText}>CHAPTER 1 • OBJECTIVE & BASICS</Text>
         </View>
         {Boolean(onStartTutorial) && (
           <TouchableOpacity
@@ -277,7 +296,10 @@ const PageOneBasics: React.FC<{ onStartTutorial?: () => void }> = ({ onStartTuto
             accessibilityLabel="Play Interactive Tutorial"
             testID="rulebook-tutorial-btn"
           >
-            <Text style={styles.pageOneTutorialBtnText}>▶ Tutorial</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons name="play" size={11} color="#FFFFFF" />
+              <Text style={styles.pageOneTutorialBtnText}>Tutorial</Text>
+            </View>
           </TouchableOpacity>
         )}
       </View>
@@ -285,7 +307,7 @@ const PageOneBasics: React.FC<{ onStartTutorial?: () => void }> = ({ onStartTuto
       {/* Rule 1: Core Goal */}
       <View style={styles.ruleCard}>
         <View style={styles.ruleHeader}>
-          <Text style={styles.ruleIconEmoji}>🏆</Text>
+          <StatIcon name="trophy" size={15} badgeSize={24} />
           <Text style={styles.ruleTitle}>Core Objective</Text>
         </View>
         <Text style={styles.ruleBody}>
@@ -297,7 +319,7 @@ const PageOneBasics: React.FC<{ onStartTutorial?: () => void }> = ({ onStartTuto
       {/* Rule 2: Matching Rule */}
       <View style={styles.ruleCard}>
         <View style={styles.ruleHeader}>
-          <Text style={styles.ruleIconEmoji}>🎨</Text>
+          <Ionicons name="color-palette" size={16} color="#7C3AED" />
           <Text style={styles.ruleTitle}>Matching Rule</Text>
         </View>
         <Text style={styles.ruleBody}>
@@ -322,7 +344,7 @@ const PageOneBasics: React.FC<{ onStartTutorial?: () => void }> = ({ onStartTuto
       {/* Rule 3: Draw & Pair Combos */}
       <View style={styles.ruleCard}>
         <View style={styles.ruleHeader}>
-          <Text style={styles.ruleIconEmoji}>🃏</Text>
+          <StatIcon name="cards" size={15} badgeSize={24} />
           <Text style={styles.ruleTitle}>Draw & Pair Combos</Text>
         </View>
         <Text style={styles.ruleBody}>
@@ -340,7 +362,7 @@ const PageTwoActionCards: React.FC = () => {
       {/* Chapter Subtitle Badge */}
       <View style={[styles.chapterBadge, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
         <Text style={[styles.chapterBadgeText, { color: '#1D4ED8' }]}>
-          ⚡ CHAPTER 2 • ACTION CARDS
+          CHAPTER 2 • ACTION CARDS
         </Text>
       </View>
 
@@ -356,7 +378,7 @@ const PageTwoActionCards: React.FC = () => {
               Skips the next player's turn immediately (cannot be blocked or mirrored).
             </Text>
             <View style={styles.proTipBadge}>
-              <Text style={styles.proTipText}>⚡ 1v1 Rule: Lets you play again immediately!</Text>
+              <Text style={styles.proTipText}>1v1 Rule: Lets you play again immediately!</Text>
             </View>
           </View>
         </View>
@@ -374,7 +396,7 @@ const PageTwoActionCards: React.FC = () => {
               Reverses turn direction (clockwise ↔ counter-clockwise).
             </Text>
             <View style={styles.proTipBadge}>
-              <Text style={styles.proTipText}>⚡ 1v1 Rule: Functions like a Skip for a free turn!</Text>
+              <Text style={styles.proTipText}>1v1 Rule: Functions like a Skip for a free turn!</Text>
             </View>
           </View>
         </View>
@@ -392,7 +414,7 @@ const PageTwoActionCards: React.FC = () => {
               Forces next player to draw 2 cards and forfeit their turn.
             </Text>
             <View style={styles.stackingTipBadge}>
-              <Text style={styles.stackingTipTitle}>⚡ +2 STACKING RULE</Text>
+              <Text style={styles.stackingTipTitle}>+2 STACKING RULE</Text>
               <Text style={styles.stackingTipBody}>
                 Hold ANY Draw 2? Counter-stack it to pass the penalty: +2 → +4 → +6 → +8!
               </Text>
@@ -410,7 +432,7 @@ const PageThreeWildsAndRival: React.FC = () => {
     <View style={styles.pageContainer}>
       <View style={[styles.chapterBadge, { backgroundColor: '#FAF5FF', borderColor: '#E9D5FF' }]}>
         <Text style={[styles.chapterBadgeText, { color: '#7E22CE' }]}>
-          🌈 CHAPTER 3 • WILDS & RIVAL! RULES
+          CHAPTER 3 • WILDS & RIVAL! RULES
         </Text>
       </View>
 
@@ -435,7 +457,7 @@ const PageThreeWildsAndRival: React.FC = () => {
       {/* RIVAL! Shout & Catch Window */}
       <View style={styles.ruleCard}>
         <View style={styles.ruleHeader}>
-          <Text style={styles.ruleIconEmoji}>📣</Text>
+          <Ionicons name="megaphone" size={16} color="#EA580C" />
           <Text style={styles.ruleTitle}>The 'RIVAL!' Call & +2 Catch</Text>
         </View>
         <Text style={styles.ruleBodySmall}>
@@ -446,7 +468,7 @@ const PageThreeWildsAndRival: React.FC = () => {
       {/* Special Cards Pointer */}
       <View style={[styles.ruleCard, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
         <View style={styles.ruleHeader}>
-          <Text style={styles.ruleIconEmoji}>✨</Text>
+          <Ionicons name="sparkles" size={16} color="#7C3AED" />
           <Text style={[styles.ruleTitle, { color: '#5B21B6' }]}>Special Cards Catalogue</Text>
         </View>
         <Text style={[styles.ruleBodySmall, { color: '#4C1D95' }]}>
@@ -463,13 +485,13 @@ const PageFourMatchTimer: React.FC = () => {
     <View style={styles.pageContainer}>
       <View style={[styles.chapterBadge, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
         <Text style={[styles.chapterBadgeText, { color: '#B45309' }]}>
-          ⏱️ CHAPTER 4 • 3-MINUTE CLOCK & TIE-BREAKER
+          CHAPTER 4 • 3-MINUTE CLOCK & TIE-BREAKER
         </Text>
       </View>
 
       <View style={styles.ruleCard}>
         <View style={styles.ruleHeader}>
-          <Text style={styles.ruleIconEmoji}>⏳</Text>
+          <Ionicons name="time" size={16} color="#D97706" />
           <Text style={styles.ruleTitle}>3-Minute Match Timer</Text>
         </View>
         <Text style={styles.ruleBodySmall}>
@@ -478,7 +500,7 @@ const PageFourMatchTimer: React.FC = () => {
       </View>
 
       <View style={styles.penaltyTableCard}>
-        <Text style={styles.penaltyTableTitle}>⚖️ TIED CARD COUNT PRIORITY</Text>
+        <Text style={styles.penaltyTableTitle}>TIED CARD COUNT PRIORITY</Text>
         <Text style={[styles.ruleBodySmall, { marginBottom: 4 }]}>
           If players tie for the fewest cards at <Text style={styles.textHighlightRed}>00:00</Text>, stronger cards left in hand decide the winner:
         </Text>

@@ -24,7 +24,7 @@ export interface RulebookChapter {
 export const RULEBOOK_CHAPTERS: readonly RulebookChapter[] = [
   {
     page: 1,
-    badge: '🎯 CHAPTER 1',
+    badge: 'CHAPTER 1',
     title: 'Basics & Objective',
     subtitle: 'Core Goal, Card Matching & Combos',
     topics: [
@@ -36,7 +36,7 @@ export const RULEBOOK_CHAPTERS: readonly RulebookChapter[] = [
   },
   {
     page: 2,
-    badge: '⚡ CHAPTER 2',
+    badge: 'CHAPTER 2',
     title: 'Action Cards',
     subtitle: 'Skip, Reverse, and Draw Two Stacking',
     topics: [
@@ -47,7 +47,7 @@ export const RULEBOOK_CHAPTERS: readonly RulebookChapter[] = [
   },
   {
     page: 3,
-    badge: '📣 CHAPTER 3',
+    badge: 'CHAPTER 3',
     title: 'Wilds & RIVAL! Rules',
     subtitle: 'Wild, +4, RIVAL! Shout & Penalties',
     topics: [
@@ -58,7 +58,7 @@ export const RULEBOOK_CHAPTERS: readonly RulebookChapter[] = [
   },
   {
     page: 4,
-    badge: '⏱️ CHAPTER 4',
+    badge: 'CHAPTER 4',
     title: '3-Minute Clock & Tie-Breaker',
     subtitle: 'Match Timer & Tie-Breaker Priority',
     topics: [

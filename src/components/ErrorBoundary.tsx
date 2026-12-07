@@ -9,6 +9,8 @@ import {
   SafeAreaView,
   ScrollView,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon } from './ui/StatIcon';
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -70,7 +72,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <View style={styles.card}>
               {/* Playful Icon */}
               <View style={styles.iconCircle}>
-                <Text style={styles.iconEmoji}>🃏</Text>
+                <StatIcon name="cards" size={32} framed={false} />
               </View>
 
               {/* Title */}
@@ -93,10 +95,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               {/* Restart Button */}
               <TouchableOpacity
                 activeOpacity={0.85}
-                style={styles.restartButton}
+                style={[styles.restartButton, { flexDirection: 'row', gap: 8 }]}
                 onPress={this.handleRestart}
               >
-                <Text style={styles.restartButtonText}>Tap to Restart ➔</Text>
+                <Text style={styles.restartButtonText}>Tap to Restart</Text>
+                <Ionicons name="refresh" size={18} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
           </ScrollView>

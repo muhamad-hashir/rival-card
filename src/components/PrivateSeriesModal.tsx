@@ -8,7 +8,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { Player, SeriesState } from '../types';
+import { StatIcon } from './ui/StatIcon';
 import {
   FONT_CARTOON_BOLD,
   FONT_CARTOON_HEAVY,
@@ -41,9 +43,9 @@ export interface PrivateSeriesModalProps {
 }
 
 function getSeriesRankBadge(index: number): string {
-  if (index === 0) return '🥇 1ST';
-  if (index === 1) return '🥈 2ND';
-  if (index === 2) return '🥉 3RD';
+  if (index === 0) return '1ST';
+  if (index === 1) return '2ND';
+  if (index === 2) return '3RD';
   return `${index + 1}TH`;
 }
 
@@ -124,7 +126,7 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
       ? `SERIES ENDED • ${seriesState.roundResults.length}/${seriesState.totalMatches} PLAYED`
       : `SERIES COMPLETED • ${seriesState.totalMatches}/${seriesState.totalMatches}`
     : endedByTimeout
-    ? `⏱️ TIME'S UP! • MATCH ${seriesState.currentMatchNumber} OF ${seriesState.totalMatches}`
+    ? `TIME'S UP! • MATCH ${seriesState.currentMatchNumber} OF ${seriesState.totalMatches}`
     : `MATCH ${seriesState.currentMatchNumber} OF ${seriesState.totalMatches}`;
 
   const headline = isFinalMatch
@@ -175,9 +177,17 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
                     : styles.trophyCircleNeutral,
                 ]}
               >
-                <Text style={styles.trophyEmoji}>
-                  {isFinalMatch ? (seriesState.seriesEndedEarly ? '🏁' : '👑') : isLocalRoundWinner ? '🏆' : '🃏'}
-                </Text>
+                {isFinalMatch ? (
+                  seriesState.seriesEndedEarly ? (
+                    <Ionicons name="flag" size={30} color="#0F172A" />
+                  ) : (
+                    <StatIcon name="crown" size={34} framed={false} />
+                  )
+                ) : isLocalRoundWinner ? (
+                  <StatIcon name="trophy" size={32} framed={false} />
+                ) : (
+                  <StatIcon name="cards" size={30} framed={false} />
+                )}
               </View>
             </View>
 
@@ -217,9 +227,22 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
                   >
                     {/* Rank Badge */}
                     <View style={styles.rankColumn}>
-                      <Text style={[styles.rankText, isFirst && styles.leaderRankText]}>
-                        {getSeriesRankBadge(index)}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        {index === 0 && (
+                          <StatIcon name="crown" size={12} framed={false} color="#D97706" />
+                        )}
+                        {(index === 1 || index === 2) && (
+                          <StatIcon
+                            name="trophy"
+                            size={11}
+                            framed={false}
+                            color={index === 1 ? '#64748B' : '#B45309'}
+                          />
+                        )}
+                        <Text style={[styles.rankText, isFirst && styles.leaderRankText]}>
+                          {getSeriesRankBadge(index)}
+                        </Text>
+                      </View>
                     </View>
 
                     {/* Avatar + Name + Left tag */}
@@ -295,22 +318,30 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
                     accessibilityLabel={`Start Match ${nextMatchNumber} of ${seriesState.totalMatches}`}
                     accessibilityState={{ disabled: isScorecardHoldLocked }}
                   >
-                    <Text style={styles.primaryActionBtnText}>
-                      {isScorecardHoldLocked
-                        ? `Scorecard (${holdSecondsLeft}s)...`
-                        : nextMatchCountdown !== null
-                        ? `Next Match (${nextMatchNumber}/${seriesState.totalMatches}) • ${nextMatchCountdown}s ➔`
-                        : `Next Match (${nextMatchNumber}/${seriesState.totalMatches}) ➔`}
-                    </Text>
+                    {isScorecardHoldLocked ? (
+                      <Text style={styles.primaryActionBtnText}>
+                        {`Scorecard (${holdSecondsLeft}s)...`}
+                      </Text>
+                    ) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                        <Text style={styles.primaryActionBtnText}>
+                          {nextMatchCountdown !== null
+                            ? `Next Match (${nextMatchNumber}/${seriesState.totalMatches}) • ${nextMatchCountdown}s`
+                            : `Next Match (${nextMatchNumber}/${seriesState.totalMatches})`}
+                        </Text>
+                        <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+                      </View>
+                    )}
                   </TouchableOpacity>
                 ) : (
-                  <View style={styles.waitingHostBanner}>
+                  <View style={[styles.waitingHostBanner, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}>
+                    <Ionicons name="time-outline" size={15} color="#475569" />
                     <Text style={styles.waitingHostText}>
                       {isScorecardHoldLocked
-                        ? `⏳ Reviewing Match ${seriesState.currentMatchNumber} scorecard (${holdSecondsLeft}s)...`
+                        ? `Reviewing Match ${seriesState.currentMatchNumber} scorecard (${holdSecondsLeft}s)...`
                         : nextMatchCountdown !== null
-                        ? `⏳ Starting Match ${nextMatchNumber}/${seriesState.totalMatches} in ${nextMatchCountdown}s...`
-                        : `⏳ Waiting for Host to start Match ${nextMatchNumber}/${seriesState.totalMatches}...`}
+                        ? `Starting Match ${nextMatchNumber}/${seriesState.totalMatches} in ${nextMatchCountdown}s...`
+                        : `Waiting for Host to start Match ${nextMatchNumber}/${seriesState.totalMatches}...`}
                     </Text>
                   </View>
                 )}
@@ -436,20 +467,21 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   trophyCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
+    borderWidth: 2.5,
+    borderBottomWidth: 4,
   },
   trophyCircleVictory: {
     backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
+    borderColor: '#D97706',
   },
   trophyCircleNeutral: {
     backgroundColor: '#F1F5F9',
-    borderColor: '#CBD5E1',
+    borderColor: '#64748B',
   },
   trophyEmoji: {
     fontSize: 28,

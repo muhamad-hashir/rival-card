@@ -78,10 +78,10 @@ export interface CategoryMeta {
 }
 
 export const SHOP_CATEGORIES: readonly CategoryMeta[] = [
-  { key: 'card_backs', label: 'Card Backs', icon: '🎴' },
-  { key: 'avatars', label: 'Avatars', icon: '👤' },
-  { key: 'emotes', label: 'Emotes', icon: '💬' },
-  { key: 'currency', label: 'Coins & Gems', icon: '💰' },
+  { key: 'card_backs', label: 'Card Backs', icon: 'cards' },
+  { key: 'avatars', label: 'Avatars', icon: 'person' },
+  { key: 'emotes', label: 'Emotes', icon: 'chat' },
+  { key: 'currency', label: 'Coins & Gems', icon: 'coins' },
 ] as const;
 
 export const SHOP_CATALOG: readonly ShopItem[] = [
@@ -325,7 +325,6 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
       primaryColor: '#FEF3C7',
       secondaryColor: '#F59E0B',
       borderColor: '#D97706',
-      emoji: '🪙',
       text: '1,500 Coins',
     },
     description: '1,500 Coins to kickstart your Rival collection.',
@@ -348,7 +347,6 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
       primaryColor: '#FDE68A',
       secondaryColor: '#F59E0B',
       borderColor: '#B45309',
-      emoji: '💰',
       text: '3,500 Coins',
     },
     description: '3,500 Coins with bonus value for regular challengers.',
@@ -371,7 +369,6 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
       primaryColor: '#FCD34D',
       secondaryColor: '#D97706',
       borderColor: '#92400E',
-      emoji: '🏆',
       text: '6,000 Coins',
     },
     description: '6,000 Coins — best coin value for high-stakes rivals.',
@@ -394,7 +391,6 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
       primaryColor: '#E0F2FE',
       secondaryColor: '#0EA5E9',
       borderColor: '#0284C7',
-      emoji: '💎',
       text: '30 Gems',
     },
     description: '30 Gems for premium card backs and future drops.',
@@ -417,7 +413,6 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
       primaryColor: '#BAE6FD',
       secondaryColor: '#0284C7',
       borderColor: '#0369A1',
-      emoji: '💠',
       text: '75 Gems',
     },
     description: '75 Gems packed for Cyber Neon & upcoming exclusives.',
@@ -440,7 +435,6 @@ export const SHOP_CATALOG: readonly ShopItem[] = [
       primaryColor: '#7DD3FC',
       secondaryColor: '#0369A1',
       borderColor: '#075985',
-      emoji: '👑',
       text: '130 Gems',
     },
     description: '130 Gems — maximum gem haul for grandmasters.',

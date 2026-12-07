@@ -11,6 +11,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon } from './ui/StatIcon';
 import {
   UserSettings,
   DEFAULT_SETTINGS,
@@ -267,7 +269,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Header Row */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
-              <Text style={styles.headerIcon}>⚙️</Text>
+              <Ionicons name="settings-sharp" size={20} color="#0F172A" />
               <Text style={styles.headerTitle}>SETTINGS</Text>
             </View>
 
@@ -279,7 +281,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Close Settings"
             >
-              <Text style={styles.closeBtnText}>✕</Text>
+              <Ionicons name="close" size={16} color="#334155" />
             </TouchableOpacity>
           </View>
 
@@ -297,8 +299,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             {/* Section 1: Audio & Haptics */}
             <View style={styles.sectionCard}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionBadge}>🔊 AUDIO & HAPTICS</Text>
+              <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+                <Ionicons name="volume-high" size={14} color="#92400E" />
+                <Text style={styles.sectionBadge}>AUDIO & HAPTICS</Text>
               </View>
 
               {/* Audio Preset Segmented Control */}
@@ -307,9 +310,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <View style={styles.segmentedContainer}>
                   {(
                     [
-                      { key: 'muted', label: 'MUTED', icon: '🔇' },
-                      { key: 'balanced', label: 'BALANCED', icon: '🎧' },
-                      { key: 'arcade', label: 'ARCADE', icon: '⚡' },
+                      { key: 'muted', label: 'MUTED', iconName: 'volume-mute' },
+                      { key: 'balanced', label: 'BALANCED', iconName: 'headset' },
+                      { key: 'arcade', label: 'ARCADE', iconName: 'flash' },
                     ] as const
                   ).map((preset) => {
                     const isActive = activePreset === preset.key;
@@ -322,14 +325,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         accessibilityRole="button"
                         accessibilityLabel={`Audio preset ${preset.label}`}
                       >
-                        <Text
-                          style={[
-                            styles.segmentBtnText,
-                            isActive && styles.segmentBtnTextActive,
-                          ]}
-                        >
-                          {preset.icon} {preset.label}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons
+                            name={preset.iconName}
+                            size={12}
+                            color={isActive ? '#FFFFFF' : '#64748B'}
+                          />
+                          <Text
+                            style={[
+                              styles.segmentBtnText,
+                              isActive && styles.segmentBtnTextActive,
+                            ]}
+                          >
+                            {preset.label}
+                          </Text>
+                        </View>
                       </TouchableOpacity>
                     );
                   })}
@@ -381,8 +391,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {/* Section 2: Gameplay */}
             <View style={styles.sectionCard}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionBadge}>⚡ GAMEPLAY</Text>
+              <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+                <StatIcon name="energy" size={13} badgeSize={21} />
+                <Text style={styles.sectionBadge}>GAMEPLAY</Text>
               </View>
 
               {/* Row 4: Fast Bot Turns */}
@@ -426,18 +437,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   accessibilityLabel="Open Rulebook"
                 >
                   <View style={styles.settingTextCol}>
-                    <Text style={styles.settingLabel}>📖 Rival Rulebook</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Ionicons name="book-outline" size={15} color="#0F172A" />
+                      <Text style={styles.settingLabel}>Rival Rulebook</Text>
+                    </View>
                     <Text style={styles.settingSubtext}>View card rules, 3-minute timer & tie-breakers</Text>
                   </View>
-                  <Text style={styles.copyChipText}>Open →</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                    <Text style={styles.copyChipText}>Open</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#475569" />
+                  </View>
                 </TouchableOpacity>
               )}
             </View>
 
             {/* Section 3: Account & Session */}
             <View style={styles.sectionCard}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionBadge}>👤 ACCOUNT & SESSION</Text>
+              <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+                <Ionicons name="person" size={14} color="#92400E" />
+                <Text style={styles.sectionBadge}>ACCOUNT & SESSION</Text>
               </View>
 
               {/* Player ID & Copy Chip */}
@@ -467,7 +485,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   accessibilityLabel="Copy Player ID"
                   testID="copy-id-chip"
                 >
-                  <Text style={styles.copyChipText}>📋 Copy ID</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Ionicons name="copy-outline" size={12} color="#475569" />
+                    <Text style={styles.copyChipText}>Copy ID</Text>
+                  </View>
                 </TouchableOpacity>
               </View>
 

@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import type { DefenseAttackType, PendingDefenseState } from '../types';
+import { StatIcon } from './ui/StatIcon';
 import { DEFENSE_REACTION_DURATION_MS } from '../gameEngine';
 import {
   FONT_CARTOON_BOLD,
@@ -39,7 +40,7 @@ function getThreatCopy(attackType: DefenseAttackType, drawPenalty: number, mirro
 
   if (mirrorBounceCount === 1) {
     return {
-      badge: '🪞 COUNTER-MIRROR?',
+      badge: 'COUNTER-MIRROR?',
       title: `Reflected ${threatLabel}!`,
       subtitle: 'Use your Mirror now to cancel the bounce!',
     };
@@ -143,9 +144,9 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
         <Text style={styles.title}>{copy.title}</Text>
         <Text style={styles.subtitle}>
           {tutorialAllowedAction === 'shield' ? (
-            'CoachBot attacked with +2! Tap 🛡️ Use Shield below to block 100% of the penalty and draw 0 cards.'
+            'CoachBot attacked with +2! Tap Use Shield below to block 100% of the penalty and draw 0 cards.'
           ) : tutorialAllowedAction === 'mirror' ? (
-            'CoachBot used Wild +4! Tap 🪞 Use Mirror below to bounce all +4 cards right back at CoachBot!'
+            'CoachBot used Wild +4! Tap Use Mirror below to bounce all +4 cards right back at CoachBot!'
           ) : (
             <>
               <Text style={styles.attackerHighlight}>{attackerName}</Text> triggered this move.{' '}
@@ -182,7 +183,10 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Use Shield"
             >
-              <Text style={styles.shieldBtnText}>🛡️ Use Shield</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <StatIcon name="shield" size={14} framed={false} color="#FDE047" />
+                <Text style={styles.shieldBtnText}>Use Shield</Text>
+              </View>
             </TouchableOpacity>
           )}
 
@@ -199,9 +203,12 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel={isCounterMirror ? 'Counter Mirror' : 'Use Mirror'}
             >
-              <Text style={styles.mirrorBtnText}>
-                {isCounterMirror ? '🪞 Counter-Mirror' : '🪞 Use Mirror'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <StatIcon name="mirror" size={14} framed={false} color="#E9D5FF" />
+                <Text style={styles.mirrorBtnText}>
+                  {isCounterMirror ? 'Counter-Mirror' : 'Use Mirror'}
+                </Text>
+              </View>
             </TouchableOpacity>
           )}
 

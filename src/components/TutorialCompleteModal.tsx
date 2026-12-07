@@ -7,7 +7,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { ModalConfettiBurst } from './ModalConfettiBurst';
+import { StatIcon } from './ui/StatIcon';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import type { TutorialRewardResult } from '../services/tutorialService';
@@ -49,7 +51,7 @@ export const TutorialCompleteModal: React.FC<TutorialCompleteModalProps> = ({
           <ModalConfettiBurst active={visible} />
 
           <View style={styles.trophyCircle}>
-            <Text style={styles.trophyEmoji}>🎓</Text>
+            <StatIcon name="trophy" size={32} framed={false} />
           </View>
 
           <Text style={styles.title}>
@@ -86,7 +88,10 @@ export const TutorialCompleteModal: React.FC<TutorialCompleteModalProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Back to Home"
           >
-            <Text style={styles.doneBtnText}>Let's Play! ▶</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.doneBtnText}>Let's Play!</Text>
+              <Ionicons name="play" size={16} color="#FFFFFF" />
+            </View>
           </TouchableOpacity>
         </View>
       </View>

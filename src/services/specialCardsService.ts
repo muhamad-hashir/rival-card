@@ -13,7 +13,7 @@ export interface SpecialCardCatalogItem {
   key: SpecialCardKey;
   shortName: string;
   title: string;
-  emoji: string;
+  iconName: SpecialCardKey;
   categoryBadge: string;
   deckCountLabel: string;
   accentColor: string;
@@ -41,7 +41,7 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     key: 'swap',
     shortName: 'Swap',
     title: 'RIVAL SWAP',
-    emoji: '🔄',
+    iconName: 'swap',
     categoryBadge: 'POWER WILD',
     deckCountLabel: '2 per deck',
     accentColor: '#0F766E',
@@ -76,7 +76,7 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     key: 'mute',
     shortName: 'Mute',
     title: 'MUTE',
-    emoji: '🔇',
+    iconName: 'mute',
     categoryBadge: 'CONTROL WILD',
     deckCountLabel: '2 per deck',
     accentColor: '#B91C1C',
@@ -111,7 +111,7 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     key: 'shield',
     shortName: 'Shield',
     title: 'SHIELD',
-    emoji: '🛡️',
+    iconName: 'shield',
     categoryBadge: 'DEFENSE WILD',
     deckCountLabel: '2 per deck',
     accentColor: '#1D4ED8',
@@ -146,7 +146,7 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     key: 'mirror',
     shortName: 'Mirror',
     title: 'MIRROR',
-    emoji: '🪞',
+    iconName: 'mirror',
     categoryBadge: 'REFLECT WILD',
     deckCountLabel: '2 per deck',
     accentColor: '#6D28D9',

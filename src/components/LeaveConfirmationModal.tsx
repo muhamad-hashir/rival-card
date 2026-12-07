@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -73,7 +74,11 @@ export const LeaveConfirmationModal: React.FC<LeaveConfirmationModalProps> = ({
                 isOnlineMode ? styles.emblemCircleOnline : styles.emblemCircleLocal,
               ]}
             >
-              <Text style={styles.emblemEmoji}>{isOnlineMode ? '⚠️' : '🚪'}</Text>
+              <Ionicons
+                name={isOnlineMode ? 'warning' : 'exit-outline'}
+                size={22}
+                color={isOnlineMode ? '#DC2626' : '#0F1142'}
+              />
             </View>
             <View style={styles.headerTextWrap}>
               <Text style={styles.title}>Leave Game?</Text>
@@ -89,9 +94,10 @@ export const LeaveConfirmationModal: React.FC<LeaveConfirmationModalProps> = ({
               <Text style={styles.bodyText}>
                 Are you sure you want to leave the room right now?
               </Text>
-              <View style={styles.warningBox}>
-                <Text style={styles.warningText}>
-                  ⚠️ Leaving forfeits the match & counts as a loss.
+              <View style={[styles.warningBox, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+                <Ionicons name="warning" size={16} color="#B45309" />
+                <Text style={[styles.warningText, { flex: 1 }]}>
+                  Leaving forfeits the match & counts as a loss.
                 </Text>
               </View>
             </View>
@@ -114,11 +120,13 @@ export const LeaveConfirmationModal: React.FC<LeaveConfirmationModalProps> = ({
                 accessibilityLabel="Stay and Play"
                 style={({ pressed }) => [
                   styles.stayBtn,
+                  { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
                   pressed && styles.stayBtnPressed,
                 ]}
               >
+                <Ionicons name="play" size={14} color="#FFFFFF" />
                 <Text style={styles.stayBtnText} numberOfLines={1}>
-                  ▶ Stay & Play
+                  Stay & Play
                 </Text>
               </Pressable>
             </Animated.View>

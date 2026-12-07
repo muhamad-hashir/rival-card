@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon } from './ui/StatIcon';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -63,11 +65,11 @@ export const TutorialWelcomeModal: React.FC<TutorialWelcomeModalProps> = ({
             accessibilityLabel="Dismiss tutorial invite"
             testID="tutorial-welcome-dismiss"
           >
-            <Text style={styles.closeBtnText}>✕</Text>
+            <Ionicons name="close" size={16} color="#B91C1C" />
           </TouchableOpacity>
 
           <View style={styles.iconCircle}>
-            <Text style={styles.iconEmoji}>🃏</Text>
+            <StatIcon name="cards" size={30} framed={false} />
           </View>
 
           <Text style={styles.title}>New to Rival Card?</Text>
@@ -90,7 +92,10 @@ export const TutorialWelcomeModal: React.FC<TutorialWelcomeModalProps> = ({
             accessibilityLabel="Play Tutorial"
             testID="tutorial-welcome-play"
           >
-            <Text style={styles.playBtnText}>▶ Play Tutorial</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="play" size={17} color="#FFFFFF" />
+              <Text style={styles.playBtnText}>Play Tutorial</Text>
+            </View>
           </TouchableOpacity>
         </View>
       </View>

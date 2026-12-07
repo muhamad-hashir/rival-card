@@ -10,6 +10,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { StatIcon } from './ui/StatIcon';
 import { applyImmersiveNavigationBar, scheduleImmersiveNavigationBar } from '../utils/immersiveMode';
 import { StatusBar } from 'expo-status-bar';
 import { authService, sendEmailOtp, verifyEmailOtp } from '../services/authService';
@@ -202,7 +204,7 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
         <View style={styles.dialogCard}>
           {/* Top Mascot Emblem */}
           <View style={styles.mascotCircle}>
-            <Text style={styles.mascotEmoji}>🦊⚡</Text>
+            <StatIcon name="energy" size={32} framed={false} />
           </View>
 
           {/* Heading Tag */}
@@ -223,7 +225,7 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
               {/* Feature highlights pill row */}
               <View style={styles.featureHighlights}>
                 <View style={styles.featurePill}>
-                  <Text style={styles.featureIcon}>⚡</Text>
+                  <StatIcon name="energy" size={13} framed={false} />
                   <Text style={styles.featureText}>Fast 1v1 & 4P</Text>
                 </View>
                 <View style={styles.featurePill}>
@@ -231,7 +233,7 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
                   <Text style={styles.featureText}>Earn Coins</Text>
                 </View>
                 <View style={styles.featurePill}>
-                  <Text style={styles.featureIcon}>🎨</Text>
+                  <Ionicons name="color-palette" size={13} color="#7C3AED" />
                   <Text style={styles.featureText}>Cosmetics</Text>
                 </View>
               </View>
@@ -266,7 +268,10 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
                 disabled={isSigningIn}
                 style={styles.guestBtn}
               >
-                <Text style={styles.guestBtnText}>Continue as Guest ➔</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.guestBtnText}>Continue as Guest</Text>
+                  <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+                </View>
               </TouchableOpacity>
 
               {/* Privacy Note Footnote */}
@@ -326,7 +331,10 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
                   {isSendingOtp ? (
                     <ActivityIndicator color="#FFFFFF" size="small" />
                   ) : (
-                    <Text style={styles.sendCodeBtnText}>Send Code ➔</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.sendCodeBtnText}>Send Code</Text>
+                      <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
+                    </View>
                   )}
                 </TouchableOpacity>
               </View>
@@ -370,7 +378,7 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
               />
 
               <View style={styles.otpTipContainer}>
-                <Text style={styles.otpTipIcon}>💡</Text>
+                <Ionicons name="bulb" size={16} color="#D97706" />
                 <Text style={styles.otpTipText}>
                   Check your Gmail for the 6-digit code! You don't need to tap the email link—just type the code here.
                 </Text>
@@ -406,7 +414,10 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
                   {isVerifyingOtp ? (
                     <ActivityIndicator color="#FFFFFF" size="small" />
                   ) : (
-                    <Text style={styles.verifyBtnText}>Verify & Play ✓</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.verifyBtnText}>Verify & Play</Text>
+                      <Ionicons name="checkmark" size={15} color="#FFFFFF" />
+                    </View>
                   )}
                 </TouchableOpacity>
               </View>

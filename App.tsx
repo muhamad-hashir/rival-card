@@ -274,6 +274,8 @@ function MainAppContent() {
               require('./assets/icons/icon_wild_4.png'),
               require('./assets/icons/icon_mute.png'),
               require('./assets/icons/icon_swap.png'),
+              require('./assets/icons/icon_shield.png'),
+              require('./assets/icons/icon_mirror.png'),
               require('./assets/sounds/background.mp3'),
               require('./assets/sounds/match-background.mp3'),
               ...AVATAR_ASSET_LIST,

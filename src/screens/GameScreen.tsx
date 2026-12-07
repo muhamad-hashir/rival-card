@@ -19,6 +19,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { StatIcon } from '../components/ui/StatIcon';
 import {
   calculateNextPlayerIndex,
   canDefendWithMirror,
@@ -888,7 +890,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         }
         setIsGameOverOverlayReady(false);
         const winnerName = gameState.winner?.name || 'Winner';
-        showQuickBanner(`🏆 ${winnerName} played the winning card!`, FINAL_CARD_REVEAL_DELAY_MS);
+        showQuickBanner(`${winnerName} played the winning card!`, FINAL_CARD_REVEAL_DELAY_MS);
         finalCardRevealTimerRef.current = setTimeout(() => {
           finalCardRevealTimerRef.current = null;
           setIsGameOverOverlayReady(true);
@@ -1482,7 +1484,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         if (result.outcome === 'missed_turn_1') {
           showQuickBanner(`${timedOutPlayer.name} missed turn (1/2) — auto-moved`);
         } else if (result.outcome === 'bot_takeover_turn') {
-          showQuickBanner(`🤖 AI took over for ${timedOutPlayer.name}`);
+          showQuickBanner(`AI took over for ${timedOutPlayer.name}`);
         }
       }
 
@@ -2248,7 +2250,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           }
           const target = prev.players.find((p) => p.id === peerId);
           if (!target || target.isBotControlled) return prev;
-          showQuickBanner(`🤖 AI took over for ${target.name}`);
+          showQuickBanner(`AI took over for ${target.name}`);
           return activateBotTakeover(prev, peerId);
         });
       },
@@ -2256,7 +2258,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         setGameState((prev) => {
           const target = prev.players.find((p) => p.id === peerId);
           if (target?.isBotControlled) {
-            showQuickBanner(`✅ ${target.name} reconnected!`);
+            showQuickBanner(`${target.name} reconnected!`);
           }
           return reclaimHumanControl(prev, peerId);
         });
@@ -2265,7 +2267,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         setGameState((prev) => {
           const target = prev.players.find((p) => p.id === peerId);
           if (target?.isBotControlled) {
-            showQuickBanner(`✅ ${target.name} resumed control!`);
+            showQuickBanner(`${target.name} resumed control!`);
           }
           return reclaimHumanControl(prev, peerId);
         });
@@ -2357,10 +2359,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       onPlayerLeft: (departedId, name) => {
         setDepartedRoomPlayerIds((prev) => (prev.includes(departedId) ? prev : [...prev, departedId]));
         if (isPrivateSeriesRoom) {
-          showQuickBanner(`👋 ${name || 'A player'} left the room`);
+          showQuickBanner(`${name || 'A player'} left the room`);
           setGameState((prev) => applySeriesPlayerDeparture(prev, departedId));
         } else if (isGameOverRef.current) {
-          showQuickBanner(`👋 ${name || 'A player'} left the room`);
+          showQuickBanner(`${name || 'A player'} left the room`);
         } else {
           Alert.alert('Player Disconnected', `${name} has left the match.`);
         }
@@ -3625,12 +3627,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </View>
             {opp.isMuted && (
               <View style={styles.mutedBadge}>
-                <Text style={styles.mutedBadgeText}>🔇</Text>
+                <Ionicons name="volume-mute" size={11} color="#FFFFFF" />
               </View>
             )}
             {opp.hasDeclaredRival && (
-              <View style={styles.rivalDeclaredBadge}>
-                <Text style={styles.rivalDeclaredText}>⚡ RIVAL!</Text>
+              <View style={[styles.rivalDeclaredBadge, { flexDirection: 'row', alignItems: 'center', gap: 2 }]}>
+                <StatIcon name="energy" size={10} framed={false} color="#B45309" />
+                <Text style={styles.rivalDeclaredText}>RIVAL!</Text>
               </View>
             )}
           </View>
@@ -3687,7 +3690,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               onPress={() => handleCatchRival(opp)}
               style={styles.catchRivalBtn}
             >
-              <Text style={styles.catchRivalText}>🚨 CATCH!</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                <Ionicons name="alert-circle" size={11} color="#FFFFFF" />
+                <Text style={styles.catchRivalText}>CATCH!</Text>
+              </View>
             </TouchableOpacity>
           )}
         </View>
@@ -3739,12 +3745,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </View>
           {opp.isMuted && (
             <View style={styles.mutedBadge}>
-              <Text style={styles.mutedBadgeText}>🔇</Text>
+              <Ionicons name="volume-mute" size={11} color="#FFFFFF" />
             </View>
           )}
           {opp.hasDeclaredRival && (
-            <View style={styles.rivalDeclaredBadge}>
-              <Text style={styles.rivalDeclaredText}>⚡ RIVAL!</Text>
+            <View style={[styles.rivalDeclaredBadge, { flexDirection: 'row', alignItems: 'center', gap: 2 }]}>
+              <StatIcon name="energy" size={10} framed={false} color="#B45309" />
+              <Text style={styles.rivalDeclaredText}>RIVAL!</Text>
             </View>
           )}
         </View>
@@ -3795,7 +3802,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             onPress={() => handleCatchRival(opp)}
             style={styles.catchRivalBtn}
           >
-            <Text style={styles.catchRivalText}>🚨 CATCH!</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+              <Ionicons name="alert-circle" size={11} color="#FFFFFF" />
+              <Text style={styles.catchRivalText}>CATCH!</Text>
+            </View>
           </TouchableOpacity>
         )}
       </View>
@@ -3829,7 +3839,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       }}
                       style={styles.leaveHeaderBtn}
                     >
-                      <Text style={styles.leaveHeaderIcon}>🏠</Text>
+                      <Ionicons name="home" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
                       <Text style={styles.leaveHeaderText}>Leave</Text>
                     </TouchableOpacity>
                   )}
@@ -3875,7 +3885,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     accessibilityLabel="Exit Tutorial"
                     testID="exit-tutorial-btn"
                   >
-                    <Text style={styles.exitTutorialBtnText}>✕ Exit Tutorial</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Ionicons name="close" size={13} color="#FFFFFF" />
+                      <Text style={styles.exitTutorialBtnText}>Exit Tutorial</Text>
+                    </View>
                   </TouchableOpacity>
                 ) : (
                   <>
@@ -3911,7 +3924,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   accessibilityRole="button"
                   accessibilityLabel="Toggle Audio"
                 >
-                  <Text style={styles.iconBtnText}>{isAudioMuted ? '🔇' : '🔊'}</Text>
+                  <Ionicons
+                    name={isAudioMuted ? 'volume-mute' : 'volume-high'}
+                    size={16}
+                    color="#FFFFFF"
+                  />
                 </TouchableOpacity>
 
                 {/* In-Game Settings Button */}
@@ -3925,7 +3942,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   accessibilityRole="button"
                   accessibilityLabel="Settings"
                 >
-                  <Text style={styles.iconBtnText}>⚙️</Text>
+                  <Ionicons name="settings-sharp" size={16} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
             </View>
@@ -3965,8 +3982,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               >
                 <View style={styles.tutorialCoachHeader}>
                   {tutorialGuide.targetControl === 'wait_bot' || tutorialGuide.stepNumber <= 0 ? (
-                    <View style={[styles.tutorialStepPill, styles.tutorialBotPill]}>
-                      <Text style={styles.tutorialBotPillText}>🤖 COACHBOT</Text>
+                    <View style={[styles.tutorialStepPill, styles.tutorialBotPill, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
+                      <MaterialCommunityIcons name="robot" size={11} color="#E0E7FF" />
+                      <Text style={styles.tutorialBotPillText}>COACHBOT</Text>
                     </View>
                   ) : (
                     <View style={styles.tutorialStepPill}>
@@ -4014,7 +4032,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             {(gameState.pendingDrawCount || 0) > 0 && (
               <View style={styles.floatingStackBadgeContainer} pointerEvents="none">
                 <View style={styles.floatingStackBadge}>
-                  <Text style={styles.floatingStackIcon}>⚡</Text>
+                  <StatIcon name="energy" size={14} framed={false} color="#FEF08A" />
                   <Text style={styles.floatingStackText}>
                     STACK: +{gameState.pendingDrawCount}
                   </Text>
@@ -4266,7 +4284,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     accessibilityRole="button"
                     accessibilityLabel={`Take ${gameState.pendingDrawCount} cards`}
                   >
-                    <Text style={styles.takePenaltyIcon}>⚠️</Text>
+                    <Ionicons name="warning" size={15} color="#FEF08A" style={{ marginRight: 6 }} />
                     <Text style={styles.takePenaltyText}>
                       TAKE +{gameState.pendingDrawCount} CARDS
                     </Text>
@@ -4282,7 +4300,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     style={styles.pairPlayConfirmBtn}
                     onPress={() => executePairPlay(pendingPairPlay.card1, pendingPairPlay.card2)}
                   >
-                    <Text style={styles.pairPlayConfirmText}>⚡ Play Pair (x2)</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <StatIcon name="energy" size={14} framed={false} color="#FFFFFF" />
+                      <Text style={styles.pairPlayConfirmText}>Play Pair (x2)</Text>
+                    </View>
                   </TouchableOpacity>
                   <TouchableOpacity
                     activeOpacity={0.85}
@@ -4300,7 +4321,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     style={styles.pairPlayDismissBtn}
                     onPress={() => setPendingPairPlay(null)}
                   >
-                    <Text style={styles.pairPlayDismissText}>✕</Text>
+                    <Ionicons name="close" size={15} color="#94A3B8" />
                   </TouchableOpacity>
                 </View>
               )}
@@ -4372,7 +4393,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     accessibilityRole="button"
                     accessibilityLabel="Pass Turn"
                   >
-                    <Text style={styles.passTurnBtnText}>Pass ➔</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                      <Text style={styles.passTurnBtnText}>Pass</Text>
+                      <Ionicons name="arrow-forward" size={11} color="#FFFFFF" />
+                    </View>
                   </TouchableOpacity>
                 )}
 
@@ -4393,7 +4417,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   accessibilityState={{ disabled: !canCallRival }}
                 >
                   <View style={styles.rivalBuzzerInner}>
-                    <Text style={styles.rivalBuzzerIcon}>⚡</Text>
+                    <StatIcon name="energy" size={18} framed={false} color="#FFFFFF" />
                     <Text style={styles.rivalBuzzerText}>
                       {rivalCountdown !== null ? `${rivalCountdown}s` : 'RIVAL!'}
                     </Text>
@@ -4498,8 +4522,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           onDoubleRewardsClaimed={(bonusCoins, bonusXp) => {
             showQuickBanner(
               bonusXp > 0
-                ? `🎉 2x Rewards! +${bonusCoins} Coins & +${bonusXp} XP added!`
-                : `🎉 2x Rewards! +${bonusCoins} Coins added!`,
+                ? `2x Rewards! +${bonusCoins} Coins & +${bonusXp} XP added!`
+                : `2x Rewards! +${bonusCoins} Coins added!`,
               3200
             );
           }}
@@ -4628,10 +4652,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           if (defenseTarget) {
             return (
               <View style={styles.defenseWaitOverlay} pointerEvents="none">
-                <View style={styles.defenseWaitPill}>
+                <View style={[styles.defenseWaitPill, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+                  <StatIcon
+                    name={defense.mirrorBounceCount === 1 ? 'mirror' : 'shield'}
+                    size={14}
+                    framed={false}
+                    color="#FEF3C7"
+                  />
                   <Text style={styles.defenseWaitText}>
-                    {defense.mirrorBounceCount === 1 ? '🪞' : '🛡️'} Waiting for{' '}
-                    {defenseTarget.name} to react...
+                    {`Waiting for ${defenseTarget.name} to react...`}
                   </Text>
                 </View>
               </View>

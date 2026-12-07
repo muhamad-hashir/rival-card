@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { StatIcon } from './ui/StatIcon';
 import { ActiveMatchSession } from '../services/multiplayerService';
 import {
   FONT_CARTOON_BOLD,
@@ -47,7 +48,7 @@ export const ResumeMatchModal: React.FC<ResumeMatchModalProps> = ({
         <View style={styles.dialogCard}>
           {/* Top Emblem Icon */}
           <View style={styles.emblemCircle}>
-            <Text style={styles.emblemEmoji}>⚡</Text>
+            <StatIcon name="energy" size={26} framed={false} />
           </View>
 
           {/* Modal Title */}

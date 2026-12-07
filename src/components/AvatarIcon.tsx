@@ -1,6 +1,7 @@
 // src/components/AvatarIcon.tsx - Optimized Circular 2D Cartoon-Arcade PNG Avatar Renderer
 import React from 'react';
-import { Image, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Image, StyleSheet, View, ViewStyle } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { getAvatarConfig, getAvatarImageSource } from '../constants/avatars';
 
 const INK_NAVY = '#0F1142';
@@ -96,7 +97,7 @@ export const AvatarIcon: React.FC<AvatarIconProps> = ({
             accessibilityLabel={`${config.label} avatar`}
           />
         ) : (
-          <Text style={{ fontSize: Math.round(size * 0.52) }}>{config.emoji}</Text>
+          <Ionicons name="person" size={Math.round(size * 0.52)} color="#94A3B8" />
         )}
       </View>
     </View>

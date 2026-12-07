@@ -11,6 +11,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { CurrencyIcon } from './ui/CurrencyIcon';
+import { StatIcon } from './ui/StatIcon';
 import { applyImmersiveNavigationBar, scheduleImmersiveNavigationBar } from '../utils/immersiveMode';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -361,7 +364,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           {/* Header: Title and Close button */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleRow}>
-              <Text style={styles.headerIcon}>👤</Text>
+              <Ionicons name="person" size={18} color="#0F172A" />
               <Text style={styles.headerTitle}>PLAYER PROFILE</Text>
             </View>
             <TouchableOpacity
@@ -370,7 +373,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               activeOpacity={0.7}
             >
-              <Text style={styles.closeBtnText}>✕</Text>
+              <Ionicons name="close" size={16} color="#475569" />
             </TouchableOpacity>
           </View>
 
@@ -396,7 +399,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </View>
               ) : (
                 <View style={styles.verifiedBadge}>
-                  <Text style={styles.verifiedBadgeDot}>✓</Text>
+                  <Ionicons name="checkmark" size={12} color="#059669" />
                   <Text style={styles.verifiedBadgeText}>
                     {connectedEmail || 'Cloud Account'}
                   </Text>
@@ -406,11 +409,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               {/* Economy Currency Balances (Coins & Gems) */}
               <View style={styles.economyRow}>
                 <View style={styles.coinsBadge}>
-                  <Text style={styles.coinsBadgeIcon}>🪙</Text>
+                  <Text style={{ fontSize: 15, lineHeight: 18 }}>🪙</Text>
                   <Text style={styles.coinsBadgeText}>{currentCoins.toLocaleString()}</Text>
                 </View>
                 <View style={styles.gemsBadge}>
-                  <Text style={styles.gemsBadgeIcon}>💎</Text>
+                  <Text style={{ fontSize: 15, lineHeight: 18 }}>💎</Text>
                   <Text style={styles.gemsBadgeText}>{activeProfile.gems ?? 10}</Text>
                 </View>
               </View>
@@ -419,8 +422,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* Level & XP Progression Card */}
             <View style={styles.levelCard}>
               <View style={styles.levelHeaderRow}>
-                <View style={styles.levelBadge}>
-                  <Text style={styles.levelBadgeText}>⭐ LVL {currentLevel}</Text>
+                <View style={[styles.levelBadge, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
+                  <CurrencyIcon type="xp" size={16} />
+                  <Text style={styles.levelBadgeText}>LVL {currentLevel}</Text>
                 </View>
                 <Text style={styles.levelXpText}>
                   {activeProfile.currentXp ?? 0} / {activeProfile.xpToNextLevel ?? 100} XP
@@ -455,7 +459,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <View style={styles.inputStatusRow}>
                   {saveStatus === 'saved' && (
                     <View style={styles.savedBadge}>
-                      <Text style={styles.savedCheckmark}>✓</Text>
+                      <Ionicons name="checkmark" size={12} color="#059669" />
                       <Text style={styles.savedText}>Saved</Text>
                     </View>
                   )}
@@ -477,7 +481,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               />
               {nameError && (
                 <View style={styles.nameErrorBanner}>
-                  <Text style={styles.nameErrorIcon}>⚠️</Text>
+                  <Ionicons name="warning" size={14} color="#DC2626" />
                   <Text style={styles.nameErrorText}>{nameError}</Text>
                 </View>
               )}
@@ -501,8 +505,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     avatarNotice.tone === 'success'
                       ? styles.avatarNoticeSuccess
                       : styles.avatarNoticeWarn,
+                    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
                   ]}
                 >
+                  <Ionicons
+                    name={avatarNotice.tone === 'success' ? 'sparkles' : 'lock-closed'}
+                    size={13}
+                    color={avatarNotice.tone === 'success' ? '#047857' : '#B45309'}
+                  />
                   <Text
                     style={[
                       styles.avatarNoticeText,
@@ -511,7 +521,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         : styles.avatarNoticeTextWarn,
                     ]}
                   >
-                    {avatarNotice.tone === 'success' ? '✨ ' : '🔒 '}
                     {avatarNotice.text}
                   </Text>
                 </View>
@@ -554,7 +563,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     >
                       {isEquipped && (
                         <View style={styles.avatarSelectedBadge}>
-                          <Text style={styles.avatarSelectedBadgeText}>✓</Text>
+                          <Ionicons name="checkmark" size={11} color="#FFFFFF" />
                         </View>
                       )}
 
@@ -585,9 +594,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           <Text style={styles.avatarStatusUnlockedText}>Equip</Text>
                         </View>
                       ) : isLevelLocked ? (
-                        <View style={styles.avatarStatusLevelLockPill}>
+                        <View style={[styles.avatarStatusLevelLockPill, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }]}>
+                          <Ionicons name="lock-closed" size={10} color="#64748B" />
                           <Text style={styles.avatarStatusLevelLockText}>
-                            🔒 Lv. {item.requiredLevel}
+                            Lv. {item.requiredLevel}
                           </Text>
                         </View>
                       ) : (
@@ -620,7 +630,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* Expanded Career Stats Grid (Public Human Multiplayer Only) */}
             <View style={styles.statsCard}>
               <View style={styles.statsCardHeader}>
-                <Text style={styles.statsCardHeaderIcon}>📊</Text>
+                <StatIcon name="stats" size={15} badgeSize={24} />
                 <Text style={styles.statsCardTitle}>CAREER STATISTICS</Text>
               </View>
               <View style={styles.statsGrid}>
@@ -637,7 +647,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <Text style={[styles.statNumber, styles.statWinsNumber]}>
                     {careerStats.wins}
                   </Text>
-                  <Text style={styles.statLabel}>WINS 🏆</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+                    <StatIcon name="trophy" size={14} framed={false} color="#FBBF24" />
+                    <Text style={styles.statLabel}>WINS</Text>
+                  </View>
                 </View>
 
                 {/* 3. Losses */}
@@ -664,7 +677,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <Text style={[styles.statNumber, styles.statStreakNumber]}>
                     {careerStats.winStreak}
                   </Text>
-                  <Text style={styles.statLabel}>STREAK 🔥</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+                    <StatIcon name="streak" size={14} framed={false} color="#FB923C" />
+                    <Text style={styles.statLabel}>STREAK</Text>
+                  </View>
                 </View>
 
                 {/* 6. Best Streak */}
@@ -673,18 +689,27 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <Text style={[styles.statNumber, styles.statBestStreakNumber]}>
                     {bestStreak}
                   </Text>
-                  <Text style={styles.statLabel}>BEST STREAK ⚡</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+                    <StatIcon name="energy" size={14} framed={false} color="#FACC15" />
+                    <Text style={styles.statLabel}>BEST STREAK</Text>
+                  </View>
                 </View>
               </View>
-              <Text style={styles.statsScopeFootnote}>
-                Public Human Multiplayer • ⚡ {rivalCalls} Rival Calls
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 8 }}>
+                <StatIcon name="energy" size={13} framed={false} color="#D97706" />
+                <Text style={styles.statsScopeFootnote}>
+                  Public Human Multiplayer • {rivalCalls} Rival Calls
+                </Text>
+              </View>
             </View>
 
             {/* Cloud Save & Account Management Card */}
             {isConnected ? (
               <View style={styles.connectedCard}>
-                <Text style={styles.connectedBadge}>✓ CONNECTED</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Ionicons name="checkmark-circle" size={15} color="#059669" />
+                  <Text style={styles.connectedBadge}>CONNECTED</Text>
+                </View>
                 <Text style={styles.userEmail}>{connectedEmail || profile.nickname}</Text>
                 <TouchableOpacity
                   activeOpacity={0.8}
@@ -698,7 +723,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <View style={styles.authCard}>
                 <View style={styles.authHeaderRow}>
                   <View style={styles.authHeaderTitleRow}>
-                    <Text style={styles.authHeaderIcon}>⚡</Text>
+                    <StatIcon name="energy" size={14} badgeSize={24} />
                     <Text style={styles.authHeaderTitle}>SAVE PROGRESS TO CLOUD</Text>
                   </View>
                 </View>
@@ -772,8 +797,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         {missingCoins > 0 && missingGems > 0
                           ? `Need ${missingCoins.toLocaleString()} more coins & ${missingGems} more gems`
                           : missingCoins > 0
-                          ? `Need ${missingCoins.toLocaleString()} more coins (You have 🪙 ${currentCoins.toLocaleString()})`
-                          : `Need ${missingGems} more gems (You have 💎 ${currentGems})`}
+                          ? `Need ${missingCoins.toLocaleString()} more coins (You have ${currentCoins.toLocaleString()} Coins)`
+                          : `Need ${missingGems} more gems (You have ${currentGems} Gems)`}
                       </Text>
                     </View>
                   ) : (
@@ -969,38 +994,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FEF3C7',
     borderWidth: 2,
-    borderColor: '#FDE68A',
+    borderBottomWidth: 3,
+    borderColor: '#F59E0B',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    gap: 4,
-  },
-  coinsBadgeIcon: {
-    fontSize: 13,
+    gap: 5,
   },
   coinsBadgeText: {
     ...FONT_CARTOON_HEAVY,
     fontSize: 13,
     color: '#92400E',
+    fontVariant: ['tabular-nums'],
   },
   gemsBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#E0F2FE',
     borderWidth: 2,
-    borderColor: '#BAE6FD',
+    borderBottomWidth: 3,
+    borderColor: '#38BDF8',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    gap: 4,
-  },
-  gemsBadgeIcon: {
-    fontSize: 13,
+    gap: 5,
   },
   gemsBadgeText: {
     ...FONT_CARTOON_HEAVY,
     fontSize: 13,
     color: '#0369A1',
+    fontVariant: ['tabular-nums'],
   },
   levelCard: {
     width: '100%',
@@ -1019,9 +1042,10 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   levelBadge: {
-    backgroundColor: '#FEF6E9',
+    backgroundColor: '#FEF3C7',
     borderWidth: 1.5,
-    borderColor: '#E2D9C8',
+    borderBottomWidth: 2.5,
+    borderColor: '#F59E0B',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 3,
@@ -1569,7 +1593,7 @@ const styles = StyleSheet.create({
     ...FONT_CARTOON_BOLD,
     fontSize: 11,
     fontWeight: '700',
-    color: '#94A3B8',
+    color: '#CBD5E1',
     letterSpacing: 0.8,
     textAlign: 'center',
     textTransform: 'uppercase',
