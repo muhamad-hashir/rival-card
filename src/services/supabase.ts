@@ -89,13 +89,19 @@ export const safeStorage = {
   },
 };
 
+const IS_HEADLESS_TEST_ENV =
+  typeof process !== 'undefined' &&
+  (process.env?.NODE_ENV === 'test' ||
+    Boolean(process.execArgv?.some((arg) => arg.includes('test'))) ||
+    Boolean(process.argv?.some((arg) => arg.includes('--test'))));
+
 let supabaseClient: SupabaseClient;
 try {
   supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: {
       storage: safeStorage,
-      autoRefreshToken: false,
-      persistSession: false,
+      autoRefreshToken: !IS_HEADLESS_TEST_ENV,
+      persistSession: true,
       detectSessionInUrl: false,
     },
     realtime: {
@@ -109,8 +115,8 @@ try {
   supabaseClient = createClient(FALLBACK_SUPABASE_URL, FALLBACK_SUPABASE_ANON_KEY, {
     auth: {
       storage: safeStorage,
-      autoRefreshToken: false,
-      persistSession: false,
+      autoRefreshToken: !IS_HEADLESS_TEST_ENV,
+      persistSession: true,
       detectSessionInUrl: false,
     },
   });

@@ -143,7 +143,7 @@ describe('Auth Service & Deep Link Parsing', () => {
       assert.strictEqual(linked.stats.winStreak, 2);
     });
 
-    it('Case B (Returning Account): merges delta coins and retains higher cloud level/stats', async () => {
+    it('Case B (Returning Account): reconciles monotonically via Math.max without ever summing local + remote', async () => {
       // 1. Local guest earned 100 coins offline during current session (250 + 100 = 350)
       await playerProfileService.addCurrency(100, 2); // Coins: 350, Gems: 12
       await playerProfileService.recordMatchResult(true); // 1 win as guest
@@ -172,7 +172,7 @@ describe('Auth Service & Deep Link Parsing', () => {
         mockRemoteCloudProfile
       );
 
-      // 3. Verify intelligent merge
+      // 3. Verify deterministic non-doubling reconciliation (Math.max, never local + remote)
       assert.strictEqual(merged.isGuest, false);
       assert.strictEqual(merged.id, 'returning_user_456');
       assert.strictEqual(merged.email, 'veteran@rivalcard.com');
@@ -180,9 +180,10 @@ describe('Auth Service & Deep Link Parsing', () => {
       assert.strictEqual(merged.avatarId, 'rival');
       assert.ok(merged.unlockedAvatars.includes('rival'));
       assert.strictEqual(merged.level, 8); // Higher level preserved
-      assert.strictEqual(merged.coins, 10100); // 10,000 cloud + 100 delta earned as guest!
-      assert.strictEqual(merged.gems, 152); // 150 cloud + 2 delta earned as guest!
-      assert.strictEqual(merged.stats.wins, 86); // 85 cloud wins + 1 guest win!
+      assert.strictEqual(merged.coins, 10000); // Math.max(10000, 350) = 10000, never 10100!
+      assert.strictEqual(merged.gems, 150); // Math.max(150, 12) = 150, never 152!
+      assert.strictEqual(merged.stats.gamesPlayed, 120); // Math.max(120, 1) = 120
+      assert.strictEqual(merged.stats.wins, 85); // Math.max(85, 1) = 85, never 86!
       assert.strictEqual(merged.stats.winStreak, 6);
     });
 
@@ -262,7 +263,9 @@ describe('Auth Service & Deep Link Parsing', () => {
       assert.strictEqual(linked.currentXp, 25, 'Guest XP must be preserved at 25');
       assert.strictEqual(linked.level, 1);
 
-      // 4. Case where remote account has existing row with 0 XP vs guest 25 XP: takes Math.max(0, 25) = 25
+      // 4. Case where remote account has existing row with 0 XP vs fresh guest 25 XP: takes Math.max(0, 25) = 25
+      await playerProfileService.resetProfile();
+      await playerProfileService.awardMatchRewards(false, 10, 'online_ranked');
       const mockZeroXpRemote = {
         id: 'user_zero_remote_xp',
         email: 'remotezero@rivalcard.com',

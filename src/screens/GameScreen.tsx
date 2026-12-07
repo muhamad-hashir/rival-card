@@ -783,25 +783,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
       const turns = gameState.turnCount;
 
-      if (
-        isEligibleCareerStatMatch({
-          gameMode: gameState.gameMode,
-          isQuickMatch: activeIsQuickMatch,
-          isPrivateSeries: Boolean(gameState.seriesState?.isPrivateSeries),
-          isTutorial: false,
-          players: gameState.players,
-          localPlayerId: myPlayer.id,
-        })
-      ) {
-        playerProfileService
-          .recordMatchResult(isWinner, {
-            matchId: matchSessionIdRef.current,
-            rivalCalls: localRivalCallsInMatchRef.current,
-          })
-          .catch((err) => {
-            console.warn('Failed to record match result:', err);
-          });
-      }
+      const recordStatsPromise = isEligibleCareerStatMatch({
+        gameMode: gameState.gameMode,
+        isQuickMatch: activeIsQuickMatch,
+        isPrivateSeries: Boolean(gameState.seriesState?.isPrivateSeries),
+        isTutorial: false,
+        players: gameState.players,
+        localPlayerId: myPlayer.id,
+      })
+        ? playerProfileService
+            .recordMatchResult(isWinner, {
+              matchId: matchSessionIdRef.current,
+              rivalCalls: localRivalCallsInMatchRef.current,
+            })
+            .catch((err) => {
+              console.warn('Failed to record match result:', err);
+            })
+        : Promise.resolve();
 
       // Rewards Balance according to game mode:
       // - Pass & Play & Custom Private Rooms: Completely disabled (0 XP, 0 Coins)
@@ -812,8 +810,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         isQuickMatch: activeIsQuickMatch,
       });
 
-      playerProfileService
-        .awardMatchRewards(isWinner, turns, matchType)
+      recordStatsPromise
+        .then(() =>
+          playerProfileService.awardMatchRewards(isWinner, turns, matchType, {
+            matchId: matchSessionIdRef.current,
+          })
+        )
         .then((rewards) => {
           setMatchRewards(rewards);
         })

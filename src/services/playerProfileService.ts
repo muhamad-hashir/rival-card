@@ -196,27 +196,63 @@ export const LEGACY_STORAGE_KEY = '@rival_card_guest_player_profile_v1';
 export const ALT_STORAGE_KEY = '@rival_card_profile';
 export const DAILY_BOT_STORAGE_KEY = '@rivalcard:daily_bot_earnings';
 export const RECORDED_MATCHES_STORAGE_KEY = '@rivalcard:recorded_career_matches';
+export const RECORDED_REWARD_MATCHES_STORAGE_KEY = '@rivalcard:recorded_reward_matches';
+export const PENDING_CLOUD_SYNC_KEY = '@rivalcard:pending_cloud_sync';
+export const LAST_SYNCED_USER_ID_KEY = '@rivalcard:last_synced_user_id';
+export const HAS_UNSYNCED_GUEST_PROGRESS_KEY = '@rivalcard:has_unsynced_guest_progress';
+export const LOCAL_PROFILE_UPDATED_AT_KEY = '@rivalcard:local_profile_updated_at';
 export const DAILY_BOT_COIN_CAP = 100;
 
 export const CLOUD_REFRESH_TTL_MS = 45_000;
 export const LEADERBOARD_TTL_MS = 45_000;
 
-export const PROFILE_STATS_SELECT_COLUMNS = 'id,games_played,wins,win_streak';
+export const PROFILE_STATS_SELECT_COLUMNS =
+  'id,games_played,wins,losses,win_streak,best_streak,rival_calls,updated_at';
+export const PROFILE_STATS_SELECT_COLUMNS_FALLBACK = 'id,games_played,wins,win_streak';
 export const PROFILE_LINK_SELECT_COLUMNS =
-  'id,email,nickname,avatar_id,level,current_xp,xp_to_next_level,coins,gems,games_played,wins,win_streak,unlocked_avatars';
+  'id,email,nickname,avatar_id,level,current_xp,xp_to_next_level,coins,gems,games_played,wins,losses,win_streak,best_streak,rival_calls,unlocked_avatars,updated_at';
 export const PROFILE_LINK_SELECT_COLUMNS_FALLBACK =
   'id,email,nickname,avatar_id,level,current_xp,xp_to_next_level,coins,gems,games_played,wins,win_streak';
 export const LEADERBOARD_SELECT_COLUMNS = 'id,nickname,avatar_id,level,coins,wins,win_streak';
 
-function isMissingUnlockedAvatarsColumnError(err: any): boolean {
+const OPTIONAL_PROFILE_SCHEMA_COLUMNS = [
+  'unlocked_avatars',
+  'losses',
+  'best_streak',
+  'rival_calls',
+  'updated_at',
+] as const;
+
+function isMissingSchemaColumnError(err: any): boolean {
   if (!err) return false;
   const code = String(err.code || '');
   const message = String(err.message || err.details || err.hint || '').toLowerCase();
-  return (
-    code === '42703' ||
-    code === 'PGRST204' ||
-    message.includes('unlocked_avatars')
-  );
+  if (code === '42703' || code === 'PGRST204') return true;
+  return OPTIONAL_PROFILE_SCHEMA_COLUMNS.some((col) => message.includes(col));
+}
+
+function stripMissingSchemaColumns(payload: Record<string, any>, err: any): Record<string, any> | null {
+  const message = String(err?.message || err?.details || err?.hint || '').toLowerCase();
+  const next = { ...payload };
+  let removedAny = false;
+
+  for (const col of OPTIONAL_PROFILE_SCHEMA_COLUMNS) {
+    if (col in next && message.includes(col)) {
+      delete next[col];
+      removedAny = true;
+    }
+  }
+
+  if (!removedAny) {
+    for (const col of OPTIONAL_PROFILE_SCHEMA_COLUMNS) {
+      if (col in next) {
+        delete next[col];
+        removedAny = true;
+      }
+    }
+  }
+
+  return removedAny ? next : null;
 }
 
 export interface LeaderboardEntry {
@@ -300,11 +336,20 @@ async function storageRemove(key: string): Promise<void> {
   }
 }
 
-async function persistProfile(profile: PlayerProfile): Promise<void> {
+async function persistProfile(profile: PlayerProfile, updatedAtMs: number = Date.now()): Promise<void> {
   const json = JSON.stringify(profile);
   await storageSet(STORAGE_KEY, json);
   await storageSet(LEGACY_STORAGE_KEY, json);
   await storageSet(ALT_STORAGE_KEY, json);
+  await storageSet(LOCAL_PROFILE_UPDATED_AT_KEY, String(updatedAtMs));
+}
+
+async function markGuestUnsyncedIfApplicable(profile: PlayerProfile): Promise<void> {
+  if (!profile.isGuest) return;
+  const lastSynced = await storageGet(LAST_SYNCED_USER_ID_KEY);
+  if (!lastSynced || lastSynced === 'guest') {
+    await storageSet(HAS_UNSYNCED_GUEST_PROGRESS_KEY, '1');
+  }
 }
 
 function generateUUID(): string {
@@ -385,8 +430,19 @@ class PlayerProfileService {
   private listeners: Set<(profile: PlayerProfile) => void> = new Set();
   private lastCloudRefreshAt: number = 0;
   private cloudRefreshInFlight: Promise<PlayerProfile> | null = null;
+  private mutationQueue: Promise<any> = Promise.resolve();
   private leaderboardCache: Map<string, { entries: LeaderboardEntry[]; fetchedAt: number }> =
     new Map();
+
+  /**
+   * Serializes read-modify-write profile operations so concurrent match-end updates
+   * (e.g., recordMatchResult + awardMatchRewards) never overwrite each other's state.
+   */
+  private runSerializedMutation<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.mutationQueue.then(fn, fn);
+    this.mutationQueue = next.catch(() => {});
+    return next;
+  }
 
   /**
    * Subscribe to profile updates. Returns an unsubscribe function.
@@ -417,6 +473,10 @@ class PlayerProfileService {
    * Reads the profile from persistent storage. If none exists, creates and saves default.
    */
   public async getProfile(forceRefresh = false): Promise<PlayerProfile> {
+    return this.loadProfileUnsafe(forceRefresh);
+  }
+
+  private async loadProfileUnsafe(forceRefresh = false): Promise<PlayerProfile> {
     if (this.cachedProfile && !forceRefresh) {
       return this.cachedProfile;
     }
@@ -529,58 +589,65 @@ class PlayerProfileService {
    * Updates and persists the player nickname (max 16 characters).
    */
   public async updateNickname(name: string): Promise<PlayerProfile> {
-    const current = await this.getProfile();
-    const cleanName = name.trim().slice(0, 16) || 'Player';
-    const updated: PlayerProfile = {
-      ...current,
-      nickname: cleanName,
-    };
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
-    return updated;
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const cleanName = name.trim().slice(0, 16) || 'Player';
+      const updated: PlayerProfile = {
+        ...current,
+        nickname: cleanName,
+      };
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
+      if (!updated.isGuest) {
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
+      }
+      return updated;
+    });
   }
 
   /**
    * Updates and persists the selected avatar ID (only if unlocked; invalid IDs fall back to 'fox').
    */
   public async updateAvatar(avatarId: string): Promise<PlayerProfile> {
-    const current = await this.getProfile();
-    const normalizedKey = normalizeAnyAvatarKey(avatarId);
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const normalizedKey = normalizeAnyAvatarKey(avatarId);
 
-    if (!normalizedKey) {
+      if (!normalizedKey) {
+        const updated: PlayerProfile = {
+          ...current,
+          avatarId: DEFAULT_AVATAR_ID,
+        };
+        this.cachedProfile = updated;
+        await persistProfile(updated);
+        await markGuestUnsyncedIfApplicable(updated);
+        this.notify();
+        if (!updated.isGuest) {
+          this.performSyncProfileToCloud(updated, true).catch(() => {});
+        }
+        return updated;
+      }
+
+      // Guard against equipping locked progression or unpurchased VIP avatars
+      if (!isAnyAvatarUnlocked(current.unlockedAvatars, normalizedKey)) {
+        return current;
+      }
+
       const updated: PlayerProfile = {
         ...current,
-        avatarId: DEFAULT_AVATAR_ID,
+        avatarId: normalizedKey,
       };
       this.cachedProfile = updated;
       await persistProfile(updated);
+      await markGuestUnsyncedIfApplicable(updated);
       this.notify();
       if (!updated.isGuest) {
-        this.syncProfileToCloud(updated).catch(() => {});
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
       }
       return updated;
-    }
-
-    // Guard against equipping locked progression or unpurchased VIP avatars
-    if (!isAnyAvatarUnlocked(current.unlockedAvatars, normalizedKey)) {
-      return current;
-    }
-
-    const updated: PlayerProfile = {
-      ...current,
-      avatarId: normalizedKey,
-    };
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
-    return updated;
+    });
   }
 
   /**
@@ -597,44 +664,47 @@ class PlayerProfileService {
     profile: PlayerProfile;
     error?: string;
   }> {
-    const current = await this.getProfile();
-    const vipKey = normalizeVipAvatarKey(vipAvatarId);
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const vipKey = normalizeVipAvatarKey(vipAvatarId);
 
-    if (!vipKey) {
-      return {
-        success: false,
-        newlyUnlocked: false,
-        profile: current,
-        error: 'Unknown VIP avatar.',
+      if (!vipKey) {
+        return {
+          success: false,
+          newlyUnlocked: false,
+          profile: current,
+          error: 'Unknown VIP avatar.',
+        };
+      }
+
+      const wasAlreadyUnlocked = isVipAvatarUnlocked(current.unlockedAvatars, vipKey);
+      const shouldEquip = options?.equip ?? true;
+      const nextAvatarId = shouldEquip ? vipKey : current.avatarId;
+      const updatedUnlocked = normalizeAllUnlockedAvatars(
+        [...current.unlockedAvatars, vipKey],
+        nextAvatarId
+      );
+
+      const updated: PlayerProfile = {
+        ...current,
+        unlockedAvatars: updatedUnlocked,
+        avatarId: nextAvatarId,
       };
-    }
 
-    const wasAlreadyUnlocked = isVipAvatarUnlocked(current.unlockedAvatars, vipKey);
-    const shouldEquip = options?.equip ?? true;
-    const nextAvatarId = shouldEquip ? vipKey : current.avatarId;
-    const updatedUnlocked = normalizeAllUnlockedAvatars(
-      [...current.unlockedAvatars, vipKey],
-      nextAvatarId
-    );
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
+      if (!updated.isGuest) {
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
+      }
 
-    const updated: PlayerProfile = {
-      ...current,
-      unlockedAvatars: updatedUnlocked,
-      avatarId: nextAvatarId,
-    };
-
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
-
-    return {
-      success: true,
-      newlyUnlocked: !wasAlreadyUnlocked,
-      profile: updated,
-    };
+      return {
+        success: true,
+        newlyUnlocked: !wasAlreadyUnlocked,
+        profile: updated,
+      };
+    });
   }
 
   /**
@@ -642,95 +712,102 @@ class PlayerProfileService {
    * deducts both currencies atomically, equips it immediately, saves locally, and syncs to Supabase.
    */
   public async unlockAvatar(avatarId: string): Promise<UnlockAvatarResult> {
-    const current = await this.getProfile();
-    const key = normalizeAvatarKey(avatarId);
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const key = normalizeAvatarKey(avatarId);
 
-    if (!key) {
-      return {
-        success: false,
-        profile: current,
-        reason: 'invalid_avatar',
-        error: 'Unknown avatar.',
+      if (!key) {
+        return {
+          success: false,
+          profile: current,
+          reason: 'invalid_avatar',
+          error: 'Unknown avatar.',
+        };
+      }
+
+      const avatar = getProgressionAvatarConfig(key);
+      const gemCost = avatar.gemCost ?? 0;
+
+      if (isAvatarUnlocked(current.unlockedAvatars, key)) {
+        return {
+          success: false,
+          profile: current,
+          avatar,
+          reason: 'already_unlocked',
+          error: `${avatar.label} is already unlocked.`,
+        };
+      }
+
+      if (current.level < avatar.requiredLevel) {
+        return {
+          success: false,
+          profile: current,
+          avatar,
+          reason: 'level_too_low',
+          error: `Reach Level ${avatar.requiredLevel} to unlock!`,
+        };
+      }
+
+      if (current.coins < avatar.coinCost) {
+        return {
+          success: false,
+          profile: current,
+          avatar,
+          reason: 'insufficient_coins',
+          error:
+            gemCost > 0 && current.gems < gemCost
+              ? `Need ${avatar.coinCost.toLocaleString()} coins and ${gemCost} gems.`
+              : `Not enough coins! Need ${avatar.coinCost.toLocaleString()} coins.`,
+        };
+      }
+
+      if (gemCost > 0 && current.gems < gemCost) {
+        return {
+          success: false,
+          profile: current,
+          avatar,
+          reason: 'insufficient_gems',
+          error: `Not enough gems! Need ${gemCost.toLocaleString()} gems.`,
+        };
+      }
+
+      const updatedUnlocked = normalizeUnlockedAvatars([...current.unlockedAvatars, key], key);
+      const updated: PlayerProfile = {
+        ...current,
+        coins: current.coins - avatar.coinCost,
+        gems: current.gems - gemCost,
+        unlockedAvatars: updatedUnlocked,
+        avatarId: key,
       };
-    }
 
-    const avatar = getProgressionAvatarConfig(key);
-    const gemCost = avatar.gemCost ?? 0;
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
+      if (!updated.isGuest) {
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
+      }
 
-    if (isAvatarUnlocked(current.unlockedAvatars, key)) {
       return {
-        success: false,
-        profile: current,
+        success: true,
+        profile: updated,
         avatar,
-        reason: 'already_unlocked',
-        error: `${avatar.label} is already unlocked.`,
       };
-    }
-
-    if (current.level < avatar.requiredLevel) {
-      return {
-        success: false,
-        profile: current,
-        avatar,
-        reason: 'level_too_low',
-        error: `Reach Level ${avatar.requiredLevel} to unlock!`,
-      };
-    }
-
-    if (current.coins < avatar.coinCost) {
-      return {
-        success: false,
-        profile: current,
-        avatar,
-        reason: 'insufficient_coins',
-        error:
-          gemCost > 0 && current.gems < gemCost
-            ? `Need ${avatar.coinCost.toLocaleString()} coins and ${gemCost} gems.`
-            : `Not enough coins! Need ${avatar.coinCost.toLocaleString()} coins.`,
-      };
-    }
-
-    if (gemCost > 0 && current.gems < gemCost) {
-      return {
-        success: false,
-        profile: current,
-        avatar,
-        reason: 'insufficient_gems',
-        error: `Not enough gems! Need ${gemCost.toLocaleString()} gems.`,
-      };
-    }
-
-    const updatedUnlocked = normalizeUnlockedAvatars([...current.unlockedAvatars, key], key);
-    const updated: PlayerProfile = {
-      ...current,
-      coins: current.coins - avatar.coinCost,
-      gems: current.gems - gemCost,
-      unlockedAvatars: updatedUnlocked,
-      avatarId: key,
-    };
-
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
-
-    return {
-      success: true,
-      profile: updated,
-      avatar,
-    };
+    });
   }
 
-  private async upsertProfileToSupabase(payload: Record<string, any>): Promise<void> {
+  private async upsertProfileToSupabase(payload: Record<string, any>): Promise<boolean> {
     const runUpsert = async (row: Record<string, any>) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
+        const tableApi = supabase.from('profiles') as any;
+        if (!tableApi || typeof tableApi.upsert !== 'function') {
+          return { data: null, error: new Error('upsert unavailable') };
+        }
         return await Promise.race([
-          supabase.from('profiles').upsert(row),
+          tableApi.upsert(row),
           new Promise<any>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('cloud sync timeout')), 2500);
+            timer = setTimeout(() => reject(new Error('cloud sync timeout')), 4000);
           }),
         ]);
       } finally {
@@ -738,16 +815,33 @@ class PlayerProfileService {
       }
     };
 
-    const res: any = await runUpsert(payload);
-    if (res?.error && 'unlocked_avatars' in payload && isMissingUnlockedAvatarsColumnError(res.error)) {
-      const { unlocked_avatars: _omitted, ...fallbackPayload } = payload;
-      await runUpsert(fallbackPayload);
+    try {
+      let currentPayload: Record<string, any> = payload;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res: any = await runUpsert(currentPayload);
+        if (!res?.error) {
+          return true;
+        }
+        if (isMissingSchemaColumnError(res.error)) {
+          const stripped = stripMissingSchemaColumns(currentPayload, res.error);
+          if (stripped) {
+            currentPayload = stripped;
+            continue;
+          }
+        }
+        console.warn('[PlayerProfileService] Cloud profile upsert error:', res.error?.message || res.error);
+        return false;
+      }
+      return false;
+    } catch (err: any) {
+      console.warn('[PlayerProfileService] Cloud profile upsert failed:', err?.message || err);
+      return false;
     }
   }
 
-  private async getRecordedMatchIds(): Promise<string[]> {
+  private async getRecordedIdsForKey(storageKey: string): Promise<string[]> {
     try {
-      const raw = await storageGet(RECORDED_MATCHES_STORAGE_KEY);
+      const raw = await storageGet(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
@@ -760,20 +854,36 @@ class PlayerProfileService {
     return [];
   }
 
-  private async markMatchIdRecorded(matchId: string): Promise<void> {
-    const existing = await this.getRecordedMatchIds();
+  private async markIdRecordedForKey(storageKey: string, matchId: string): Promise<void> {
+    const existing = await this.getRecordedIdsForKey(storageKey);
     if (existing.includes(matchId)) return;
     const updated = [...existing, matchId].slice(-100);
-    await storageSet(RECORDED_MATCHES_STORAGE_KEY, JSON.stringify(updated));
+    await storageSet(storageKey, JSON.stringify(updated));
+  }
+
+  private async getRecordedMatchIds(): Promise<string[]> {
+    return this.getRecordedIdsForKey(RECORDED_MATCHES_STORAGE_KEY);
+  }
+
+  private async markMatchIdRecorded(matchId: string): Promise<void> {
+    await this.markIdRecordedForKey(RECORDED_MATCHES_STORAGE_KEY, matchId);
   }
 
   /**
    * Sync local career stats and progression to Supabase `profiles` table for signed-in users.
    */
   public async syncProfileToCloud(profile: PlayerProfile): Promise<void> {
-    if (!profile || profile.isGuest || !profile.id) return;
+    await this.performSyncProfileToCloud(profile, true);
+  }
+
+  private async performSyncProfileToCloud(
+    profile: PlayerProfile,
+    markDirtyOnFail: boolean = true
+  ): Promise<boolean> {
+    if (!profile || profile.isGuest || !profile.id) return false;
+    const normalizedStats = normalizePlayerStats(profile.stats);
     try {
-      await this.upsertProfileToSupabase({
+      const ok = await this.upsertProfileToSupabase({
         id: profile.id,
         email: profile.email || '',
         nickname: profile.nickname,
@@ -784,14 +894,29 @@ class PlayerProfileService {
         xp_to_next_level: profile.xpToNextLevel,
         coins: profile.coins,
         gems: profile.gems,
-        games_played: profile.stats.gamesPlayed,
-        wins: profile.stats.wins,
-        win_streak: profile.stats.winStreak,
+        games_played: normalizedStats.gamesPlayed,
+        wins: normalizedStats.wins,
+        losses: normalizedStats.losses ?? Math.max(0, normalizedStats.gamesPlayed - normalizedStats.wins),
+        win_streak: normalizedStats.winStreak,
+        best_streak: Math.max(normalizedStats.bestStreak ?? 0, normalizedStats.winStreak),
+        rival_calls: normalizedStats.rivalCalls ?? 0,
         is_guest: false,
         updated_at: new Date().toISOString(),
       });
+      if (ok) {
+        await storageRemove(PENDING_CLOUD_SYNC_KEY);
+        await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
+        await storageSet(LAST_SYNCED_USER_ID_KEY, profile.id);
+      } else if (markDirtyOnFail) {
+        await storageSet(PENDING_CLOUD_SYNC_KEY, '1');
+      }
+      return ok;
     } catch (err) {
+      if (markDirtyOnFail) {
+        await storageSet(PENDING_CLOUD_SYNC_KEY, '1');
+      }
       console.warn('[PlayerProfileService] Cloud stat sync skipped/warning:', err);
+      return false;
     }
   }
 
@@ -803,28 +928,32 @@ class PlayerProfileService {
   public async refreshFromCloudIfAuthenticated(
     forceRefresh: boolean = false
   ): Promise<PlayerProfile> {
-    const local = await this.getProfile(true);
-    if (local.isGuest) {
-      return local;
+    const localCheck = await this.loadProfileUnsafe(true);
+    if (localCheck.isGuest) {
+      return localCheck;
     }
 
     const now = Date.now();
     if (!forceRefresh && this.lastCloudRefreshAt > 0 && now - this.lastCloudRefreshAt < CLOUD_REFRESH_TTL_MS) {
-      return local;
+      return localCheck;
     }
 
     if (this.cloudRefreshInFlight) {
       return this.cloudRefreshInFlight;
     }
 
-    const runRefresh = async (): Promise<PlayerProfile> => {
+    const runRefresh = this.runSerializedMutation(async (): Promise<PlayerProfile> => {
+      const local = await this.loadProfileUnsafe(true);
+      if (local.isGuest) {
+        return local;
+      }
+
       let sessionTimer: ReturnType<typeof setTimeout> | undefined;
-      let fetchTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         const { data: sessionData } = await Promise.race([
           supabase.auth.getSession(),
           new Promise<any>((_, reject) => {
-            sessionTimer = setTimeout(() => reject(new Error('session timeout')), 2000);
+            sessionTimer = setTimeout(() => reject(new Error('session timeout')), 3000);
           }),
         ]).finally(() => {
           if (sessionTimer) clearTimeout(sessionTimer);
@@ -833,21 +962,53 @@ class PlayerProfileService {
         const userId = sessionData?.session?.user?.id;
         if (!userId) return local;
 
-        const { data: remoteProfile } = await Promise.race([
-          supabase
-            .from('profiles')
-            .select(PROFILE_STATS_SELECT_COLUMNS)
-            .eq('id', userId)
-            .maybeSingle(),
-          new Promise<any>((_, reject) => {
-            fetchTimer = setTimeout(() => reject(new Error('profile fetch timeout')), 2500);
-          }),
-        ]).finally(() => {
-          if (fetchTimer) clearTimeout(fetchTimer);
-        });
+        const fetchStatsWithCols = async (cols: string) => {
+          let fetchTimer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            return await Promise.race([
+              supabase
+                .from('profiles')
+                .select(cols)
+                .eq('id', userId)
+                .maybeSingle(),
+              new Promise<any>((_, reject) => {
+                fetchTimer = setTimeout(() => reject(new Error('profile fetch timeout')), 4500);
+              }),
+            ]);
+          } finally {
+            if (fetchTimer) clearTimeout(fetchTimer);
+          }
+        };
+
+        let { data: remoteProfile, error: remoteError } = await fetchStatsWithCols(
+          PROFILE_STATS_SELECT_COLUMNS
+        );
+        if (remoteError && isMissingSchemaColumnError(remoteError)) {
+          ({ data: remoteProfile, error: remoteError } = await fetchStatsWithCols(
+            PROFILE_STATS_SELECT_COLUMNS_FALLBACK
+          ));
+        }
+
+        if (remoteError) {
+          return local;
+        }
 
         this.lastCloudRefreshAt = Date.now();
-        if (!remoteProfile) return local;
+
+        const hasPendingSync = (await storageGet(PENDING_CLOUD_SYNC_KEY)) === '1';
+        if (!remoteProfile) {
+          if (hasPendingSync || local.stats.gamesPlayed > 0 || local.level > 1 || local.coins > 250) {
+            await this.performSyncProfileToCloud(local, false);
+          }
+          return local;
+        }
+
+        const remoteUpdatedAtMs = remoteProfile.updated_at ? Date.parse(remoteProfile.updated_at) : NaN;
+        const localUpdatedAtMs = Number(await storageGet(LOCAL_PROFILE_UPDATED_AT_KEY)) || 0;
+        const remoteIsAuthoritativelyNewer =
+          !hasPendingSync &&
+          !Number.isNaN(remoteUpdatedAtMs) &&
+          remoteUpdatedAtMs > localUpdatedAtMs;
 
         const remoteGamesPlayed =
           typeof (remoteProfile.games_played ?? remoteProfile.stats?.gamesPlayed) === 'number'
@@ -857,24 +1018,43 @@ class PlayerProfileService {
           typeof (remoteProfile.wins ?? remoteProfile.stats?.wins) === 'number'
             ? (remoteProfile.wins ?? remoteProfile.stats?.wins)
             : 0;
+        const remoteLossesRaw =
+          typeof (remoteProfile.losses ?? remoteProfile.stats?.losses) === 'number'
+            ? (remoteProfile.losses ?? remoteProfile.stats?.losses)
+            : Math.max(0, remoteGamesPlayed - remoteWins);
         const remoteWinStreak =
           typeof (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak) === 'number'
             ? (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak)
             : 0;
+        const remoteBestStreak = Math.max(
+          typeof (remoteProfile.best_streak ?? remoteProfile.stats?.bestStreak) === 'number'
+            ? (remoteProfile.best_streak ?? remoteProfile.stats?.bestStreak)
+            : 0,
+          remoteWinStreak
+        );
+        const remoteRivalCalls =
+          typeof (remoteProfile.rival_calls ?? remoteProfile.stats?.rivalCalls) === 'number'
+            ? (remoteProfile.rival_calls ?? remoteProfile.stats?.rivalCalls)
+            : 0;
 
-        const gamesPlayed = Math.max(local.stats.gamesPlayed, remoteGamesPlayed);
-        const wins = Math.max(local.stats.wins, remoteWins);
-        const losses = Math.max(
-          local.stats.losses ?? 0,
-          Math.max(0, gamesPlayed - wins)
-        );
-        const winStreak =
-          remoteGamesPlayed > local.stats.gamesPlayed ? remoteWinStreak : local.stats.winStreak;
-        const bestStreak = Math.max(
-          local.stats.bestStreak ?? 0,
-          remoteWinStreak,
-          winStreak
-        );
+        const gamesPlayed = remoteIsAuthoritativelyNewer
+          ? remoteGamesPlayed
+          : Math.max(local.stats.gamesPlayed, remoteGamesPlayed);
+        const wins = remoteIsAuthoritativelyNewer
+          ? remoteWins
+          : Math.max(local.stats.wins, remoteWins);
+        const losses = remoteIsAuthoritativelyNewer
+          ? Math.max(remoteLossesRaw, Math.max(0, gamesPlayed - wins))
+          : Math.max(local.stats.losses ?? 0, remoteLossesRaw, Math.max(0, gamesPlayed - wins));
+        const winStreak = remoteIsAuthoritativelyNewer
+          ? remoteWinStreak
+          : (remoteGamesPlayed > local.stats.gamesPlayed ? remoteWinStreak : local.stats.winStreak);
+        const bestStreak = remoteIsAuthoritativelyNewer
+          ? Math.max(remoteBestStreak, winStreak)
+          : Math.max(local.stats.bestStreak ?? 0, remoteBestStreak, remoteWinStreak, winStreak);
+        const rivalCalls = remoteIsAuthoritativelyNewer
+          ? remoteRivalCalls
+          : Math.max(local.stats.rivalCalls ?? 0, remoteRivalCalls);
 
         const merged: PlayerProfile = {
           ...local,
@@ -884,16 +1064,28 @@ class PlayerProfileService {
             losses,
             winStreak,
             bestStreak,
-            rivalCalls: local.stats.rivalCalls ?? 0,
+            rivalCalls,
           }),
         };
 
         this.cachedProfile = merged;
-        await persistProfile(merged);
+        await persistProfile(
+          merged,
+          !Number.isNaN(remoteUpdatedAtMs) ? Math.max(localUpdatedAtMs, remoteUpdatedAtMs) : Date.now()
+        );
+        await storageSet(LAST_SYNCED_USER_ID_KEY, userId);
         this.notify();
 
-        if (local.stats.gamesPlayed > remoteGamesPlayed) {
-          await this.syncProfileToCloud(merged);
+        const localAhead =
+          !remoteIsAuthoritativelyNewer &&
+          (local.stats.gamesPlayed > remoteGamesPlayed ||
+            local.stats.wins > remoteWins ||
+            (local.stats.losses ?? 0) > remoteLossesRaw ||
+            (local.stats.bestStreak ?? 0) > remoteBestStreak ||
+            (local.stats.rivalCalls ?? 0) > remoteRivalCalls);
+
+        if (hasPendingSync || localAhead) {
+          await this.performSyncProfileToCloud(merged, hasPendingSync);
         }
 
         return merged;
@@ -902,9 +1094,9 @@ class PlayerProfileService {
       } finally {
         this.cloudRefreshInFlight = null;
       }
-    };
+    });
 
-    this.cloudRefreshInFlight = runRefresh();
+    this.cloudRefreshInFlight = runRefresh;
     return this.cloudRefreshInFlight;
   }
 
@@ -971,111 +1163,128 @@ class PlayerProfileService {
     isWinner: boolean,
     options?: RecordMatchResultOptions
   ): Promise<PlayerProfile> {
-    const current = await this.getProfile();
-    const matchId = options?.matchId?.trim();
-    if (matchId) {
-      const recordedIds = await this.getRecordedMatchIds();
-      if (recordedIds.includes(matchId)) {
-        return current;
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const matchId = options?.matchId?.trim();
+      if (matchId) {
+        const recordedIds = await this.getRecordedMatchIds();
+        if (recordedIds.includes(matchId)) {
+          return current;
+        }
       }
-    }
 
-    const baseStats = normalizePlayerStats(current.stats);
-    const nextGamesPlayed = baseStats.gamesPlayed + 1;
-    const nextWins = isWinner ? baseStats.wins + 1 : baseStats.wins;
-    const nextLosses = isWinner ? (baseStats.losses ?? 0) : (baseStats.losses ?? 0) + 1;
-    const nextWinStreak = isWinner ? baseStats.winStreak + 1 : 0;
-    const nextBestStreak = Math.max(baseStats.bestStreak ?? 0, nextWinStreak);
-    const nextRivalCalls = (baseStats.rivalCalls ?? 0) + Math.max(0, options?.rivalCalls ?? 0);
+      const baseStats = normalizePlayerStats(current.stats);
+      const nextGamesPlayed = baseStats.gamesPlayed + 1;
+      const nextWins = isWinner ? baseStats.wins + 1 : baseStats.wins;
+      const nextLosses = isWinner ? (baseStats.losses ?? 0) : (baseStats.losses ?? 0) + 1;
+      const nextWinStreak = isWinner ? baseStats.winStreak + 1 : 0;
+      const nextBestStreak = Math.max(baseStats.bestStreak ?? 0, nextWinStreak);
+      const nextRivalCalls = (baseStats.rivalCalls ?? 0) + Math.max(0, options?.rivalCalls ?? 0);
 
-    const updated: PlayerProfile = {
-      ...current,
-      stats: normalizePlayerStats({
-        gamesPlayed: nextGamesPlayed,
-        wins: nextWins,
-        losses: nextLosses,
-        winStreak: nextWinStreak,
-        bestStreak: nextBestStreak,
-        rivalCalls: nextRivalCalls,
-      }),
-    };
+      const updated: PlayerProfile = {
+        ...current,
+        stats: normalizePlayerStats({
+          gamesPlayed: nextGamesPlayed,
+          wins: nextWins,
+          losses: nextLosses,
+          winStreak: nextWinStreak,
+          bestStreak: nextBestStreak,
+          rivalCalls: nextRivalCalls,
+        }),
+      };
 
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    if (matchId) {
-      await this.markMatchIdRecorded(matchId);
-    }
-    this.notify();
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      if (matchId) {
+        await this.markMatchIdRecorded(matchId);
+      }
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
 
-    if (!updated.isGuest) {
-      await this.syncProfileToCloud(updated);
-    }
-    return updated;
+      if (!updated.isGuest) {
+        await this.performSyncProfileToCloud(updated, true);
+      }
+      return updated;
+    });
   }
 
   /**
    * Awards match rewards (XP and Coins) with Level-Up threshold detection.
-   * - Online Ranked / Standard:
-   *   * Win: 100 XP + 50 Coins
-   *   * Loss: 25 XP + 10 Coins
-   * - Bot Match (CPU):
-   *   * Win: 20 XP + 10 Coins
-   *   * Loss: 5 XP + 2 Coins
-   *   * Daily bot earnings soft cap: max 100 coins/day against bots via storage (@rivalcard:daily_bot_earnings)
-   * - Pass & Play & Custom Private Rooms: 0 XP and 0 Coins (disabled).
-   * When currentXp >= xpToNextLevel: level increments, carry over remainder,
-   * next threshold becomes level * 100, bonus +100 Coins & +5 Gems awarded.
+   * Supports matchId idempotency so replaying the same matchId never double-grants rewards.
    */
   public async awardMatchRewards(
     isWinner: boolean,
     turnsPlayed: number = 0,
-    matchType: 'online_ranked' | 'bot' | 'custom_private' | 'pass_and_play' = 'online_ranked'
+    matchType: 'online_ranked' | 'bot' | 'custom_private' | 'pass_and_play' = 'online_ranked',
+    options?: { matchId?: string }
   ): Promise<AwardRewardsResult> {
-    const current = await this.getProfile();
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const matchId = options?.matchId?.trim();
+      if (matchId) {
+        const recordedRewardIds = await this.getRecordedIdsForKey(RECORDED_REWARD_MATCHES_STORAGE_KEY);
+        if (recordedRewardIds.includes(matchId)) {
+          return {
+            leveledUp: false,
+            newLevel: current.level,
+            bonusCoins: 0,
+            bonusGems: 0,
+            earnedXp: 0,
+            earnedCoins: 0,
+            currentXp: current.currentXp,
+            xpToNextLevel: current.xpToNextLevel || current.level * 100,
+          };
+        }
+      }
 
-    let earnedXp = 0;
-    let earnedCoins = 0;
+      let earnedXp = 0;
+      let earnedCoins = 0;
 
-    if (matchType === 'online_ranked') {
-      earnedXp = isWinner ? 100 : 25;
-      earnedCoins = isWinner ? 50 : 10;
-    } else if (matchType === 'bot') {
-      earnedXp = isWinner ? 20 : 5;
-      const rawCoins = isWinner ? 10 : 2;
+      if (matchType === 'online_ranked') {
+        earnedXp = isWinner ? 100 : 25;
+        earnedCoins = isWinner ? 50 : 10;
+      } else if (matchType === 'bot') {
+        earnedXp = isWinner ? 20 : 5;
+        const rawCoins = isWinner ? 10 : 2;
 
-      // Soft cap: max 100 coins/day from bot matches
-      const today = new Date().toISOString().slice(0, 10);
-      const dailyRecord = await this.getDailyBotEarnings();
-      const currentDayCoins = (dailyRecord.date === today) ? (dailyRecord.coinsEarned || 0) : 0;
+        // Soft cap: max 100 coins/day from bot matches
+        const today = new Date().toISOString().slice(0, 10);
+        const dailyRecord = await this.getDailyBotEarnings();
+        const currentDayCoins = (dailyRecord.date === today) ? (dailyRecord.coinsEarned || 0) : 0;
 
-      const remainingAllowance = Math.max(0, DAILY_BOT_COIN_CAP - currentDayCoins);
-      earnedCoins = Math.min(rawCoins, remainingAllowance);
+        const remainingAllowance = Math.max(0, DAILY_BOT_COIN_CAP - currentDayCoins);
+        earnedCoins = Math.min(rawCoins, remainingAllowance);
 
-      // Persist updated daily bot coin earnings
-      await storageSet(
-        DAILY_BOT_STORAGE_KEY,
-        JSON.stringify({
-          date: today,
-          coinsEarned: currentDayCoins + earnedCoins,
-        })
-      );
-    } else {
-      // 'pass_and_play' or 'custom_private': completely disabled
-      earnedXp = 0;
-      earnedCoins = 0;
-    }
+        // Persist updated daily bot coin earnings
+        await storageSet(
+          DAILY_BOT_STORAGE_KEY,
+          JSON.stringify({
+            date: today,
+            coinsEarned: currentDayCoins + earnedCoins,
+          })
+        );
+      } else {
+        // 'pass_and_play' or 'custom_private': completely disabled
+        earnedXp = 0;
+        earnedCoins = 0;
+      }
 
-    // 3. Apply XP, coins & level-up progression via shared helper
-    const { updated, rewardResult } = applyXpAndCurrencyDelta(current, earnedCoins, earnedXp);
+      // 3. Apply XP, coins & level-up progression via shared helper
+      const { updated, rewardResult } = applyXpAndCurrencyDelta(current, earnedCoins, earnedXp);
 
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest && (earnedXp > 0 || earnedCoins > 0 || rewardResult.leveledUp)) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      if (matchId) {
+        await this.markIdRecordedForKey(RECORDED_REWARD_MATCHES_STORAGE_KEY, matchId);
+      }
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
+      if (!updated.isGuest && (earnedXp > 0 || earnedCoins > 0 || rewardResult.leveledUp)) {
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
+      }
 
-    return rewardResult;
+      return rewardResult;
+    });
   }
 
   /**
@@ -1086,20 +1295,23 @@ class PlayerProfileService {
     bonusCoinsToAdd: number,
     bonusXpToAdd: number
   ): Promise<{ profile: PlayerProfile; rewardResult: AwardRewardsResult }> {
-    const current = await this.getProfile();
-    const safeCoins = Math.max(0, Math.floor(bonusCoinsToAdd));
-    const safeXp = Math.max(0, Math.floor(bonusXpToAdd));
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const safeCoins = Math.max(0, Math.floor(bonusCoinsToAdd));
+      const safeXp = Math.max(0, Math.floor(bonusXpToAdd));
 
-    const { updated, rewardResult } = applyXpAndCurrencyDelta(current, safeCoins, safeXp);
+      const { updated, rewardResult } = applyXpAndCurrencyDelta(current, safeCoins, safeXp);
 
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest && (safeXp > 0 || safeCoins > 0 || rewardResult.leveledUp)) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
+      if (!updated.isGuest && (safeXp > 0 || safeCoins > 0 || rewardResult.leveledUp)) {
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
+      }
 
-    return { profile: updated, rewardResult };
+      return { profile: updated, rewardResult };
+    });
   }
 
   /**
@@ -1132,19 +1344,22 @@ class PlayerProfileService {
    * Adds coins and/or gems to the player profile.
    */
   public async addCurrency(coins: number, gems: number): Promise<PlayerProfile> {
-    const current = await this.getProfile();
-    const updated: PlayerProfile = {
-      ...current,
-      coins: current.coins + Math.max(0, coins),
-      gems: current.gems + Math.max(0, gems),
-    };
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
-    return updated;
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const updated: PlayerProfile = {
+        ...current,
+        coins: current.coins + Math.max(0, coins),
+        gems: current.gems + Math.max(0, gems),
+      };
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
+      if (!updated.isGuest) {
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
+      }
+      return updated;
+    });
   }
 
   /**
@@ -1152,24 +1367,27 @@ class PlayerProfileService {
    * Returns true if successful, or false if insufficient balance.
    */
   public async deductCurrency(coins: number, gems: number): Promise<boolean> {
-    const current = await this.getProfile();
-    const cleanCoins = Math.max(0, coins);
-    const cleanGems = Math.max(0, gems);
-    if (current.coins < cleanCoins || current.gems < cleanGems) {
-      return false;
-    }
-    const updated: PlayerProfile = {
-      ...current,
-      coins: current.coins - cleanCoins,
-      gems: current.gems - cleanGems,
-    };
-    this.cachedProfile = updated;
-    await persistProfile(updated);
-    this.notify();
-    if (!updated.isGuest) {
-      this.syncProfileToCloud(updated).catch(() => {});
-    }
-    return true;
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      const cleanCoins = Math.max(0, coins);
+      const cleanGems = Math.max(0, gems);
+      if (current.coins < cleanCoins || current.gems < cleanGems) {
+        return false;
+      }
+      const updated: PlayerProfile = {
+        ...current,
+        coins: current.coins - cleanCoins,
+        gems: current.gems - cleanGems,
+      };
+      this.cachedProfile = updated;
+      await persistProfile(updated);
+      await markGuestUnsyncedIfApplicable(updated);
+      this.notify();
+      if (!updated.isGuest) {
+        this.performSyncProfileToCloud(updated, true).catch(() => {});
+      }
+      return true;
+    });
   }
 
   /**
@@ -1183,16 +1401,31 @@ class PlayerProfileService {
    * Reset profile (clears storage & cache for testing).
    */
   public async resetProfile(): Promise<PlayerProfile> {
-    await storageRemove(STORAGE_KEY);
-    await storageRemove(LEGACY_STORAGE_KEY);
-    await storageRemove(ALT_STORAGE_KEY);
-    await storageRemove(DAILY_BOT_STORAGE_KEY);
-    await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
-    this.cachedProfile = null;
-    this.lastCloudRefreshAt = 0;
-    this.cloudRefreshInFlight = null;
-    this.leaderboardCache.clear();
-    return this.getProfile(true);
+    return this.runSerializedMutation(async () => {
+      await storageRemove(STORAGE_KEY);
+      await storageRemove(LEGACY_STORAGE_KEY);
+      await storageRemove(ALT_STORAGE_KEY);
+      await storageRemove(DAILY_BOT_STORAGE_KEY);
+      await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
+      await storageRemove(RECORDED_REWARD_MATCHES_STORAGE_KEY);
+      await storageRemove(PENDING_CLOUD_SYNC_KEY);
+      await storageRemove(LAST_SYNCED_USER_ID_KEY);
+      await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
+      await storageRemove(LOCAL_PROFILE_UPDATED_AT_KEY);
+      try {
+        const shop = getShopService();
+        if (shop && typeof shop.resetInventory === 'function') {
+          await shop.resetInventory();
+        }
+      } catch {
+        // ignore
+      }
+      this.cachedProfile = null;
+      this.lastCloudRefreshAt = 0;
+      this.cloudRefreshInFlight = null;
+      this.leaderboardCache.clear();
+      return this.loadProfileUnsafe(true);
+    });
   }
 
   /**
@@ -1209,369 +1442,426 @@ class PlayerProfileService {
       return this.getProfile();
     }
 
-    // 1. Grab existing local guest stats FIRST before doing any database write
-    const [rawAlt, rawMain, rawLegacy] = await Promise.all([
-      storageGet(ALT_STORAGE_KEY),
-      storageGet(STORAGE_KEY),
-      storageGet(LEGACY_STORAGE_KEY),
-    ]);
+    return this.runSerializedMutation(async () => {
+      // 1. Grab existing local guest stats FIRST before doing any database write
+      const [rawAlt, rawMain, rawLegacy] = await Promise.all([
+        storageGet(ALT_STORAGE_KEY),
+        storageGet(STORAGE_KEY),
+        storageGet(LEGACY_STORAGE_KEY),
+      ]);
 
-    const candidates: any[] = [];
-    if (this.cachedProfile) candidates.push(this.cachedProfile);
-    for (const item of [rawAlt, rawMain, rawLegacy]) {
-      if (item) {
-        try {
-          const parsed = JSON.parse(item);
-          if (parsed && typeof parsed === 'object') {
-            candidates.push(parsed);
-          }
-        } catch {
-          // ignore
-        }
-      }
-    }
-
-    let currentGuest: PlayerProfile;
-    if (candidates.length > 0) {
-      currentGuest = candidates.reduce((prev, curr) => {
-        const prevScore =
-          ((prev.level || 1) * 10000) +
-          (prev.currentXp || 0) +
-          (prev.coins || 0) +
-          ((prev.stats?.wins || 0) * 100);
-        const currScore =
-          ((curr.level || 1) * 10000) +
-          (curr.currentXp || 0) +
-          (curr.coins || 0) +
-          ((curr.stats?.wins || 0) * 100);
-        return currScore > prevScore ? curr : prev;
-      }, candidates[0]);
-    } else {
-      currentGuest = await this.getProfile();
-    }
-
-    const guestCoins = currentGuest.coins ?? 250;
-    const guestGems = currentGuest.gems ?? 10;
-    const guestLevel = currentGuest.level ?? 1;
-    const guestXP = currentGuest.currentXp ?? 0;
-    const guestXpToNextLevel = currentGuest.xpToNextLevel || (guestLevel * 100);
-    const guestGamesPlayed = currentGuest.stats?.gamesPlayed || 0;
-    const guestWins = currentGuest.stats?.wins || 0;
-    const guestWinStreak = currentGuest.stats?.winStreak || 0;
-    const guestNickname = currentGuest.nickname;
-    const guestUnlockedAvatars = normalizeAllUnlockedAvatars(
-      (currentGuest as any).unlockedAvatars ?? (currentGuest as any).unlocked_avatars,
-      currentGuest.avatarId
-    );
-    const guestCandidateAvatar = normalizeAnyAvatarKey(currentGuest.avatarId);
-    const guestAvatarId =
-      guestCandidateAvatar && isAnyAvatarUnlocked(guestUnlockedAvatars, guestCandidateAvatar)
-        ? guestCandidateAvatar
-        : DEFAULT_AVATAR_ID;
-
-    const authEmail = authUser.email?.trim().toLowerCase() || currentGuest.email;
-    const authDisplayName =
-      authUser.user_metadata?.full_name ||
-      authUser.user_metadata?.name ||
-      authUser.user_metadata?.user_name ||
-      (authEmail ? authEmail.split('@')[0] : undefined);
-
-    // 2. Check Supabase `profiles` table for authUser.id with safety timeout & column fallback
-    let remoteProfile: any = null;
-    if (remoteProfileOverride !== undefined) {
-      remoteProfile = remoteProfileOverride;
-    } else {
-      try {
-        const fetchWithCols = async (cols: string) => {
-          let timer: ReturnType<typeof setTimeout> | undefined;
+      const candidates: any[] = [];
+      if (this.cachedProfile) candidates.push(this.cachedProfile);
+      for (const item of [rawAlt, rawMain, rawLegacy]) {
+        if (item) {
           try {
-            return await Promise.race([
-              supabase
-                .from('profiles')
-                .select(cols)
-                .eq('id', authUser.id)
-                .maybeSingle(),
-              new Promise<any>((_, reject) => {
-                timer = setTimeout(() => reject(new Error('timeout')), 1500);
-              }),
-            ]);
-          } finally {
-            if (timer) clearTimeout(timer);
+            const parsed = JSON.parse(item);
+            if (parsed && typeof parsed === 'object') {
+              candidates.push(parsed);
+            }
+          } catch {
+            // ignore
           }
-        };
-
-        let { data, error } = await fetchWithCols(PROFILE_LINK_SELECT_COLUMNS);
-        if (error && isMissingUnlockedAvatarsColumnError(error)) {
-          ({ data, error } = await fetchWithCols(PROFILE_LINK_SELECT_COLUMNS_FALLBACK));
         }
-        if (!error && data) {
-          remoteProfile = data;
-        }
-      } catch (fetchErr) {
-        console.warn('[PlayerProfileService] Could not fetch remote cloud profile (offline/timeout):', fetchErr);
       }
-    }
 
-    const remoteCoins = typeof remoteProfile?.coins === 'number' ? remoteProfile.coins : null;
-    const remoteGems = typeof remoteProfile?.gems === 'number' ? remoteProfile.gems : null;
-    const remoteLevel = typeof remoteProfile?.level === 'number' ? remoteProfile.level : null;
-    const remoteCurrentXp =
-      typeof (remoteProfile?.current_xp ?? remoteProfile?.currentXp ?? remoteProfile?.xp) === 'number'
-        ? (remoteProfile.current_xp ?? remoteProfile.currentXp ?? remoteProfile.xp)
-        : null;
-    const remoteGamesPlayed =
-      typeof (remoteProfile?.games_played ?? remoteProfile?.stats?.gamesPlayed) === 'number'
-        ? (remoteProfile.games_played ?? remoteProfile.stats?.gamesPlayed)
-        : 0;
-    const remoteWins =
-      typeof (remoteProfile?.wins ?? remoteProfile?.stats?.wins) === 'number'
-        ? (remoteProfile.wins ?? remoteProfile.stats?.wins)
-        : 0;
-    const remoteWinStreak =
-      typeof (remoteProfile?.win_streak ?? remoteProfile?.stats?.winStreak) === 'number'
-        ? (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak)
-        : 0;
-    const remoteNickname = remoteProfile?.nickname?.trim();
-    const remoteUnlockedRaw = remoteProfile?.unlocked_avatars ?? remoteProfile?.unlockedAvatars;
-    const remoteCandidateAvatar = normalizeAnyAvatarKey(
-      remoteProfile?.avatar_id || remoteProfile?.avatarId
-    );
-    const remoteAvatarId =
-      remoteCandidateAvatar &&
-      (normalizeAvatarKey(remoteCandidateAvatar) !== null ||
-        (Array.isArray(remoteUnlockedRaw) &&
-          isAnyAvatarUnlocked(remoteUnlockedRaw, remoteCandidateAvatar)))
-        ? remoteCandidateAvatar
-        : null;
-
-    const hasRemoteProgress =
-      Boolean(remoteProfile) &&
-      (remoteGamesPlayed > 0 ||
-        (remoteLevel !== null && remoteLevel > 1) ||
-        (remoteCurrentXp !== null && remoteCurrentXp > 0) ||
-        (remoteCoins !== null && remoteCoins > 250));
-
-    const guestDeltaCoins = Math.max(0, guestCoins - 250);
-    const guestDeltaGems = Math.max(0, guestGems - 10);
-    const hasLocalGuestProgress =
-      guestLevel > 1 || guestXP > 0 || guestDeltaCoins > 0 || guestDeltaGems > 0 || guestGamesPlayed > 0;
-
-    let merged: PlayerProfile;
-
-    if (!hasRemoteProgress) {
-      // CASE 2: BRAND NEW USER (First-time email link from local guest)
-      // Read local guest stats from AsyncStorage (@rival_card_profile) and upsert to cloud record.
-      // Progress, level, XP, and coins are NEVER reset to 0 / Level 1.
-      const nickname =
-        guestNickname && guestNickname !== 'Player'
-          ? guestNickname
-          : (authDisplayName ? authDisplayName.slice(0, 16) : (guestNickname || 'Player'));
-
-      const mergedUnlocked = normalizeAllUnlockedAvatars(
-        [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
-        guestAvatarId
-      );
-
-      merged = {
-        ...currentGuest,
-        id: authUser.id,
-        email: authEmail,
-        nickname,
-        avatarId: guestAvatarId,
-        unlockedAvatars: mergedUnlocked,
-        level: guestLevel,
-        currentXp: guestXP,
-        xpToNextLevel: guestXpToNextLevel,
-        coins: guestCoins,
-        gems: guestGems,
-        stats: normalizePlayerStats(currentGuest.stats),
-        isGuest: false,
-      };
-
-      try {
-        await this.upsertProfileToSupabase({
-          id: authUser.id,
-          email: authEmail || '',
-          nickname: merged.nickname,
-          avatar_id: merged.avatarId,
-          unlocked_avatars: merged.unlockedAvatars,
-          level: merged.level,
-          current_xp: merged.currentXp,
-          xp_to_next_level: merged.xpToNextLevel,
-          coins: merged.coins,
-          gems: merged.gems,
-          games_played: merged.stats.gamesPlayed,
-          wins: merged.stats.wins,
-          win_streak: merged.stats.winStreak,
-          is_guest: false,
-          updated_at: new Date().toISOString(),
-        });
-      } catch (upsertErr) {
-        console.warn('[PlayerProfileService] Cloud upsert warning (Case 2 - New User):', upsertErr);
-      }
-    } else {
-      // CASE 1: EXISTING USER (Returning player on new device or re-login)
-      const safeRemoteLevel = remoteLevel ?? 1;
-      const safeRemoteXp = remoteCurrentXp ?? 0;
-      const safeRemoteCoins = remoteCoins ?? 250;
-      const safeRemoteGems = remoteGems ?? 10;
-      const safeRemoteXpToNextLevel =
-        typeof (remoteProfile.xp_to_next_level ?? remoteProfile.xpToNextLevel) === 'number'
-          ? (remoteProfile.xp_to_next_level ?? remoteProfile.xpToNextLevel)
-          : safeRemoteLevel * 100;
-
-      if (!hasLocalGuestProgress) {
-        // Returning player on new device / fresh guest on device:
-        // Do NOT overwrite the cloud record with the fresh local guest data!
-        // Authoritatively restore the remote cloud profile to local storage & in-memory state.
-        let mergedNickname = remoteNickname || authDisplayName;
-        if (!mergedNickname || mergedNickname === 'Player') {
-          mergedNickname = (guestNickname && guestNickname !== 'Player') ? guestNickname : (authDisplayName || 'Player');
-        }
-
-        const resolvedAvatarId = remoteAvatarId || guestAvatarId || DEFAULT_AVATAR_ID;
-        const resolvedUnlocked = normalizeAllUnlockedAvatars(remoteUnlockedRaw, resolvedAvatarId);
-
-        merged = {
-          id: authUser.id,
-          email: remoteProfile.email || authEmail,
-          nickname: mergedNickname.slice(0, 16),
-          avatarId: resolvedAvatarId,
-          unlockedAvatars: resolvedUnlocked,
-          level: safeRemoteLevel,
-          currentXp: safeRemoteXp,
-          xpToNextLevel: safeRemoteXpToNextLevel,
-          coins: safeRemoteCoins,
-          gems: safeRemoteGems,
-          stats: normalizePlayerStats({
-            gamesPlayed: remoteGamesPlayed,
-            wins: remoteWins,
-            losses: remoteProfile.losses,
-            winStreak: remoteWinStreak,
-            bestStreak: remoteProfile.best_streak,
-          }),
-          isGuest: false,
-        };
+      let currentGuest: PlayerProfile;
+      if (candidates.length > 0) {
+        currentGuest = candidates.reduce((prev, curr) => {
+          const prevScore =
+            ((prev.level || 1) * 10000) +
+            (prev.currentXp || 0) +
+            (prev.coins || 0) +
+            ((prev.stats?.wins || 0) * 100);
+          const currScore =
+            ((curr.level || 1) * 10000) +
+            (curr.currentXp || 0) +
+            (curr.coins || 0) +
+            ((curr.stats?.wins || 0) * 100);
+          return currScore > prevScore ? curr : prev;
+        }, candidates[0]);
       } else {
-        // Returning player who accumulated guest progression on this device:
-        // Merge taking higher values and delta coins so no progress on either side is lost.
-        const mergedCoins = Math.max(safeRemoteCoins, guestCoins, safeRemoteCoins + guestDeltaCoins);
-        const mergedGems = Math.max(safeRemoteGems, guestGems, safeRemoteGems + guestDeltaGems);
+        currentGuest = await this.loadProfileUnsafe();
+      }
 
-        let mergedLevel = Math.max(safeRemoteLevel, guestLevel);
-        let mergedCurrentXp: number;
-        let mergedXpToNextLevel: number;
+      const guestCoins = currentGuest.coins ?? 250;
+      const guestGems = currentGuest.gems ?? 10;
+      const guestLevel = currentGuest.level ?? 1;
+      const guestXP = currentGuest.currentXp ?? 0;
+      const guestXpToNextLevel = currentGuest.xpToNextLevel || (guestLevel * 100);
+      const guestGamesPlayed = currentGuest.stats?.gamesPlayed || 0;
+      const guestWins = currentGuest.stats?.wins || 0;
+      const guestLosses = currentGuest.stats?.losses ?? Math.max(0, guestGamesPlayed - guestWins);
+      const guestWinStreak = currentGuest.stats?.winStreak || 0;
+      const guestBestStreak = Math.max(currentGuest.stats?.bestStreak ?? 0, guestWinStreak);
+      const guestRivalCalls = currentGuest.stats?.rivalCalls ?? 0;
+      const guestNickname = currentGuest.nickname;
+      const guestUnlockedAvatars = normalizeAllUnlockedAvatars(
+        (currentGuest as any).unlockedAvatars ?? (currentGuest as any).unlocked_avatars,
+        currentGuest.avatarId
+      );
+      const guestCandidateAvatar = normalizeAnyAvatarKey(currentGuest.avatarId);
+      const guestAvatarId =
+        guestCandidateAvatar && isAnyAvatarUnlocked(guestUnlockedAvatars, guestCandidateAvatar)
+          ? guestCandidateAvatar
+          : DEFAULT_AVATAR_ID;
 
-        if (guestLevel > safeRemoteLevel) {
-          mergedLevel = guestLevel;
-          mergedCurrentXp = guestXP;
-          mergedXpToNextLevel = guestXpToNextLevel;
-        } else if (safeRemoteLevel > guestLevel) {
-          mergedLevel = safeRemoteLevel;
-          mergedCurrentXp = Math.max(safeRemoteXp, guestXP);
-          mergedXpToNextLevel = safeRemoteXpToNextLevel;
-        } else {
-          mergedLevel = safeRemoteLevel;
-          mergedCurrentXp = Math.max(safeRemoteXp, guestXP);
-          mergedXpToNextLevel = safeRemoteXpToNextLevel;
+      const isAlreadySameCloudUser =
+        currentGuest.isGuest === false && currentGuest.id === authUser.id;
+
+      const authEmail = authUser.email?.trim().toLowerCase() || currentGuest.email;
+      const authDisplayName =
+        authUser.user_metadata?.full_name ||
+        authUser.user_metadata?.name ||
+        authUser.user_metadata?.user_name ||
+        (authEmail ? authEmail.split('@')[0] : undefined);
+
+      // 2. Check Supabase `profiles` table for authUser.id with safety timeout & column fallback
+      let remoteProfile: any = null;
+      let remoteFetchSucceeded = false;
+      if (remoteProfileOverride !== undefined) {
+        remoteProfile = remoteProfileOverride;
+        remoteFetchSucceeded = true;
+      } else {
+        try {
+          const fetchWithCols = async (cols: string) => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              return await Promise.race([
+                supabase
+                  .from('profiles')
+                  .select(cols)
+                  .eq('id', authUser.id)
+                  .maybeSingle(),
+                new Promise<any>((_, reject) => {
+                  timer = setTimeout(() => reject(new Error('timeout')), 5000);
+                }),
+              ]);
+            } finally {
+              if (timer) clearTimeout(timer);
+            }
+          };
+
+          let { data, error } = await fetchWithCols(PROFILE_LINK_SELECT_COLUMNS);
+          if (error && isMissingSchemaColumnError(error)) {
+            ({ data, error } = await fetchWithCols(PROFILE_LINK_SELECT_COLUMNS_FALLBACK));
+          }
+          if (!error) {
+            remoteFetchSucceeded = true;
+            if (data) {
+              remoteProfile = data;
+            }
+          }
+        } catch (fetchErr) {
+          console.warn('[PlayerProfileService] Could not fetch remote cloud profile (offline/timeout):', fetchErr);
         }
+      }
 
-        const mergedGamesPlayed = Math.max(
-          remoteGamesPlayed + guestGamesPlayed,
-          remoteGamesPlayed,
-          guestGamesPlayed
-        );
-        const mergedWins = Math.max(
-          remoteWins + guestWins,
-          remoteWins,
-          guestWins
-        );
-        const mergedWinStreak = Math.max(remoteWinStreak, guestWinStreak);
+      const remoteCoins = typeof remoteProfile?.coins === 'number' ? remoteProfile.coins : null;
+      const remoteGems = typeof remoteProfile?.gems === 'number' ? remoteProfile.gems : null;
+      const remoteLevel = typeof remoteProfile?.level === 'number' ? remoteProfile.level : null;
+      const remoteCurrentXp =
+        typeof (remoteProfile?.current_xp ?? remoteProfile?.currentXp ?? remoteProfile?.xp) === 'number'
+          ? (remoteProfile.current_xp ?? remoteProfile.currentXp ?? remoteProfile.xp)
+          : null;
+      const remoteGamesPlayed =
+        typeof (remoteProfile?.games_played ?? remoteProfile?.stats?.gamesPlayed) === 'number'
+          ? (remoteProfile.games_played ?? remoteProfile.stats?.gamesPlayed)
+          : 0;
+      const remoteWins =
+        typeof (remoteProfile?.wins ?? remoteProfile?.stats?.wins) === 'number'
+          ? (remoteProfile.wins ?? remoteProfile.stats?.wins)
+          : 0;
+      const remoteLosses =
+        typeof (remoteProfile?.losses ?? remoteProfile?.stats?.losses) === 'number'
+          ? (remoteProfile.losses ?? remoteProfile.stats?.losses)
+          : Math.max(0, remoteGamesPlayed - remoteWins);
+      const remoteWinStreak =
+        typeof (remoteProfile?.win_streak ?? remoteProfile?.stats?.winStreak) === 'number'
+          ? (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak)
+          : 0;
+      const remoteBestStreak = Math.max(
+        typeof (remoteProfile?.best_streak ?? remoteProfile?.stats?.bestStreak) === 'number'
+          ? (remoteProfile.best_streak ?? remoteProfile.stats?.bestStreak)
+          : 0,
+        remoteWinStreak
+      );
+      const remoteRivalCalls =
+        typeof (remoteProfile?.rival_calls ?? remoteProfile?.stats?.rivalCalls) === 'number'
+          ? (remoteProfile.rival_calls ?? remoteProfile.stats?.rivalCalls)
+          : 0;
+      const remoteNickname = remoteProfile?.nickname?.trim();
+      const remoteUnlockedRaw = remoteProfile?.unlocked_avatars ?? remoteProfile?.unlockedAvatars;
+      const remoteCandidateAvatar = normalizeAnyAvatarKey(
+        remoteProfile?.avatar_id || remoteProfile?.avatarId
+      );
+      const remoteAvatarId =
+        remoteCandidateAvatar &&
+        (normalizeAvatarKey(remoteCandidateAvatar) !== null ||
+          (Array.isArray(remoteUnlockedRaw) &&
+            isAnyAvatarUnlocked(remoteUnlockedRaw, remoteCandidateAvatar)))
+          ? remoteCandidateAvatar
+          : null;
 
-        let mergedNickname = remoteNickname || authDisplayName;
-        if (!mergedNickname || mergedNickname === 'Player') {
-          mergedNickname = (guestNickname && guestNickname !== 'Player') ? guestNickname : (authDisplayName || 'Player');
+      const storedLastSyncedUserId = await storageGet(LAST_SYNCED_USER_ID_KEY);
+      const storedUnsyncedGuest = (await storageGet(HAS_UNSYNCED_GUEST_PROGRESS_KEY)) === '1';
+      const hasPendingSync = (await storageGet(PENDING_CLOUD_SYNC_KEY)) === '1';
+      const localUpdatedAtMs = Number(await storageGet(LOCAL_PROFILE_UPDATED_AT_KEY)) || 0;
+      const remoteUpdatedAtMs = remoteProfile?.updated_at ? Date.parse(remoteProfile.updated_at) : NaN;
+
+      const isGuestOrigin =
+        currentGuest.isGuest === true &&
+        (!storedLastSyncedUserId || storedLastSyncedUserId === 'guest');
+      const shouldMergeLocalGuest = storedUnsyncedGuest && isGuestOrigin;
+      const isSameAccountOfflineDelta =
+        storedLastSyncedUserId === authUser.id && hasPendingSync;
+
+      const hasRemoteRow = Boolean(remoteProfile);
+      const guestDeltaCoins = Math.max(0, guestCoins - 250);
+      const guestDeltaGems = Math.max(0, guestGems - 10);
+      const hasLocalGuestProgress =
+        guestLevel > 1 || guestXP > 0 || guestDeltaCoins > 0 || guestDeltaGems > 0 || guestGamesPlayed > 0;
+
+      let merged: PlayerProfile;
+
+      if (!remoteFetchSucceeded) {
+        // Offline / timeout guard: NEVER overwrite remote Supabase data with local/guest state
+        // when we couldn't verify whether remote cloud data exists.
+        const nickname =
+          guestNickname && guestNickname !== 'Player'
+            ? guestNickname
+            : (authDisplayName ? authDisplayName.slice(0, 16) : (guestNickname || 'Player'));
+
+        merged = {
+          ...currentGuest,
+          id: authUser.id,
+          email: authEmail,
+          nickname,
+          avatarId: guestAvatarId,
+          unlockedAvatars: guestUnlockedAvatars,
+          level: guestLevel,
+          currentXp: guestXP,
+          xpToNextLevel: guestXpToNextLevel,
+          coins: guestCoins,
+          gems: guestGems,
+          stats: normalizePlayerStats(currentGuest.stats),
+          isGuest: false,
+        };
+        if ((shouldMergeLocalGuest || hasLocalGuestProgress) && remoteProfileOverride === undefined) {
+          await storageSet(PENDING_CLOUD_SYNC_KEY, '1');
         }
+      } else if (!hasRemoteRow) {
+        // CASE 2: BRAND NEW USER (no cloud row exists yet for authUser.id)
+        // Only carry local guest progress forward if hasUnsyncedGuestProgress === true AND
+        // lastSyncedUserId was null/guest; otherwise start a clean profile so a prior user's
+        // cached values can never bleed into a brand-new Account B.
+        const canCarryGuest =
+          shouldMergeLocalGuest || (isGuestOrigin && hasLocalGuestProgress);
+        const nickname = canCarryGuest && guestNickname && guestNickname !== 'Player'
+          ? guestNickname
+          : (authDisplayName ? authDisplayName.slice(0, 16) : 'Player');
 
-        const mergedAvatarId = remoteAvatarId || guestAvatarId || DEFAULT_AVATAR_ID;
-        const mergedUnlocked = normalizeAllUnlockedAvatars(
-          [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
-          mergedAvatarId
-        );
+        const mergedUnlocked = canCarryGuest
+          ? normalizeAllUnlockedAvatars(
+              [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
+              guestAvatarId
+            )
+          : [...DEFAULT_UNLOCKED_AVATARS];
 
         merged = {
           id: authUser.id,
-          email: authEmail || remoteProfile.email,
-          nickname: mergedNickname.slice(0, 16),
-          avatarId: mergedAvatarId,
+          email: authEmail,
+          nickname,
+          avatarId: canCarryGuest ? guestAvatarId : DEFAULT_AVATAR_ID,
           unlockedAvatars: mergedUnlocked,
-          level: mergedLevel,
-          currentXp: mergedCurrentXp,
-          xpToNextLevel: mergedXpToNextLevel,
-          coins: mergedCoins,
-          gems: mergedGems,
-          stats: normalizePlayerStats({
-            gamesPlayed: mergedGamesPlayed,
-            wins: mergedWins,
-            winStreak: mergedWinStreak,
-            bestStreak: Math.max(
-              currentGuest.stats?.bestStreak ?? 0,
-              remoteProfile.best_streak ?? 0,
-              mergedWinStreak
-            ),
-            rivalCalls: currentGuest.stats?.rivalCalls ?? 0,
-          }),
+          level: canCarryGuest ? guestLevel : 1,
+          currentXp: canCarryGuest ? guestXP : 0,
+          xpToNextLevel: canCarryGuest ? guestXpToNextLevel : 100,
+          coins: canCarryGuest ? guestCoins : 250,
+          gems: canCarryGuest ? guestGems : 10,
+          stats: normalizePlayerStats(canCarryGuest ? currentGuest.stats : null),
           isGuest: false,
         };
 
-        // Persist positive delta merges back to cloud record
-        try {
-          await this.upsertProfileToSupabase({
-            id: authUser.id,
-            email: merged.email || '',
-            nickname: merged.nickname,
-            avatar_id: merged.avatarId,
-            unlocked_avatars: merged.unlockedAvatars,
-            level: merged.level,
-            current_xp: merged.currentXp,
-            xp_to_next_level: merged.xpToNextLevel,
-            coins: merged.coins,
-            gems: merged.gems,
-            games_played: merged.stats.gamesPlayed,
-            wins: merged.stats.wins,
-            win_streak: merged.stats.winStreak,
-            is_guest: false,
-            updated_at: new Date().toISOString(),
-          });
-        } catch (upsertErr) {
-          console.warn('[PlayerProfileService] Cloud upsert warning (Case 1 Delta):', upsertErr);
-        }
-      }
-    }
+        await this.performSyncProfileToCloud(merged, canCarryGuest && remoteProfileOverride === undefined);
+      } else {
+        // CASE 1: EXISTING CLOUD ROW FOR authUser.id
+        const safeRemoteLevel = remoteLevel ?? 1;
+        const safeRemoteXp = remoteCurrentXp ?? 0;
+        const safeRemoteCoins = remoteCoins ?? 250;
+        const safeRemoteGems = remoteGems ?? 10;
+        const safeRemoteXpToNextLevel =
+          typeof (remoteProfile.xp_to_next_level ?? remoteProfile.xpToNextLevel) === 'number'
+            ? (remoteProfile.xp_to_next_level ?? remoteProfile.xpToNextLevel)
+            : safeRemoteLevel * 100;
 
-    // Merge unlocked items/cosmetics if available from remote
-    if (remoteProfile && (remoteProfile.unlocked_items || remoteProfile.owned_item_ids)) {
-      const remoteItems = remoteProfile.unlocked_items || remoteProfile.owned_item_ids;
-      if (Array.isArray(remoteItems) && remoteItems.length > 0) {
-        try {
-          const shop = getShopService();
-          if (shop && typeof shop.mergeInventory === 'function') {
-            await shop.mergeInventory(remoteItems);
+        const remoteIsAuthoritativelyNewer =
+          !shouldMergeLocalGuest &&
+          !isSameAccountOfflineDelta &&
+          !Number.isNaN(remoteUpdatedAtMs) &&
+          remoteUpdatedAtMs >= localUpdatedAtMs;
+
+        // Authoritative cloud restore whenever:
+        // - not merging unsynced guest progress AND not flushing an offline delta for this same user
+        // - OR remote updated_at is newer and no offline delta exists
+        const allowReconcileLocal =
+          !remoteIsAuthoritativelyNewer &&
+          (shouldMergeLocalGuest || isSameAccountOfflineDelta);
+
+        if (!allowReconcileLocal) {
+          // Treat Supabase as the authoritative source of truth on sign-in / account switch.
+          let mergedNickname = remoteNickname || authDisplayName;
+          if (!mergedNickname || mergedNickname === 'Player') {
+            mergedNickname = authDisplayName || 'Player';
           }
-        } catch (itemErr) {
-          console.warn('[PlayerProfileService] Inventory merge warning:', itemErr);
+
+          const resolvedAvatarId = remoteAvatarId || DEFAULT_AVATAR_ID;
+          const resolvedUnlocked = normalizeAllUnlockedAvatars(remoteUnlockedRaw, resolvedAvatarId);
+
+          merged = {
+            id: authUser.id,
+            email: remoteProfile.email || authEmail,
+            nickname: mergedNickname.slice(0, 16),
+            avatarId: resolvedAvatarId,
+            unlockedAvatars: resolvedUnlocked,
+            level: safeRemoteLevel,
+            currentXp: safeRemoteXp,
+            xpToNextLevel: safeRemoteXpToNextLevel,
+            coins: safeRemoteCoins,
+            gems: safeRemoteGems,
+            stats: normalizePlayerStats({
+              gamesPlayed: remoteGamesPlayed,
+              wins: remoteWins,
+              losses: remoteLosses,
+              winStreak: remoteWinStreak,
+              bestStreak: remoteBestStreak,
+              rivalCalls: remoteRivalCalls,
+            }),
+            isGuest: false,
+          };
+        } else {
+          // Deterministic non-doubling reconciliation (NEVER sums local + remote!)
+          const mergedCoins = Math.max(safeRemoteCoins, guestCoins);
+          const mergedGems = Math.max(safeRemoteGems, guestGems);
+
+          let mergedLevel = Math.max(safeRemoteLevel, guestLevel);
+          let mergedCurrentXp: number;
+          let mergedXpToNextLevel: number;
+
+          if (guestLevel > safeRemoteLevel) {
+            mergedLevel = guestLevel;
+            mergedCurrentXp = guestXP;
+            mergedXpToNextLevel = guestXpToNextLevel;
+          } else if (safeRemoteLevel > guestLevel) {
+            mergedLevel = safeRemoteLevel;
+            mergedCurrentXp = Math.max(safeRemoteXp, 0);
+            mergedXpToNextLevel = safeRemoteXpToNextLevel;
+          } else {
+            mergedLevel = safeRemoteLevel;
+            mergedCurrentXp = Math.max(safeRemoteXp, guestXP);
+            mergedXpToNextLevel = safeRemoteXpToNextLevel;
+          }
+
+          const mergedGamesPlayed = Math.max(remoteGamesPlayed, guestGamesPlayed);
+          const mergedWins = Math.max(remoteWins, guestWins);
+          const mergedLosses = Math.max(
+            remoteLosses,
+            guestLosses,
+            Math.max(0, mergedGamesPlayed - mergedWins)
+          );
+          const mergedWinStreak =
+            remoteGamesPlayed > guestGamesPlayed
+              ? remoteWinStreak
+              : guestGamesPlayed > remoteGamesPlayed
+                ? guestWinStreak
+                : Math.max(remoteWinStreak, guestWinStreak);
+
+          let mergedNickname = remoteNickname || authDisplayName;
+          if (!mergedNickname || mergedNickname === 'Player') {
+            mergedNickname = (guestNickname && guestNickname !== 'Player') ? guestNickname : (authDisplayName || 'Player');
+          }
+
+          const mergedAvatarId = remoteAvatarId || guestAvatarId || DEFAULT_AVATAR_ID;
+          const mergedUnlocked = normalizeAllUnlockedAvatars(
+            [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
+            mergedAvatarId
+          );
+
+          merged = {
+            id: authUser.id,
+            email: authEmail || remoteProfile.email,
+            nickname: mergedNickname.slice(0, 16),
+            avatarId: mergedAvatarId,
+            unlockedAvatars: mergedUnlocked,
+            level: mergedLevel,
+            currentXp: mergedCurrentXp,
+            xpToNextLevel: mergedXpToNextLevel,
+            coins: mergedCoins,
+            gems: mergedGems,
+            stats: normalizePlayerStats({
+              gamesPlayed: mergedGamesPlayed,
+              wins: mergedWins,
+              losses: mergedLosses,
+              winStreak: mergedWinStreak,
+              bestStreak: Math.max(guestBestStreak, remoteBestStreak, mergedWinStreak),
+              rivalCalls: Math.max(guestRivalCalls, remoteRivalCalls),
+            }),
+            isGuest: false,
+          };
+
+          const shouldPushToCloud =
+            mergedGamesPlayed > remoteGamesPlayed ||
+            mergedWins > remoteWins ||
+            mergedLosses > remoteLosses ||
+            mergedLevel > safeRemoteLevel ||
+            (mergedLevel === safeRemoteLevel && mergedCurrentXp > safeRemoteXp) ||
+            mergedCoins > safeRemoteCoins ||
+            mergedGems > safeRemoteGems ||
+            Math.max(guestBestStreak, remoteBestStreak, mergedWinStreak) > remoteBestStreak ||
+            mergedUnlocked.length > (Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw.length : 0);
+
+          if (shouldPushToCloud) {
+            await this.performSyncProfileToCloud(merged, remoteProfileOverride === undefined);
+          }
         }
       }
-    }
 
-    // 3. Write merged profile back to local AsyncStorage and notify all active player state stores / contexts
-    this.cachedProfile = merged;
-    this.lastCloudRefreshAt = 0;
-    this.leaderboardCache.clear();
-    await persistProfile(merged);
-    this.notify();
+      // Sync or replace unlocked items/cosmetics cleanly from remote without leaking across accounts
+      if (remoteProfile && (remoteProfile.unlocked_items || remoteProfile.owned_item_ids)) {
+        const remoteItems = remoteProfile.unlocked_items || remoteProfile.owned_item_ids;
+        if (Array.isArray(remoteItems)) {
+          try {
+            const shop = getShopService();
+            if (shop) {
+              if (!shouldMergeLocalGuest && typeof shop.resetInventory === 'function') {
+                await shop.resetInventory();
+              }
+              if (remoteItems.length > 0 && typeof shop.mergeInventory === 'function') {
+                await shop.mergeInventory(remoteItems);
+              }
+            }
+          } catch (itemErr) {
+            console.warn('[PlayerProfileService] Inventory merge warning:', itemErr);
+          }
+        }
+      }
 
-    return merged;
+      // 3. Write merged profile back to local AsyncStorage and record sync ownership
+      this.cachedProfile = merged;
+      this.lastCloudRefreshAt = 0;
+      this.leaderboardCache.clear();
+      if (remoteFetchSucceeded) {
+        await storageSet(LAST_SYNCED_USER_ID_KEY, authUser.id);
+        await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
+      }
+      await persistProfile(
+        merged,
+        !Number.isNaN(remoteUpdatedAtMs) ? Math.max(localUpdatedAtMs, remoteUpdatedAtMs) : Date.now()
+      );
+      this.notify();
+
+      return merged;
+    });
   }
 
   /**
@@ -1603,34 +1893,50 @@ class PlayerProfileService {
    * Signs out from Supabase Auth and reverts local session to a clean guest state.
    */
   public async signOut(): Promise<PlayerProfile> {
-    try {
-      await supabase.auth.signOut().catch(() => {});
-    } catch {
-      // ignore
-    }
+    return this.runSerializedMutation(async () => {
+      try {
+        await supabase.auth.signOut().catch(() => {});
+      } catch {
+        // ignore
+      }
 
-    const cleanGuest: PlayerProfile = {
-      id: generateUUID(),
-      nickname: 'Player',
-      avatarId: DEFAULT_AVATAR_ID,
-      unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
-      level: 1,
-      currentXp: 0,
-      xpToNextLevel: 100,
-      coins: 250,
-      gems: 10,
-      stats: normalizePlayerStats(null),
-      isGuest: true,
-    };
-    this.cachedProfile = cleanGuest;
-    this.lastCloudRefreshAt = 0;
-    this.cloudRefreshInFlight = null;
-    this.leaderboardCache.clear();
-    await persistProfile(cleanGuest);
-    await storageRemove('@rivalcard:active_online_match');
-    await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
-    this.notify();
-    return cleanGuest;
+      const cleanGuest: PlayerProfile = {
+        id: generateUUID(),
+        nickname: 'Player',
+        avatarId: DEFAULT_AVATAR_ID,
+        unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
+        level: 1,
+        currentXp: 0,
+        xpToNextLevel: 100,
+        coins: 250,
+        gems: 10,
+        stats: normalizePlayerStats(null),
+        isGuest: true,
+      };
+      this.cachedProfile = cleanGuest;
+      this.lastCloudRefreshAt = 0;
+      this.cloudRefreshInFlight = null;
+      this.leaderboardCache.clear();
+      await persistProfile(cleanGuest);
+      await storageRemove('@rivalcard:active_online_match');
+      await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
+      await storageRemove(RECORDED_REWARD_MATCHES_STORAGE_KEY);
+      await storageRemove(PENDING_CLOUD_SYNC_KEY);
+      await storageRemove(LAST_SYNCED_USER_ID_KEY);
+      await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
+      await storageRemove(LOCAL_PROFILE_UPDATED_AT_KEY);
+      await storageRemove(DAILY_BOT_STORAGE_KEY);
+      try {
+        const shop = getShopService();
+        if (shop && typeof shop.resetInventory === 'function') {
+          await shop.resetInventory();
+        }
+      } catch {
+        // ignore
+      }
+      this.notify();
+      return cleanGuest;
+    });
   }
 
   /**
@@ -1639,42 +1945,58 @@ class PlayerProfileService {
    * Resets the app state cleanly to a brand new guest user.
    */
   public async deleteAccount(): Promise<PlayerProfile> {
-    try {
-      await supabase.auth.signOut().catch(() => {});
-    } catch {
-      // ignore
-    }
+    return this.runSerializedMutation(async () => {
+      try {
+        await supabase.auth.signOut().catch(() => {});
+      } catch {
+        // ignore
+      }
 
-    // Wipe all player keys
-    await storageRemove(STORAGE_KEY);
-    await storageRemove(LEGACY_STORAGE_KEY);
-    await storageRemove(ALT_STORAGE_KEY);
-    await storageRemove('@rivalcard:inventory');
-    await storageRemove('@rivalcard:settings');
-    await storageRemove('@rivalcard:active_online_match');
-    await storageRemove('@rivalcard:onboarding_completed');
-    await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
+      // Wipe all player keys
+      await storageRemove(STORAGE_KEY);
+      await storageRemove(LEGACY_STORAGE_KEY);
+      await storageRemove(ALT_STORAGE_KEY);
+      await storageRemove('@rivalcard:inventory');
+      await storageRemove('@rivalcard:settings');
+      await storageRemove('@rivalcard:active_online_match');
+      await storageRemove('@rivalcard:onboarding_completed');
+      await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
+      await storageRemove(RECORDED_REWARD_MATCHES_STORAGE_KEY);
+      await storageRemove(PENDING_CLOUD_SYNC_KEY);
+      await storageRemove(LAST_SYNCED_USER_ID_KEY);
+      await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
+      await storageRemove(LOCAL_PROFILE_UPDATED_AT_KEY);
+      await storageRemove(DAILY_BOT_STORAGE_KEY);
+      try {
+        const shop = getShopService();
+        if (shop && typeof shop.resetInventory === 'function') {
+          await shop.resetInventory();
+        }
+      } catch {
+        // ignore
+      }
 
-    const freshGuest: PlayerProfile = {
-      id: generateUUID(),
-      nickname: 'Player',
-      avatarId: DEFAULT_AVATAR_ID,
-      unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
-      level: 1,
-      currentXp: 0,
-      xpToNextLevel: 100,
-      coins: 250,
-      gems: 10,
-      stats: normalizePlayerStats(null),
-      isGuest: true,
-    };
-    this.cachedProfile = freshGuest;
-    this.lastCloudRefreshAt = 0;
-    this.cloudRefreshInFlight = null;
-    this.leaderboardCache.clear();
-    await persistProfile(freshGuest);
-    this.notify();
-    return freshGuest;
+      const freshGuest: PlayerProfile = {
+        id: generateUUID(),
+        nickname: 'Player',
+        avatarId: DEFAULT_AVATAR_ID,
+        unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
+        level: 1,
+        currentXp: 0,
+        xpToNextLevel: 100,
+        coins: 250,
+        gems: 10,
+        stats: normalizePlayerStats(null),
+        isGuest: true,
+      };
+      this.cachedProfile = freshGuest;
+      this.lastCloudRefreshAt = 0;
+      this.cloudRefreshInFlight = null;
+      this.leaderboardCache.clear();
+      await persistProfile(freshGuest);
+      this.notify();
+      return freshGuest;
+    });
   }
 }
 

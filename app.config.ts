@@ -45,6 +45,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: config.slug ?? 'rival-card',
     android: {
       ...config.android,
+      allowBackup: false,
       blockedPermissions: Array.from(
         new Set([
           ...(config.android?.blockedPermissions ?? []),

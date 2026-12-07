@@ -8,6 +8,7 @@ import {
   AVATAR_OPTIONS,
   getAvatarConfig,
 } from '../services/playerProfileService';
+import { supabase } from '../services/supabase';
 
 describe('Player Profile Service (Guest Profile System)', () => {
   beforeEach(async () => {
@@ -351,5 +352,325 @@ describe('Player Profile Service (Guest Profile System)', () => {
     assert.strictEqual(profile.stats.wins, 1);
     assert.strictEqual(profile.stats.winStreak, 1, 'Signature bot loss must not reset winStreak');
     assert.strictEqual(profile.coins, 460, 'Signature bot Quick Match loss awards +10 Coins');
+  });
+
+  it('serializes concurrent recordMatchResult and awardMatchRewards without overwriting stats or coins', async () => {
+    // Play 6 wins + 2 losses concurrently with reward payouts (mirroring Quick Match end-of-match calls)
+    for (let i = 1; i <= 6; i++) {
+      await Promise.all([
+        playerProfileService.recordMatchResult(true, { matchId: `race_win_${i}` }),
+        playerProfileService.awardMatchRewards(true, 10, 'online_ranked'),
+      ]);
+    }
+    for (let i = 1; i <= 2; i++) {
+      await Promise.all([
+        playerProfileService.recordMatchResult(false, { matchId: `race_loss_${i}` }),
+        playerProfileService.awardMatchRewards(false, 12, 'online_ranked'),
+      ]);
+    }
+
+    const persisted = await playerProfileService.getProfile(true);
+    assert.strictEqual(persisted.stats.gamesPlayed, 8);
+    assert.strictEqual(persisted.stats.wins, 6);
+    assert.strictEqual(persisted.stats.losses, 2);
+    assert.strictEqual(persisted.stats.winRate, 75);
+    assert.strictEqual(persisted.stats.winStreak, 0);
+    assert.strictEqual(persisted.stats.bestStreak, 6);
+    assert.ok(persisted.coins > 250, 'Coins from online_ranked matches must not be clobbered');
+  });
+
+  it('never overwrites remote cloud stats if migrateAndLinkGuestAccount fetch fails, and preserves bestStreak & re-links idempotently', async () => {
+    const origFrom = supabase.from;
+    const origGetSession = supabase.auth.getSession;
+    const upsertedRows: any[] = [];
+
+    try {
+      // 1. Simulate transient remote fetch failure during sign-in -> MUST NOT upsert empty guest over cloud!
+      (supabase as any).from = () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: null,
+              error: { code: '500', message: 'network error' },
+            }),
+          }),
+        }),
+        upsert: async (row: any) => {
+          upsertedRows.push(row);
+          return { data: null, error: null };
+        },
+      });
+
+      await playerProfileService.migrateAndLinkGuestAccount({
+        id: 'cloud_user_99',
+        email: 'user99@example.com',
+      });
+      assert.strictEqual(upsertedRows.length, 0, 'Must never overwrite Supabase when remote fetch failed');
+
+      // 2. Restore with remote best_streak=6, then verify re-linking same account ID does NOT double-count
+      await playerProfileService.resetProfile();
+      const restored = await playerProfileService.migrateAndLinkGuestAccount(
+        { id: 'cloud_user_99', email: 'user99@example.com' },
+        {
+          id: 'cloud_user_99',
+          email: 'user99@example.com',
+          nickname: 'CardShark',
+          avatar_id: 'dragon',
+          level: 5,
+          current_xp: 200,
+          xp_to_next_level: 500,
+          coins: 1200,
+          gems: 20,
+          games_played: 8,
+          wins: 6,
+          losses: 2,
+          win_streak: 0,
+          best_streak: 6,
+          rival_calls: 4,
+        }
+      );
+      assert.strictEqual(restored.stats.gamesPlayed, 8);
+      assert.strictEqual(restored.stats.wins, 6);
+      assert.strictEqual(restored.stats.losses, 2);
+      assert.strictEqual(restored.stats.bestStreak, 6);
+      assert.strictEqual(restored.stats.winRate, 75);
+
+      const relinked = await playerProfileService.migrateAndLinkGuestAccount(
+        { id: 'cloud_user_99', email: 'user99@example.com' },
+        {
+          id: 'cloud_user_99',
+          email: 'user99@example.com',
+          games_played: 8,
+          wins: 6,
+          losses: 2,
+          win_streak: 0,
+          best_streak: 6,
+          level: 5,
+          current_xp: 200,
+          coins: 1200,
+          gems: 20,
+        }
+      );
+      assert.strictEqual(relinked.stats.gamesPlayed, 8, 'Re-linking same cloud user must not double-count matches');
+      assert.strictEqual(relinked.stats.wins, 6);
+
+      // 3. Verify upsert falls back cleanly when remote schema lacks best_streak/losses/rival_calls columns
+      (supabase.auth as any).getSession = async () => ({
+        data: { session: { user: { id: 'cloud_user_99' } } },
+      });
+      let sawFullPayloadError = false;
+      let fallbackUpsertSucceeded = false;
+      (supabase as any).from = () => ({
+        upsert: async (row: any) => {
+          if ('best_streak' in row || 'losses' in row || 'rival_calls' in row) {
+            sawFullPayloadError = true;
+            return {
+              data: null,
+              error: { code: 'PGRST204', message: "Could not find the 'best_streak' column of 'profiles'" },
+            };
+          }
+          fallbackUpsertSucceeded = true;
+          return { data: null, error: null };
+        },
+      });
+
+      const updated = await playerProfileService.recordMatchResult(true, { matchId: 'schema_fallback_9' });
+      assert.strictEqual(updated.stats.gamesPlayed, 9);
+      assert.strictEqual(updated.stats.wins, 7);
+      assert.strictEqual(sawFullPayloadError, true);
+      assert.strictEqual(fallbackUpsertSucceeded, true);
+    } finally {
+      (supabase as any).from = origFrom;
+      (supabase.auth as any).getSession = origGetSession;
+    }
+  });
+
+  it('signing out and signing back into the same account preserves exact stats/currencies with zero doubling', async () => {
+    const accountRemote = {
+      id: 'same_user_double_guard',
+      email: 'same@rivalcard.com',
+      nickname: 'RivalKing',
+      avatar_id: 'dragon',
+      unlocked_avatars: ['fox', 'bot', 'dragon'],
+      level: 5,
+      current_xp: 220,
+      xp_to_next_level: 500,
+      coins: 1850,
+      gems: 45,
+      games_played: 8,
+      wins: 6,
+      losses: 2,
+      win_streak: 4,
+      best_streak: 6,
+      rival_calls: 3,
+      updated_at: new Date().toISOString(),
+    };
+
+    const firstLogin = await playerProfileService.migrateAndLinkGuestAccount(
+      { id: accountRemote.id, email: accountRemote.email },
+      accountRemote
+    );
+    assert.strictEqual(firstLogin.coins, 1850);
+    assert.strictEqual(firstLogin.gems, 45);
+    assert.strictEqual(firstLogin.stats.gamesPlayed, 8);
+    assert.strictEqual(firstLogin.stats.wins, 6);
+    assert.strictEqual(firstLogin.stats.bestStreak, 6);
+
+    // Sign out clears local user state cleanly
+    const guestAfterSignOut = await playerProfileService.signOut();
+    assert.strictEqual(guestAfterSignOut.isGuest, true);
+    assert.strictEqual(guestAfterSignOut.coins, 250);
+    assert.strictEqual(guestAfterSignOut.stats.gamesPlayed, 0);
+
+    // Sign back into the exact same account -> values remain 1x (never 2x!)
+    const secondLogin = await playerProfileService.migrateAndLinkGuestAccount(
+      { id: accountRemote.id, email: accountRemote.email },
+      accountRemote
+    );
+    assert.strictEqual(secondLogin.coins, 1850);
+    assert.strictEqual(secondLogin.gems, 45);
+    assert.strictEqual(secondLogin.level, 5);
+    assert.strictEqual(secondLogin.currentXp, 220);
+    assert.strictEqual(secondLogin.stats.gamesPlayed, 8);
+    assert.strictEqual(secondLogin.stats.wins, 6);
+    assert.strictEqual(secondLogin.stats.losses, 2);
+    assert.strictEqual(secondLogin.stats.winStreak, 4);
+    assert.strictEqual(secondLogin.stats.bestStreak, 6);
+  });
+
+  it('switching from Account A to Account B isolates stats, currencies, avatars, and inventory completely', async () => {
+    const accountA = {
+      id: 'account_alpha_001',
+      email: 'alpha@rivalcard.com',
+      nickname: 'AlphaRich',
+      avatar_id: 'dragon',
+      unlocked_avatars: ['fox', 'bot', 'dragon', 'champ'],
+      level: 12,
+      current_xp: 900,
+      xp_to_next_level: 1200,
+      coins: 9900,
+      gems: 250,
+      games_played: 50,
+      wins: 40,
+      losses: 10,
+      win_streak: 8,
+      best_streak: 14,
+      rival_calls: 22,
+      unlocked_items: ['card_back_classic', 'card_back_golden'],
+      updated_at: '2026-12-01T10:00:00.000Z',
+    };
+
+    const accountBExisting = {
+      id: 'account_beta_002',
+      email: 'beta@rivalcard.com',
+      nickname: 'BetaFresh',
+      avatar_id: 'fox',
+      unlocked_avatars: ['fox', 'bot'],
+      level: 2,
+      current_xp: 40,
+      xp_to_next_level: 200,
+      coins: 310,
+      gems: 15,
+      games_played: 3,
+      wins: 1,
+      losses: 2,
+      win_streak: 0,
+      best_streak: 1,
+      rival_calls: 0,
+      unlocked_items: ['card_back_classic'],
+      updated_at: '2026-12-01T10:05:00.000Z',
+    };
+
+    // Sign into rich Account A
+    const loggedA = await playerProfileService.migrateAndLinkGuestAccount(
+      { id: accountA.id, email: accountA.email },
+      accountA
+    );
+    assert.strictEqual(loggedA.coins, 9900);
+    assert.strictEqual(loggedA.stats.wins, 40);
+
+    // Sign out of Account A and sign into Account B (existing row)
+    await playerProfileService.signOut();
+    const loggedB = await playerProfileService.migrateAndLinkGuestAccount(
+      { id: accountBExisting.id, email: accountBExisting.email },
+      accountBExisting
+    );
+
+    assert.strictEqual(loggedB.id, accountBExisting.id);
+    assert.strictEqual(loggedB.nickname, 'BetaFresh');
+    assert.strictEqual(loggedB.coins, 310, 'Account B must never inherit Account A coins');
+    assert.strictEqual(loggedB.gems, 15, 'Account B must never inherit Account A gems');
+    assert.strictEqual(loggedB.level, 2, 'Account B must never inherit Account A level');
+    assert.strictEqual(loggedB.stats.gamesPlayed, 3);
+    assert.strictEqual(loggedB.stats.wins, 1);
+    assert.strictEqual(loggedB.stats.bestStreak, 1);
+    assert.deepStrictEqual(loggedB.unlockedAvatars, ['fox', 'bot']);
+
+    // Sign out of Account B and sign into brand-new Account C (no remote row yet)
+    await playerProfileService.signOut();
+    const loggedC = await playerProfileService.migrateAndLinkGuestAccount(
+      { id: 'account_gamma_003', email: 'gamma@rivalcard.com', user_metadata: { full_name: 'GammaNew' } },
+      null
+    );
+    assert.strictEqual(loggedC.coins, 250);
+    assert.strictEqual(loggedC.gems, 10);
+    assert.strictEqual(loggedC.level, 1);
+    assert.strictEqual(loggedC.stats.gamesPlayed, 0);
+    assert.strictEqual(loggedC.stats.wins, 0);
+    assert.deepStrictEqual(loggedC.unlockedAvatars, ['fox', 'bot']);
+  });
+
+  it('replaying the same matchId across recordMatchResult and awardMatchRewards is strictly idempotent across reloads', async () => {
+    const matchId = 'qm_replay_guard_42';
+
+    const statsFirst = await playerProfileService.recordMatchResult(true, {
+      matchId,
+      rivalCalls: 2,
+    });
+    const rewardFirst = await playerProfileService.awardMatchRewards(true, 9, 'online_ranked', {
+      matchId,
+    });
+    assert.strictEqual(statsFirst.stats.gamesPlayed, 1);
+    assert.strictEqual(statsFirst.stats.wins, 1);
+    assert.strictEqual(rewardFirst.earnedXp, 100);
+    assert.strictEqual(rewardFirst.earnedCoins, 50);
+
+    const profileAfterFirst = await playerProfileService.getProfile(true);
+    const expectedCoins = profileAfterFirst.coins;
+    const expectedGems = profileAfterFirst.gems;
+    const expectedLevel = profileAfterFirst.level;
+    const expectedXp = profileAfterFirst.currentXp;
+
+    // Replay same matchId again (simulating remount / reload) -> must be strict no-op
+    const statsReplay = await playerProfileService.recordMatchResult(true, {
+      matchId,
+      rivalCalls: 2,
+    });
+    const rewardReplay = await playerProfileService.awardMatchRewards(true, 9, 'online_ranked', {
+      matchId,
+    });
+
+    assert.strictEqual(rewardReplay.earnedXp, 0);
+    assert.strictEqual(rewardReplay.earnedCoins, 0);
+    assert.strictEqual(rewardReplay.bonusCoins, 0);
+    assert.strictEqual(rewardReplay.bonusGems, 0);
+    assert.strictEqual(rewardReplay.leveledUp, false);
+    assert.strictEqual(statsReplay.stats.gamesPlayed, 1);
+    assert.strictEqual(statsReplay.stats.wins, 1);
+    assert.strictEqual(statsReplay.stats.winStreak, 1);
+    assert.strictEqual(statsReplay.stats.rivalCalls, 2);
+
+    const profileAfterReplay = await playerProfileService.getProfile(true);
+    assert.strictEqual(profileAfterReplay.coins, expectedCoins);
+    assert.strictEqual(profileAfterReplay.gems, expectedGems);
+    assert.strictEqual(profileAfterReplay.level, expectedLevel);
+    assert.strictEqual(profileAfterReplay.currentXp, expectedXp);
+  });
+
+  it('disables Android Auto Backup (allowBackup: false) in Expo native configuration', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const appJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'app.json'), 'utf8'));
+    assert.strictEqual(appJson.expo?.android?.allowBackup, false);
   });
 });
