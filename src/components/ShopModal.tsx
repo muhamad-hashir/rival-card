@@ -460,7 +460,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         showToast(result.message);
       }
     } catch {
-      showToast('No ad available right now. Please try again later.');
+      showToast('Ad not available right now. Please try again.');
     } finally {
       setIsWatchingAd(false);
     }
@@ -627,7 +627,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   Watch Ad for +{REWARDED_AD_COIN_PAYOUT} Coins
                 </Text>
                 <Text style={styles.rewardedAdSub} numberOfLines={1}>
-                  {adCooldown.canWatch
+                  {isWatchingAd
+                    ? 'Loading ad...'
+                    : adCooldown.canWatch
                     ? 'Free Coins • Watch a short video'
                     : 'No more ads available for today'}
                 </Text>
@@ -640,7 +642,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               ]}
             >
               {isWatchingAd ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.rewardedAdActionText}>Loading ad...</Text>
+                </View>
               ) : (
                 <Text style={styles.rewardedAdActionText}>
                   {adCooldown.canWatch ? '🪙 +100' : 'DONE'}

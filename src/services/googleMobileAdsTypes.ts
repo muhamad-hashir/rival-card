@@ -24,4 +24,8 @@ export interface MobileAdsModuleLike {
     LOADED: string;
     EARNED_REWARD: string;
   };
+  TestIds?: {
+    REWARDED?: string;
+    INTERSTITIAL?: string;
+  };
 }

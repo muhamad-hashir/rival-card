@@ -292,7 +292,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         hapticsService.cardSnap();
       }
     } catch {
-      setAdFeedbackMessage('No ad available right now. Please try again later.');
+      setAdFeedbackMessage('Ad not available right now. Please try again.');
     } finally {
       setIsWatchingAd(false);
     }
@@ -647,7 +647,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         testID="gameover-watch-ad-btn"
                       >
                         {isWatchingAd ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                              Loading ad...
+                            </Text>
+                          </View>
                         ) : adRewardClaimed ? (
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />

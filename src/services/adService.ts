@@ -34,6 +34,9 @@ export const ENABLE_INTERSTITIAL_ADS = false;
 
 export const REWARDED_AD_COIN_PAYOUT = 100;
 export const POST_MATCH_REWARDED_FALLBACK_MIN_COINS = 25;
+export const REWARDED_WAIT_TIMEOUT_MS = 4000;
+export const REWARDED_RETRY_BACKOFF_MS = [3000, 8000, 20000] as const;
+export const MAX_REWARDED_LOAD_RETRIES = 3;
 export const MAX_SHOP_REWARDED_ADS_PER_DAY = 5;
 export const MAX_POST_MATCH_REWARDED_ADS_PER_DAY = 6;
 export const MAX_REWARDED_ADS_PER_DAY = MAX_SHOP_REWARDED_ADS_PER_DAY;
@@ -296,10 +299,12 @@ export function isDevRuntime(): boolean {
  */
 export function resolveAdUnitId(
   kind: 'rewarded' | 'interstitial',
-  options?: { isDev?: boolean; envValue?: string }
+  options?: { isDev?: boolean; envValue?: string; testIdOverride?: string }
 ): string {
   const isDev = options?.isDev ?? isDevRuntime();
-  const testId = kind === 'rewarded' ? ADMOB_TEST_REWARDED_ID : ADMOB_TEST_INTERSTITIAL_ID;
+  const defaultTestId =
+    kind === 'rewarded' ? ADMOB_TEST_REWARDED_ID : ADMOB_TEST_INTERSTITIAL_ID;
+  const testId = options?.testIdOverride?.trim() || defaultTestId;
   if (isDev) {
     return testId;
   }
@@ -313,7 +318,7 @@ export function resolveAdUnitId(
       : process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID || extra.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID;
 
   const trimmed = typeof rawValue === 'string' ? rawValue.trim() : '';
-  return trimmed.length > 0 ? trimmed : testId;
+  return trimmed.length > 0 ? trimmed : defaultTestId;
 }
 
 export function formatCooldownRemaining(ms: number): string {
@@ -333,9 +338,15 @@ class AdService {
   private initialized = false;
 
   private rewardedAd: AdInstanceLike | null = null;
-  private rewardedLoaded = false;
+  private isRewardedLoaded = false;
   private rewardedLoading = false;
+  private rewardedShowing = false;
+  private rewardedRetryCount = 0;
+  private rewardedRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private rewardedUnsubs: Array<() => void> = [];
+  private rewardedLoadWaiters: Set<(loaded: boolean) => void> = new Set();
+  private onActiveRewardedEarned: (() => void) | null = null;
+  private onActiveRewardedFinish: ((status: 'closed' | 'error') => void) | null = null;
   private activeRewardedPromise: Promise<RewardedAdResult> | null = null;
 
   private interstitialAd: AdInstanceLike | null = null;
@@ -376,11 +387,17 @@ class AdService {
    * Injects a mock `react-native-google-mobile-ads` module for automated unit tests.
    */
   public setMobileAdsModuleForTesting(mod: MobileAdsModuleLike | null): void {
+    this.clearRewardedRetryTimer();
+    this.resolveRewardedLoadWaiters(false);
     this.clearRewardedListeners();
     this.clearInterstitialListeners();
     this.rewardedAd = null;
-    this.rewardedLoaded = false;
+    this.isRewardedLoaded = false;
     this.rewardedLoading = false;
+    this.rewardedShowing = false;
+    this.rewardedRetryCount = 0;
+    this.onActiveRewardedEarned = null;
+    this.onActiveRewardedFinish = null;
     this.interstitialAd = null;
     this.interstitialLoaded = false;
     this.interstitialLoading = false;
@@ -390,6 +407,46 @@ class AdService {
     this.isShowingInterstitial = false;
     this.activeRewardedPromise = null;
     this.moduleOverride = mod;
+  }
+
+  private clearRewardedRetryTimer(): void {
+    if (this.rewardedRetryTimer !== null) {
+      clearTimeout(this.rewardedRetryTimer);
+      this.rewardedRetryTimer = null;
+    }
+  }
+
+  private resolveRewardedLoadWaiters(loaded: boolean): void {
+    if (this.rewardedLoadWaiters.size === 0) return;
+    const waiters = Array.from(this.rewardedLoadWaiters);
+    this.rewardedLoadWaiters.clear();
+    for (const resolve of waiters) {
+      try {
+        resolve(loaded);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private scheduleRewardedRetry(): void {
+    if (this.rewardedRetryTimer !== null) return;
+    if (this.rewardedRetryCount >= MAX_REWARDED_LOAD_RETRIES) return;
+    if (!this.getMobileAdsModule()) return;
+
+    const delayMs =
+      REWARDED_RETRY_BACKOFF_MS[this.rewardedRetryCount] ??
+      REWARDED_RETRY_BACKOFF_MS[REWARDED_RETRY_BACKOFF_MS.length - 1];
+    this.rewardedRetryCount += 1;
+
+    this.rewardedRetryTimer = setTimeout(() => {
+      this.rewardedRetryTimer = null;
+      if (this.isRewardedLoaded || this.rewardedLoading || this.rewardedShowing) {
+        return;
+      }
+      this.loadRewardedAd();
+    }, delayMs);
+    (this.rewardedRetryTimer as any)?.unref?.();
   }
 
   private clearRewardedListeners(): void {
@@ -464,19 +521,24 @@ class AdService {
   }
 
   /**
-   * Preloads the next Rewarded Ad silently in the background.
+   * Creates the singleton RewardedAd instance (if none is loaded/loading) and starts loading immediately.
+   * Tracks `isRewardedLoaded` across `LOADED`, `CLOSED` (with instant next-ad reload),
+   * and `ERROR` (with bounded exponential backoff retries).
    */
-  public preloadRewardedAd(): void {
-    if (this.rewardedLoaded || this.rewardedLoading) return;
+  private loadRewardedAd(): void {
+    if (this.isRewardedLoaded || this.rewardedLoading || this.rewardedShowing) return;
     const adsMod = this.getMobileAdsModule();
     if (!adsMod) return;
 
     try {
+      this.clearRewardedRetryTimer();
       this.clearRewardedListeners();
       this.rewardedLoading = true;
-      this.rewardedLoaded = false;
+      this.isRewardedLoaded = false;
 
-      const unitId = resolveAdUnitId('rewarded');
+      const unitId = resolveAdUnitId('rewarded', {
+        testIdOverride: adsMod.TestIds?.REWARDED,
+      });
       const ad = adsMod.RewardedAd.createForAdRequest(unitId, {
         requestNonPersonalizedAdsOnly: false,
       });
@@ -485,21 +547,93 @@ class AdService {
       const rewardedEvents = adsMod.RewardedAdEventType || FALLBACK_REWARDED_EVENT_TYPES;
       const adEvents = adsMod.AdEventType || FALLBACK_AD_EVENT_TYPES;
 
-      const unsubLoaded = ad.addAdEventListener(rewardedEvents.LOADED, () => {
-        this.rewardedLoaded = true;
+      const handleLoaded = () => {
+        if (this.rewardedAd !== ad) return;
+        this.isRewardedLoaded = true;
         this.rewardedLoading = false;
-      });
-      const unsubError = ad.addAdEventListener(adEvents.ERROR, () => {
-        this.rewardedLoaded = false;
-        this.rewardedLoading = false;
+        this.rewardedRetryCount = 0;
+        this.clearRewardedRetryTimer();
+        this.resolveRewardedLoadWaiters(true);
+      };
+
+      const unsubRewardedLoaded = ad.addAdEventListener(rewardedEvents.LOADED, handleLoaded);
+      this.rewardedUnsubs.push(unsubRewardedLoaded);
+
+      if (adEvents.LOADED && adEvents.LOADED !== rewardedEvents.LOADED) {
+        const unsubGenericLoaded = ad.addAdEventListener(adEvents.LOADED, handleLoaded);
+        this.rewardedUnsubs.push(unsubGenericLoaded);
+      }
+
+      const unsubEarnedReward = ad.addAdEventListener(rewardedEvents.EARNED_REWARD, () => {
+        if (this.rewardedAd !== ad) return;
+        this.onActiveRewardedEarned?.();
       });
 
-      this.rewardedUnsubs.push(unsubLoaded, unsubError);
+      const unsubClosed = ad.addAdEventListener(adEvents.CLOSED, () => {
+        if (this.rewardedAd !== ad) return;
+        this.isRewardedLoaded = false;
+        this.rewardedLoading = false;
+        this.rewardedShowing = false;
+        this.rewardedRetryCount = 0;
+        this.clearRewardedRetryTimer();
+        this.clearRewardedListeners();
+        this.rewardedAd = null;
+
+        const finishShow = this.onActiveRewardedFinish;
+        this.onActiveRewardedFinish = null;
+        this.onActiveRewardedEarned = null;
+
+        // Immediately buffer the next rewarded ad upon close so the next watch is ready
+        this.loadRewardedAd();
+        finishShow?.('closed');
+      });
+
+      const unsubError = ad.addAdEventListener(adEvents.ERROR, () => {
+        if (this.rewardedAd !== ad) return;
+        this.isRewardedLoaded = false;
+        this.rewardedLoading = false;
+        this.rewardedShowing = false;
+        this.clearRewardedListeners();
+        this.rewardedAd = null;
+
+        const finishShow = this.onActiveRewardedFinish;
+        this.onActiveRewardedFinish = null;
+        this.onActiveRewardedEarned = null;
+
+        this.resolveRewardedLoadWaiters(false);
+        this.scheduleRewardedRetry();
+        finishShow?.('error');
+      });
+
+      this.rewardedUnsubs.push(unsubEarnedReward, unsubClosed, unsubError);
       ad.load();
+
+      if (ad.loaded && this.rewardedAd === ad && !this.isRewardedLoaded) {
+        handleLoaded();
+      }
     } catch {
-      this.rewardedLoaded = false;
+      this.isRewardedLoaded = false;
       this.rewardedLoading = false;
+      this.rewardedAd = null;
+      this.resolveRewardedLoadWaiters(false);
+      this.scheduleRewardedRetry();
     }
+  }
+
+  /**
+   * Preloads the next Rewarded Ad silently in the background unless an ad is
+   * already loaded, loading, showing, or waiting on backoff retry.
+   */
+  public preloadRewardedAd(): void {
+    if (
+      this.isRewardedLoaded ||
+      this.rewardedLoading ||
+      this.rewardedShowing ||
+      this.rewardedRetryTimer !== null
+    ) {
+      return;
+    }
+    this.loadRewardedAd();
   }
 
   /**
@@ -542,7 +676,20 @@ class AdService {
   }
 
   public isRewardedAdReady(): boolean {
-    return Boolean(this.rewardedAd && this.rewardedLoaded);
+    if (!this.rewardedAd) return false;
+    if (this.rewardedAd.loaded && !this.isRewardedLoaded) {
+      this.isRewardedLoaded = true;
+      this.rewardedLoading = false;
+    }
+    return this.isRewardedLoaded;
+  }
+
+  public isRewardedAdLoading(): boolean {
+    return this.rewardedLoading;
+  }
+
+  public getRewardedRetryCount(): number {
+    return this.rewardedRetryCount;
   }
 
   public isInterstitialAdReady(): boolean {
@@ -612,42 +759,43 @@ class AdService {
     };
   }
 
-  private waitForRewardedLoad(timeoutMs: number = 3500): Promise<boolean> {
-    if (this.rewardedAd && this.rewardedLoaded) {
+  private waitForRewardedLoad(timeoutMs: number = REWARDED_WAIT_TIMEOUT_MS): Promise<boolean> {
+    if (this.isRewardedAdReady()) {
       return Promise.resolve(true);
     }
 
     const adsMod = this.getMobileAdsModule();
     if (!adsMod) return Promise.resolve(false);
 
-    if (!this.rewardedLoading) {
-      this.preloadRewardedAd();
+    if (!this.rewardedLoading && !this.rewardedShowing) {
+      this.clearRewardedRetryTimer();
+      this.rewardedRetryCount = 0;
+      this.loadRewardedAd();
     }
 
-    const ad = this.rewardedAd;
-    if (!ad) return Promise.resolve(false);
+    if (this.isRewardedAdReady()) {
+      return Promise.resolve(true);
+    }
 
-    const rewardedEvents = adsMod.RewardedAdEventType || FALLBACK_REWARDED_EVENT_TYPES;
-    const adEvents = adsMod.AdEventType || FALLBACK_AD_EVENT_TYPES;
+    if (!this.rewardedAd && !this.rewardedLoading) {
+      return Promise.resolve(false);
+    }
 
     return new Promise<boolean>((resolve) => {
       let settled = false;
-      const finish = (ok: boolean) => {
+      const onWaitResult = (loaded: boolean) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        try {
-          unsubLoad();
-          unsubErr();
-        } catch {
-          // ignore
-        }
-        resolve(ok);
+        this.rewardedLoadWaiters.delete(onWaitResult);
+        resolve(loaded || this.isRewardedAdReady());
       };
 
-      const timer = setTimeout(() => finish(Boolean(this.rewardedLoaded)), timeoutMs);
-      const unsubLoad = ad.addAdEventListener(rewardedEvents.LOADED, () => finish(true));
-      const unsubErr = ad.addAdEventListener(adEvents.ERROR, () => finish(false));
+      const timer = setTimeout(() => {
+        onWaitResult(this.isRewardedAdReady());
+      }, timeoutMs);
+
+      this.rewardedLoadWaiters.add(onWaitResult);
     });
   }
 
@@ -692,14 +840,16 @@ class AdService {
           xpAwarded: 0,
           cooldownStatus,
           reason: 'unavailable',
-          message: 'Ads are not available on this device right now.',
+          message: 'Ad not available right now. Please try again later.',
         };
       }
 
-      const isReady = await this.waitForRewardedLoad(3500);
+      const isReady = await this.waitForRewardedLoad(REWARDED_WAIT_TIMEOUT_MS);
       const ad = this.rewardedAd;
       if (!isReady || !ad) {
-        this.preloadRewardedAd();
+        if (!this.rewardedLoading && !this.rewardedRetryTimer) {
+          this.preloadRewardedAd();
+        }
         return {
           shown: false,
           rewarded: false,
@@ -707,60 +857,57 @@ class AdService {
           xpAwarded: 0,
           cooldownStatus,
           reason: 'unavailable',
-          message: 'No ad ready right now. Check your connection and try again!',
+          message: 'Ad not available right now. Check your connection and try again!',
         };
       }
-
-      const rewardedEvents = adsMod.RewardedAdEventType || FALLBACK_REWARDED_EVENT_TYPES;
-      const adEvents = adsMod.AdEventType || FALLBACK_AD_EVENT_TYPES;
 
       let earnedReward = false;
 
       const outcome = await new Promise<'closed' | 'error'>((resolve) => {
         let settled = false;
-        let unsubReward: (() => void) | null = null;
-        let unsubClosed: (() => void) | null = null;
-        let unsubErr: (() => void) | null = null;
-
         const finish = (status: 'closed' | 'error') => {
           if (settled) return;
           settled = true;
-          try {
-            unsubReward?.();
-            unsubClosed?.();
-            unsubErr?.();
-          } catch {
-            // ignore
-          }
+          this.rewardedShowing = false;
+          this.onActiveRewardedEarned = null;
+          this.onActiveRewardedFinish = null;
           resolve(status);
         };
 
+        this.rewardedShowing = true;
+        this.onActiveRewardedEarned = () => {
+          earnedReward = true;
+        };
+        this.onActiveRewardedFinish = finish;
+
         try {
-          unsubReward = ad.addAdEventListener(rewardedEvents.EARNED_REWARD, () => {
-            earnedReward = true;
-          });
-          unsubClosed = ad.addAdEventListener(adEvents.CLOSED, () => {
-            finish('closed');
-          });
-          unsubErr = ad.addAdEventListener(adEvents.ERROR, () => {
-            finish('error');
-          });
-
-          this.rewardedLoaded = false;
-          this.rewardedAd = null;
-          this.clearRewardedListeners();
-
           Promise.resolve(ad.show()).catch(() => {
+            if (this.rewardedAd === ad) {
+              this.isRewardedLoaded = false;
+              this.rewardedLoading = false;
+              this.clearRewardedListeners();
+              this.rewardedAd = null;
+              this.loadRewardedAd();
+            }
             finish('error');
           });
         } catch {
+          if (this.rewardedAd === ad) {
+            this.isRewardedLoaded = false;
+            this.rewardedLoading = false;
+            this.clearRewardedListeners();
+            this.rewardedAd = null;
+            this.loadRewardedAd();
+          }
           finish('error');
         }
       });
 
       this.restoreImmersiveModeIfAndroid();
-      // Always preload next rewarded ad in background
-      this.preloadRewardedAd();
+      // Guarantee next rewarded ad is buffered even if a custom mock didn't emit CLOSED
+      if (!this.isRewardedLoaded && !this.rewardedLoading && !this.rewardedRetryTimer) {
+        this.loadRewardedAd();
+      }
 
       if (earnedReward) {
         if (placement === 'post_match') {
@@ -1209,11 +1356,17 @@ class AdService {
     await storageRemove(REWARDED_POST_MATCH_TIMESTAMPS_STORAGE_KEY);
     await storageRemove(COMPLETED_MATCHES_AD_STORAGE_KEY);
     await storageRemove(CONSECUTIVE_LOSSES_AD_STORAGE_KEY);
+    this.clearRewardedRetryTimer();
+    this.resolveRewardedLoadWaiters(false);
     this.clearRewardedListeners();
     this.clearInterstitialListeners();
     this.rewardedAd = null;
-    this.rewardedLoaded = false;
+    this.isRewardedLoaded = false;
     this.rewardedLoading = false;
+    this.rewardedShowing = false;
+    this.rewardedRetryCount = 0;
+    this.onActiveRewardedEarned = null;
+    this.onActiveRewardedFinish = null;
     this.interstitialAd = null;
     this.interstitialLoaded = false;
     this.interstitialLoading = false;

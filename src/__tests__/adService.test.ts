@@ -16,12 +16,15 @@ import {
   INTERSTITIAL_MATCH_INTERVAL,
   MAX_POST_MATCH_REWARDED_ADS_PER_DAY,
   MAX_REWARDED_ADS_PER_DAY,
+  MAX_REWARDED_LOAD_RETRIES,
   MAX_SHOP_REWARDED_ADS_PER_DAY,
   MAX_TOTAL_REWARDED_ADS_PER_DAY,
   POST_MATCH_REWARDED_FALLBACK_MIN_COINS,
   resolveMatchAdContext,
   REWARDED_AD_COIN_PAYOUT,
   REWARDED_COOLDOWN_WINDOW_MS,
+  REWARDED_RETRY_BACKOFF_MS,
+  REWARDED_WAIT_TIMEOUT_MS,
   resolveAdUnitId,
   shouldShowPostMatchDoubleRewardButton,
   AdInstanceLike,
@@ -968,5 +971,146 @@ describe('Google AdMob Service (Rewarded +100 Coins & Every-3rd-Match Interstiti
     assert.strictEqual(shopRes.rewarded, true);
     assert.strictEqual(shopRes.coinsAwarded, 100);
     assert.strictEqual(shopRes.xpAwarded, 0);
+  });
+
+  test('Waits up to 4s when buffering on first tap and auto-shows when LOADED arrives', async () => {
+    assert.strictEqual(REWARDED_WAIT_TIMEOUT_MS, 4000);
+
+    let loadAttempt = 0;
+    const mock = createMockAdsModule({
+      onRewardedLoad: (ad) => {
+        loadAttempt += 1;
+        if (loadAttempt === 1) {
+          // Simulate slow network load completing in 80ms after tap
+          setTimeout(() => {
+            ad.loaded = true;
+            ad.emit('loaded');
+          }, 80);
+        } else {
+          // Next ad loaded immediately inside CLOSED handler
+          ad.loaded = true;
+          ad.emit('rewarded_loaded', { type: 'coins', amount: 100 });
+        }
+      },
+    });
+    adService.setMobileAdsModuleForTesting(mock.mod);
+    await adService.initialize();
+
+    // Still buffering right after startup -> calling preload again does NOT spam a duplicate request
+    assert.strictEqual(adService.isRewardedAdReady(), false);
+    assert.strictEqual(adService.isRewardedAdLoading(), true);
+    adService.preloadRewardedAd();
+    assert.strictEqual(mock.createdRewarded.length, 1);
+
+    // Tapping Watch Ad while still buffering waits briefly and auto-shows instead of failing!
+    const result = await adService.showRewardedAdForCoins('shop', 3_000_000);
+    assert.strictEqual(result.shown, true);
+    assert.strictEqual(result.rewarded, true);
+    assert.strictEqual(result.coinsAwarded, 100);
+    assert.strictEqual(mock.createdRewarded[0].showCalls, 1);
+
+    // Inside CLOSED handler, next rewarded ad was immediately buffered
+    assert.strictEqual(mock.createdRewarded.length, 2);
+    assert.strictEqual(adService.isRewardedAdReady(), true);
+  });
+
+  test('Retries ERROR with bounded exponential backoff (3s -> 8s -> 20s, max 3 retries) without spamming', async () => {
+    assert.deepStrictEqual([...REWARDED_RETRY_BACKOFF_MS], [3000, 8000, 20000]);
+    assert.strictEqual(MAX_REWARDED_LOAD_RETRIES, 3);
+
+    const scheduledDelays: number[] = [];
+    const originalSetTimeout = global.setTimeout;
+    const originalClearTimeout = global.clearTimeout;
+    const queuedCallbacks: Array<() => void> = [];
+    let nextTimerId = 1000;
+
+    (global as any).setTimeout = ((fn: (...args: any[]) => void, ms?: number) => {
+      if (typeof ms === 'number' && ms >= 3000) {
+        scheduledDelays.push(ms);
+        const id = nextTimerId++;
+        queuedCallbacks.push(() => fn());
+        return {
+          id,
+          unref() {},
+        };
+      }
+      return originalSetTimeout(fn, ms);
+    }) as any;
+
+    (global as any).clearTimeout = ((handle: any) => {
+      if (handle && typeof handle === 'object' && 'id' in handle) {
+        return;
+      }
+      return originalClearTimeout(handle);
+    }) as any;
+
+    try {
+      const mock = createMockAdsModule({
+        onRewardedLoad: (ad) => {
+          ad.loaded = false;
+          ad.emit('error', new Error('No fill'));
+        },
+      });
+      adService.setMobileAdsModuleForTesting(mock.mod);
+      await adService.initialize();
+
+      // Initial startup error -> retry #1 scheduled at 3000ms
+      assert.strictEqual(mock.createdRewarded.length, 1);
+      assert.deepStrictEqual(scheduledDelays, [3000]);
+      assert.strictEqual(adService.getRewardedRetryCount(), 1);
+
+      // Extra preloadRewardedAd() while backoff timer is active does NOT spam requests
+      adService.preloadRewardedAd();
+      assert.strictEqual(mock.createdRewarded.length, 1);
+
+      // Fire retry #1 (3s) -> fails -> schedules retry #2 at 8000ms
+      queuedCallbacks.shift()?.();
+      assert.strictEqual(mock.createdRewarded.length, 2);
+      assert.deepStrictEqual(scheduledDelays, [3000, 8000]);
+
+      // Fire retry #2 (8s) -> fails -> schedules retry #3 at 20000ms
+      queuedCallbacks.shift()?.();
+      assert.strictEqual(mock.createdRewarded.length, 3);
+      assert.deepStrictEqual(scheduledDelays, [3000, 8000, 20000]);
+
+      // Fire retry #3 (20s) -> fails -> stops retrying after MAX_REWARDED_LOAD_RETRIES (3)
+      queuedCallbacks.shift()?.();
+      assert.strictEqual(mock.createdRewarded.length, 4);
+      assert.deepStrictEqual(scheduledDelays, [3000, 8000, 20000]);
+      assert.strictEqual(queuedCallbacks.length, 0);
+    } finally {
+      global.setTimeout = originalSetTimeout;
+      global.clearTimeout = originalClearTimeout;
+    }
+  });
+
+  test('Watch Ad buttons in ShopModal and GameOverModal render Loading ad... state and real prod IDs resolve cleanly', () => {
+    const shopSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ShopModal.tsx'),
+      'utf8'
+    );
+    const gameOverSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/GameOverModal.tsx'),
+      'utf8'
+    );
+    assert.ok(shopSrc.includes('Loading ad...'));
+    assert.ok(gameOverSrc.includes('Loading ad...'));
+
+    // Dev builds use TestIds.REWARDED, production uses real EXPO_PUBLIC_ADMOB_REWARDED_ID
+    assert.strictEqual(
+      resolveAdUnitId('rewarded', {
+        isDev: true,
+        envValue: 'ca-app-pub-2471423806771743/4596643446',
+        testIdOverride: ADMOB_TEST_REWARDED_ID,
+      }),
+      ADMOB_TEST_REWARDED_ID
+    );
+    assert.strictEqual(
+      resolveAdUnitId('rewarded', {
+        isDev: false,
+        envValue: 'ca-app-pub-2471423806771743/4596643446',
+      }),
+      'ca-app-pub-2471423806771743/4596643446'
+    );
   });
 });
