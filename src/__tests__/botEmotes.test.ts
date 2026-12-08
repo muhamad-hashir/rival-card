@@ -321,4 +321,19 @@ describe('Bot Situational Emoji Reactions Engine', () => {
     assert.strictEqual(getBotEmoteDelayMs(() => 0), 900);
     assert.strictEqual(getBotEmoteDelayMs(() => 0.9999), 2200);
   });
+
+  test('TauntBar toast separates sender truncation from untruncated emoji glyph bounds', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const tauntSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/TauntBar.tsx'),
+      'utf8'
+    );
+
+    assert.match(tauntSrc, /minWidth:\s*260/);
+    assert.match(tauntSrc, /toastEchoEmoji[\s\S]*flexShrink:\s*0/);
+    assert.match(tauntSrc, /toastEchoEmoji[\s\S]*minWidth:\s*22/);
+    assert.match(tauntSrc, /\{resolvedEmoji\}/);
+    assert.ok(!tauntSrc.includes('adjustsFontSizeToFit'));
+  });
 });

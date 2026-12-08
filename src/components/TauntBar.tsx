@@ -94,6 +94,14 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = React.memo(({
   if (!activeTaunt) return null;
 
   const matchedPlayer = players?.find((p) => p.id === activeTaunt.senderId);
+  const resolvedEmoji =
+    typeof activeTaunt.emoji === 'string' && activeTaunt.emoji.trim().length > 0
+      ? activeTaunt.emoji.trim()
+      : '💬';
+  const resolvedSender =
+    typeof activeTaunt.senderName === 'string' && activeTaunt.senderName.trim().length > 0
+      ? activeTaunt.senderName.trim()
+      : 'Player';
 
   const pill = (
     <Animated.View
@@ -108,12 +116,24 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = React.memo(({
     >
       <AvatarIcon
         avatarId={activeTaunt.senderAvatarId || matchedPlayer?.avatarId}
-        size={stacked ? 26 : 32}
+        size={stacked ? 24 : 30}
       />
-      <Text style={styles.toastText} numberOfLines={1}>
-        <Text style={styles.toastSender}>{activeTaunt.senderName}</Text>
-        <Text style={styles.toastSeparator}> • </Text>
-        <Text style={styles.toastEchoEmoji}>{activeTaunt.emoji}</Text>
+      <Text
+        style={[styles.toastText, styles.toastSender, stacked && styles.toastSenderCompact]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        allowFontScaling={false}
+      >
+        {resolvedSender}
+      </Text>
+      <Text style={styles.toastSeparator} allowFontScaling={false}>
+        •
+      </Text>
+      <Text
+        style={[styles.toastEchoEmoji, stacked && styles.toastEchoEmojiCompact]}
+        allowFontScaling={false}
+      >
+        {resolvedEmoji}
       </Text>
     </Animated.View>
   );
@@ -402,6 +422,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: TAUNT_TOAST_TOP_OFFSET,
     right: 0,
+    minWidth: 260,
     alignItems: 'flex-end',
     gap: 5,
     zIndex: 9999,
@@ -414,6 +435,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.94)',
     paddingHorizontal: 14,
     paddingVertical: 7,
+    gap: 6,
     borderRadius: 999,
     borderWidth: 2,
     borderColor: '#FBBF24',
@@ -425,10 +447,10 @@ const styles = StyleSheet.create({
   },
   floatingToastCompact: {
     alignSelf: 'flex-end',
-    maxWidth: 220,
+    maxWidth: 260,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    gap: 6,
+    gap: 5,
   },
   toastEmojiBubble: {
     width: 26,
@@ -454,13 +476,29 @@ const styles = StyleSheet.create({
   toastSender: {
     ...FONT_CARTOON_HEAVY,
     color: '#FDE68A',
+    maxWidth: 180,
+  },
+  toastSenderCompact: {
+    maxWidth: 135,
   },
   toastSeparator: {
     color: '#94A3B8',
     fontWeight: '700',
+    flexShrink: 0,
   },
   toastEchoEmoji: {
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 20,
+    minWidth: 22,
+    paddingHorizontal: 2,
+    textAlign: 'center',
+    flexShrink: 0,
+  },
+  toastEchoEmojiCompact: {
+    fontSize: 15,
+    lineHeight: 20,
+    minWidth: 22,
+    paddingHorizontal: 2,
   },
   toggleButton: {
     flexDirection: 'row',

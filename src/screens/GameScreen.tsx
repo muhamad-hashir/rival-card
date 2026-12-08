@@ -365,6 +365,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const normalizedTaunt: TauntMessage = {
       ...taunt,
       id: taunt.id || `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      emoji:
+        typeof taunt.emoji === 'string' && taunt.emoji.trim().length > 0
+          ? taunt.emoji.trim()
+          : '💬',
+      senderName:
+        typeof taunt.senderName === 'string' && taunt.senderName.trim().length > 0
+          ? taunt.senderName.trim()
+          : 'Player',
     };
     setTauntQueue((prev) => {
       const combined = [...prev.filter((item) => item.id !== normalizedTaunt.id), normalizedTaunt];
