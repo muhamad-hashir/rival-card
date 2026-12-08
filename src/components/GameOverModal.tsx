@@ -8,6 +8,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import type { GameMode, Player, SeriesState, TimeoutStandingBreakdown } from '../types';
 import { Ionicons } from '@expo/vector-icons';
@@ -105,6 +106,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onSelectPreset,
   onMainMenu,
 }) => {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isLandscape = screenWidth > screenHeight;
+  const dialogWidth = isLandscape ? Math.min(screenWidth - 36, 700) : 400;
+
   // Step 1: "Victory & Standings" | Step 2: "Rewards & Level Up"
   const [step, setStep] = useState<1 | 2>(1);
   const [scorecardHoldRemainingMs, setScorecardHoldRemainingMs] = useState<number>(0);
@@ -311,11 +316,22 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <View style={styles.dialogCard}>
+      <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
+        <View
+          style={[
+            styles.dialogCard,
+            {
+              maxWidth: dialogWidth,
+              maxHeight: isLandscape ? '94%' : '90%',
+            },
+          ]}
+        >
           <ScrollView
             style={styles.modalScroll}
-            contentContainerStyle={styles.modalScrollContent}
+            contentContainerStyle={[
+              styles.modalScrollContent,
+              isLandscape && { paddingHorizontal: 14, paddingVertical: 10 },
+            ]}
             showsVerticalScrollIndicator={false}
             bounces={false}
           >
@@ -323,181 +339,197 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             {/* SCREEN 1: VICTORY & STANDINGS                            */}
             {/* ========================================================= */}
             {step === 1 && (
-              <View style={styles.stepContentWrapper}>
-                {/* Trophy Section */}
-                <View style={styles.trophyWrapper}>
+              <View style={isLandscape ? styles.landscapeColumns : styles.stepContentWrapper}>
+                <View style={isLandscape ? styles.landscapeLeftPane : styles.stepHeaderPane}>
+                  {/* Trophy Section */}
+                  <View style={[styles.trophyWrapper, isLandscape && { width: 52, height: 52 }]}>
+                    <View
+                      style={[
+                        styles.trophyCircle,
+                        isLandscape && { width: 50, height: 50, borderRadius: 25 },
+                        isLocalWinner ? styles.trophyCircleVictory : styles.trophyCircleDefeat,
+                      ]}
+                    >
+                      {isLocalWinner ? (
+                        <StatIcon name="trophy" size={isLandscape ? 28 : 32} framed={false} />
+                      ) : (
+                        <StatIcon name="shield" size={isLandscape ? 28 : 32} framed={false} />
+                      )}
+                    </View>
+                  </View>
+
+                  {/* Banner Tag: TIME'S UP! or VICTORY! / DEFEAT */}
                   <View
                     style={[
-                      styles.trophyCircle,
-                      isLocalWinner ? styles.trophyCircleVictory : styles.trophyCircleDefeat,
-                    ]}
-                  >
-                    {isLocalWinner ? (
-                      <StatIcon name="trophy" size={32} framed={false} />
-                    ) : (
-                      <StatIcon name="shield" size={32} framed={false} />
-                    )}
-                  </View>
-                </View>
-
-                {/* Banner Tag: TIME'S UP! or VICTORY! / DEFEAT */}
-                <View
-                  style={[
-                    styles.bannerTagContainer,
-                    endedByTimeout
-                      ? styles.bannerTagTimeout
-                      : isLocalWinner
-                      ? styles.bannerTagVictory
-                      : styles.bannerTagDefeat,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.bannerTagText,
+                      styles.bannerTagContainer,
                       endedByTimeout
-                        ? styles.bannerTagTextTimeout
+                        ? styles.bannerTagTimeout
                         : isLocalWinner
-                        ? styles.bannerTagTextVictory
-                        : styles.bannerTagTextDefeat,
+                        ? styles.bannerTagVictory
+                        : styles.bannerTagDefeat,
                     ]}
                   >
-                    {endedByTimeout
-                      ? `TIME'S UP! • ${isLocalWinner ? 'VICTORY' : 'DEFEAT'}`
-                      : seriesStatusLabel
-                      ? `${seriesStatusLabel.toUpperCase()} • ${isLocalWinner ? 'VICTORY' : 'DEFEAT'}`
-                      : isLocalWinner
-                      ? 'VICTORY!'
-                      : 'DEFEAT'}
+                    <Text
+                      style={[
+                        styles.bannerTagText,
+                        endedByTimeout
+                          ? styles.bannerTagTextTimeout
+                          : isLocalWinner
+                          ? styles.bannerTagTextVictory
+                          : styles.bannerTagTextDefeat,
+                      ]}
+                    >
+                      {endedByTimeout
+                        ? `TIME'S UP! • ${isLocalWinner ? 'VICTORY' : 'DEFEAT'}`
+                        : seriesStatusLabel
+                        ? `${seriesStatusLabel.toUpperCase()} • ${isLocalWinner ? 'VICTORY' : 'DEFEAT'}`
+                        : isLocalWinner
+                        ? 'VICTORY!'
+                        : 'DEFEAT'}
+                    </Text>
+                  </View>
+
+                  {/* Main Headline */}
+                  <Text style={[styles.headline, isLandscape && { fontSize: 18 }]}>
+                    {isLocalWinner ? 'You Won!' : `${winner.name} Won!`}
+                  </Text>
+
+                  {/* Outcome Subtitle */}
+                  <Text style={[styles.subtitle, isLandscape && { marginBottom: 4 }]}>
+                    {step1Subtitle}
                   </Text>
                 </View>
 
-                {/* Main Headline */}
-                <Text style={styles.headline}>
-                  {isLocalWinner ? 'You Won!' : `${winner.name} Won!`}
-                </Text>
+                <View style={isLandscape ? styles.landscapeRightPane : styles.stepBodyPane}>
+                  {/* Final Standings / Leaderboard Card */}
+                  <View style={[styles.statsContainer, isLandscape && { padding: 8, marginBottom: 6 }]}>
+                    <Text style={[styles.statsHeader, isLandscape && { marginBottom: 4 }]}>
+                      {endedByTimeout ? "TIME'S UP STANDINGS" : 'FINAL STANDINGS'}
+                    </Text>
+                    {sortedPlayers.map((p, index) => {
+                      const isWinner = p.id === winner.id;
+                      const isLocalPlayer = localPlayerId ? p.id === localPlayerId : p.id === 'p1';
+                      const isAlreadyNamedYou = p.name.trim().toLowerCase() === 'you';
+                      const displayName = isAlreadyNamedYou
+                        ? 'You'
+                        : isLocalPlayer
+                        ? `${p.name} (You)`
+                        : p.name;
+                      const tieBreakerNote = endedByTimeout
+                        ? getTimeoutTieBreakerNote(p.id, timeoutStandings)
+                        : null;
+                      const hasLeftRoom =
+                        departedPlayerIds.includes(p.id) ||
+                        seriesState?.playerStats?.[p.id]?.isActive === false;
+                      const pCardLabel = p.hand.length === 1 ? 'card' : 'cards';
 
-                {/* Outcome Subtitle */}
-                <Text style={styles.subtitle}>{step1Subtitle}</Text>
-
-                {/* Final Standings / Leaderboard Card */}
-                <View style={styles.statsContainer}>
-                  <Text style={styles.statsHeader}>
-                    {endedByTimeout ? "TIME'S UP STANDINGS" : 'FINAL STANDINGS'}
-                  </Text>
-                  {sortedPlayers.map((p, index) => {
-                    const isWinner = p.id === winner.id;
-                    const isLocalPlayer = localPlayerId ? p.id === localPlayerId : p.id === 'p1';
-                    const isAlreadyNamedYou = p.name.trim().toLowerCase() === 'you';
-                    const displayName = isAlreadyNamedYou
-                      ? 'You'
-                      : isLocalPlayer
-                      ? `${p.name} (You)`
-                      : p.name;
-                    const tieBreakerNote = endedByTimeout
-                      ? getTimeoutTieBreakerNote(p.id, timeoutStandings)
-                      : null;
-                    const hasLeftRoom =
-                      departedPlayerIds.includes(p.id) ||
-                      seriesState?.playerStats?.[p.id]?.isActive === false;
-                    const pCardLabel = p.hand.length === 1 ? 'card' : 'cards';
-
-                    return (
-                      <View
-                        key={p.id}
-                        style={[
-                          styles.playerRow,
-                          isWinner && styles.winnerPlayerRow,
-                          !isWinner && isLocalPlayer && styles.localPlayerRow,
-                        ]}
-                      >
-                        {/* Column 1: Rank */}
-                        <View style={styles.rankColumn}>
-                          <Text style={[styles.rankText, isWinner && styles.winnerRankText]}>
-                            {getOrdinalRank(index)}
-                          </Text>
-                        </View>
-
-                        {/* Column 2: Player Avatar & Name */}
-                        <View style={styles.playerInfoColumn}>
-                          {Boolean(p.avatarId) && (
-                            <AvatarIcon avatarId={p.avatarId} size={34} showCircle />
-                          )}
-                          <View style={styles.playerNameStack}>
-                            <Text
-                              style={[
-                                styles.playerRowName,
-                                isWinner && styles.winnerRowName,
-                                !isWinner && isLocalPlayer && styles.localPlayerRowName,
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {displayName}
+                      return (
+                        <View
+                          key={p.id}
+                          style={[
+                            styles.playerRow,
+                            isLandscape && { paddingVertical: 3.5 },
+                            isWinner && styles.winnerPlayerRow,
+                            !isWinner && isLocalPlayer && styles.localPlayerRow,
+                          ]}
+                        >
+                          {/* Column 1: Rank */}
+                          <View style={styles.rankColumn}>
+                            <Text style={[styles.rankText, isWinner && styles.winnerRankText]}>
+                              {getOrdinalRank(index)}
                             </Text>
-                            {hasLeftRoom && (
-                              <View style={styles.leftRoomBadge}>
-                                <Text style={styles.leftRoomBadgeText}>Left Room</Text>
+                          </View>
+
+                          {/* Column 2: Player Avatar & Name */}
+                          <View style={styles.playerInfoColumn}>
+                            {Boolean(p.avatarId) && (
+                              <AvatarIcon
+                                avatarId={p.avatarId}
+                                size={isLandscape ? 28 : 34}
+                                showCircle
+                              />
+                            )}
+                            <View style={styles.playerNameStack}>
+                              <Text
+                                style={[
+                                  styles.playerRowName,
+                                  isWinner && styles.winnerRowName,
+                                  !isWinner && isLocalPlayer && styles.localPlayerRowName,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {displayName}
+                              </Text>
+                              {hasLeftRoom && (
+                                <View style={styles.leftRoomBadge}>
+                                  <Text style={styles.leftRoomBadgeText}>Left Room</Text>
+                                </View>
+                              )}
+                            </View>
+                          </View>
+
+                          {/* Column 3: Remaining Cards / Tie-Breaker Note / Winner Badge */}
+                          <View style={styles.cardCountColumn}>
+                            {isWinner ? (
+                              <View style={styles.winnerBadge}>
+                                <Text style={styles.winnerBadgeText}>
+                                  {endedByTimeout
+                                    ? `1ST • ${p.hand.length} ${pCardLabel}`
+                                    : '1ST • WINNER'}
+                                </Text>
                               </View>
+                            ) : (
+                              <Text style={styles.playerRowCount}>
+                                {p.hand.length} {pCardLabel} left
+                              </Text>
+                            )}
+                            {Boolean(tieBreakerNote) && (
+                              <Text style={styles.tieBreakerMeta}>{tieBreakerNote}</Text>
                             )}
                           </View>
                         </View>
-
-                        {/* Column 3: Remaining Cards / Tie-Breaker Note / Winner Badge */}
-                        <View style={styles.cardCountColumn}>
-                          {isWinner ? (
-                            <View style={styles.winnerBadge}>
-                              <Text style={styles.winnerBadgeText}>
-                                {endedByTimeout
-                                  ? `1ST • ${p.hand.length} ${pCardLabel}`
-                                  : '1ST • WINNER'}
-                              </Text>
-                            </View>
-                          ) : (
-                            <Text style={styles.playerRowCount}>
-                              {p.hand.length} {pCardLabel} left
-                            </Text>
-                          )}
-                          {Boolean(tieBreakerNote) && (
-                            <Text style={styles.tieBreakerMeta}>{tieBreakerNote}</Text>
-                          )}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-
-                {/* Visible Room Scorecard minimum-display countdown & progress bar */}
-                {isScorecardHoldLocked && (
-                  <View style={styles.scorecardHoldBox} testID="gameover-scorecard-hold-banner">
-                    <Text style={styles.scorecardHoldText}>
-                      Room Scorecard • Match Rewards in {scorecardHoldSeconds}s
-                    </Text>
-                    <View style={styles.scorecardHoldTrack}>
-                      <View
-                        style={[styles.scorecardHoldFill, { width: `${scorecardHoldProgressPct}%` }]}
-                      />
-                    </View>
+                      );
+                    })}
                   </View>
-                )}
 
-                {/* Primary Action Button: Emerald Green "Continue ➔" */}
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  disabled={isScorecardHoldLocked}
-                  onPress={handleContinueToStep2}
-                  style={[styles.continueBtn, isScorecardHoldLocked && styles.continueBtnDisabled]}
-                  accessibilityState={{ disabled: isScorecardHoldLocked }}
-                >
-                  {isScorecardHoldLocked ? (
-                    <Text style={styles.continueBtnText}>
-                      {`Continue in ${scorecardHoldSeconds}s...`}
-                    </Text>
-                  ) : (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={styles.continueBtnText}>Continue</Text>
-                      <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+                  {/* Visible Room Scorecard minimum-display countdown & progress bar */}
+                  {isScorecardHoldLocked && (
+                    <View style={[styles.scorecardHoldBox, isLandscape && { marginTop: 4, paddingVertical: 6 }]} testID="gameover-scorecard-hold-banner">
+                      <Text style={styles.scorecardHoldText}>
+                        Room Scorecard • Match Rewards in {scorecardHoldSeconds}s
+                      </Text>
+                      <View style={styles.scorecardHoldTrack}>
+                        <View
+                          style={[styles.scorecardHoldFill, { width: `${scorecardHoldProgressPct}%` }]}
+                        />
+                      </View>
                     </View>
                   )}
-                </TouchableOpacity>
+
+                  {/* Primary Action Button: Emerald Green "Continue ➔" */}
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    disabled={isScorecardHoldLocked}
+                    onPress={handleContinueToStep2}
+                    style={[
+                      styles.continueBtn,
+                      isLandscape && { paddingVertical: 10, marginTop: 4 },
+                      isScorecardHoldLocked && styles.continueBtnDisabled,
+                    ]}
+                    accessibilityState={{ disabled: isScorecardHoldLocked }}
+                  >
+                    {isScorecardHoldLocked ? (
+                      <Text style={styles.continueBtnText}>
+                        {`Continue in ${scorecardHoldSeconds}s...`}
+                      </Text>
+                    ) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={styles.continueBtnText}>Continue</Text>
+                        <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
 
@@ -505,265 +537,294 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             {/* SCREEN 2: REWARDS & LEVEL UP                             */}
             {/* ========================================================= */}
             {step === 2 && (
-              <View style={styles.stepContentWrapper}>
-                {/* Step indicator pill */}
-                <View style={styles.stepPill}>
-                  <Text style={styles.stepPillText}>STEP 2 OF 2</Text>
-                </View>
-
-                {/* Celebratory Icon */}
-                <View style={styles.rewardsIconCircle}>
-                  <CurrencyIcon type="chest" size={44} />
-                </View>
-
-                {/* Screen 2 Header */}
-                <Text style={styles.headline}>MATCH REWARDS</Text>
-                <Text style={styles.subtitle}>
-                  {isLocalWinner
-                    ? 'Victory rewards added to your profile!'
-                    : 'Match rewards earned! Keep playing to level up.'}
-                </Text>
-
-                {/* Dual XP and Coins Summary Badges */}
-                <View style={styles.rewardsSummaryRow}>
-                  {/* XP Summary Badge */}
-                  <View style={styles.rewardSummaryBadgeXp}>
-                    <CurrencyIcon type="xp" size={32} />
-                    <Text style={styles.rewardSummaryValue}>+{earnedXp} XP</Text>
-                    <Text style={styles.rewardSummaryLabel}>XP EARNED</Text>
+              <View style={isLandscape ? styles.landscapeColumns : styles.stepContentWrapper}>
+                <View style={isLandscape ? styles.landscapeLeftPane : styles.stepHeaderPane}>
+                  {/* Step indicator pill */}
+                  <View style={[styles.stepPill, isLandscape && { marginBottom: 4 }]}>
+                    <Text style={styles.stepPillText}>STEP 2 OF 2</Text>
                   </View>
 
-                  {/* Coins Summary Badge */}
-                  <View style={styles.rewardSummaryBadgeCoin}>
-                    <Text style={{ fontSize: 26, lineHeight: 30 }}>🪙</Text>
-                    <Text style={styles.rewardSummaryValue}>+{earnedCoins} Coins</Text>
-                    <Text style={styles.rewardSummaryLabel}>COINS EARNED</Text>
+                  {/* Celebratory Icon */}
+                  <View
+                    style={[
+                      styles.rewardsIconCircle,
+                      isLandscape && { width: 50, height: 50, borderRadius: 25, marginBottom: 4 },
+                    ]}
+                  >
+                    <CurrencyIcon type="chest" size={isLandscape ? 32 : 44} />
                   </View>
-                </View>
 
-                {/* Level Progress Bar Card */}
-                <View style={styles.levelProgressCard}>
-                  <View style={styles.levelProgressHeader}>
-                    <Text style={styles.levelProgressLevelText}>Level {displayLevel}</Text>
-                    <Text style={styles.levelProgressXpText}>
-                      {displayCurrentXp} / {displayXpToNextLevel} XP
-                    </Text>
-                  </View>
-                  <View style={styles.levelProgressBarTrack}>
-                    <View
-                      style={[
-                        styles.levelProgressBarFill,
-                        { width: `${progressPct}%` },
-                      ]}
-                    />
-                  </View>
-                  <Text style={styles.levelProgressFootnote}>
-                    {progressPct}% towards Level {displayLevel + 1}
+                  {/* Screen 2 Header */}
+                  <Text style={[styles.headline, isLandscape && { fontSize: 18 }]}>MATCH REWARDS</Text>
+                  <Text style={[styles.subtitle, isLandscape && { marginBottom: 6 }]}>
+                    {isLocalWinner
+                      ? 'Victory rewards added to your profile!'
+                      : 'Match rewards earned! Keep playing to level up.'}
                   </Text>
+
+                  {/* Dual XP and Coins Summary Badges */}
+                  <View style={[styles.rewardsSummaryRow, isLandscape && { marginBottom: 4, gap: 8 }]}>
+                    {/* XP Summary Badge */}
+                    <View style={[styles.rewardSummaryBadgeXp, isLandscape && { paddingVertical: 7 }]}>
+                      <CurrencyIcon type="xp" size={isLandscape ? 24 : 32} />
+                      <Text style={[styles.rewardSummaryValue, isLandscape && { fontSize: 14 }]}>
+                        +{earnedXp} XP
+                      </Text>
+                      <Text style={styles.rewardSummaryLabel}>XP EARNED</Text>
+                    </View>
+
+                    {/* Coins Summary Badge */}
+                    <View style={[styles.rewardSummaryBadgeCoin, isLandscape && { paddingVertical: 7 }]}>
+                      <Text style={{ fontSize: isLandscape ? 20 : 26, lineHeight: isLandscape ? 24 : 30 }}>
+                        🪙
+                      </Text>
+                      <Text style={[styles.rewardSummaryValue, isLandscape && { fontSize: 14 }]}>
+                        +{earnedCoins} Coins
+                      </Text>
+                      <Text style={styles.rewardSummaryLabel}>COINS EARNED</Text>
+                    </View>
+                  </View>
                 </View>
 
-                {/* Celebratory Level Up Card (if leveled up) */}
-                {didLevelUp && (
-                  <View style={styles.levelUpCard}>
-                    <View style={styles.levelUpCardHeader}>
-                      <Text style={styles.levelUpTitle}>LEVEL UP!</Text>
-                    </View>
-                    <Text style={styles.levelUpSubtitle}>
-                      Reached Level {displayLevel}!
-                    </Text>
-                    <View style={styles.levelUpBonusBadge}>
-                      <Text style={styles.levelUpBonusText}>
-                        Bonus: +{totalLevelUpBonusCoins} Coins • +{totalLevelUpBonusGems} Gems
+                <View style={isLandscape ? styles.landscapeRightPane : styles.stepBodyPane}>
+                  {/* Level Progress Bar Card */}
+                  <View style={[styles.levelProgressCard, isLandscape && { padding: 8, marginBottom: 6 }]}>
+                    <View style={styles.levelProgressHeader}>
+                      <Text style={styles.levelProgressLevelText}>Level {displayLevel}</Text>
+                      <Text style={styles.levelProgressXpText}>
+                        {displayCurrentXp} / {displayXpToNextLevel} XP
                       </Text>
                     </View>
-                  </View>
-                )}
-
-                {/* Winners-Only 2x Match Rewards Ad Bonus (max 5/day) */}
-                {canShowDoubleRewards && (
-                  <View style={styles.rewardedAdContainer}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      disabled={isWatchingAd || adRewardClaimed}
-                      onPress={handleWatchRewardedAd}
-                      style={[
-                        styles.rewardedAdBtn,
-                        adRewardClaimed && styles.rewardedAdBtnClaimed,
-                        !adRewardClaimed && !adCooldown.canWatch && styles.rewardedAdBtnCooldown,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Watch Ad for 2x Rewards (+${doubleRewardPreview.bonusCoins} Coins${
-                        doubleRewardPreview.bonusXp > 0
-                          ? `, +${doubleRewardPreview.bonusXp} XP`
-                          : ''
-                      })`}
-                      testID="gameover-watch-ad-btn"
-                    >
-                      {isWatchingAd ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : adRewardClaimed ? (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
-                          <Text style={styles.rewardedAdBtnText}>
-                            {`2x Rewards Claimed! (+${doubleRewardPreview.bonusCoins} Coins${
-                              doubleRewardPreview.bonusXp > 0
-                                ? `, +${doubleRewardPreview.bonusXp} XP`
-                                : ''
-                            })`}
-                          </Text>
-                        </View>
-                      ) : adCooldown.canWatch ? (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Ionicons name="play-circle" size={17} color="#FFFFFF" />
-                          <Text style={styles.rewardedAdBtnText}>
-                            {`Watch Ad • 2x Rewards (+${doubleRewardPreview.bonusCoins} Coins${
-                              doubleRewardPreview.bonusXp > 0
-                                ? `, +${doubleRewardPreview.bonusXp} XP`
-                                : ''
-                            })`}
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Ionicons name="time-outline" size={16} color="#FFFFFF" />
-                          <Text style={styles.rewardedAdBtnText}>
-                            No more ads available for today
-                          </Text>
-                        </View>
-                      )}
-                    </TouchableOpacity>
-                    {Boolean(adFeedbackMessage) && (
-                      <Text style={styles.rewardedAdFeedback}>{adFeedbackMessage}</Text>
-                    )}
-                  </View>
-                )}
-
-                {/* Screen 2 Action Buttons (Bottom) */}
-                {/* 1. Primary Emerald Green "Play Again" */}
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={handlePlayAgainPress}
-                  style={styles.playAgainBtn}
-                >
-                  <Text style={styles.playAgainBtnText}>Play Again</Text>
-                </TouchableOpacity>
-
-                {/* Bot Match Option: Multi-Bot Selection Row (Solo vs AI only — never Play Online) */}
-                {shouldShowPlayVsAiOpponents({
-                  mode,
-                  gameMode,
-                  isOnlineMode,
-                  isOnlineRoom,
-                  isQuickMatch,
-                  hasHandlers: Boolean(onSelectPreset || onPlay1v1 || onPlayWithMoreBots),
-                }) && (
-                  <View style={styles.botSelectorContainer}>
-                    <Text style={styles.botSelectorLabel}>PLAY VS AI OPPONENTS</Text>
-                    <View style={styles.botSelectorRow}>
-                      <TouchableOpacity
-                        activeOpacity={0.8}
+                    <View style={styles.levelProgressBarTrack}>
+                      <View
                         style={[
-                          styles.botSelectorBtn,
-                          players.length === 2 && styles.botSelectorBtnActive,
+                          styles.levelProgressBarFill,
+                          { width: `${progressPct}%` },
                         ]}
-                        onPress={() => {
-                          hapticsService.cardSnap();
-                          soundService.playCardSnap();
-                          if (onSelectPreset) {
-                            onSelectPreset('vs_bot_2p');
-                          } else {
-                            onPlay1v1?.();
-                          }
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.botSelectorBtnText,
-                            players.length === 2 && styles.botSelectorBtnTextActive,
-                          ]}
-                        >
-                          1 Bot (1v1)
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        style={[
-                          styles.botSelectorBtn,
-                          players.length === 3 && styles.botSelectorBtnActive,
-                        ]}
-                        onPress={() => {
-                          hapticsService.cardSnap();
-                          soundService.playCardSnap();
-                          if (onSelectPreset) {
-                            onSelectPreset('vs_bot_3p');
-                          } else {
-                            onPlayAgain();
-                          }
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.botSelectorBtnText,
-                            players.length === 3 && styles.botSelectorBtnTextActive,
-                          ]}
-                        >
-                          2 Bots (3P)
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        style={[
-                          styles.botSelectorBtn,
-                          players.length === 4 && styles.botSelectorBtnActive,
-                        ]}
-                        onPress={() => {
-                          hapticsService.cardSnap();
-                          soundService.playCardSnap();
-                          if (onSelectPreset) {
-                            onSelectPreset('vs_bot_4p');
-                          } else {
-                            onPlayWithMoreBots?.();
-                          }
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.botSelectorBtnText,
-                            players.length === 4 && styles.botSelectorBtnTextActive,
-                          ]}
-                        >
-                          3 Bots (4P)
-                        </Text>
-                      </TouchableOpacity>
+                      />
                     </View>
+                    <Text style={styles.levelProgressFootnote}>
+                      {progressPct}% towards Level {displayLevel + 1}
+                    </Text>
                   </View>
-                )}
 
-                {/* 2. Soft Cream/Slate Secondary "Home" Button */}
-                <TouchableOpacity
-                  activeOpacity={0.75}
-                  onPress={handleHomePress}
-                  style={styles.homeBtn}
-                >
-                  <Text style={styles.homeBtnText}>Home</Text>
-                </TouchableOpacity>
+                  {/* Celebratory Level Up Card (if leveled up) */}
+                  {didLevelUp && (
+                    <View style={[styles.levelUpCard, isLandscape && { padding: 7, marginBottom: 6 }]}>
+                      <View style={styles.levelUpCardHeader}>
+                        <Text style={styles.levelUpTitle}>LEVEL UP!</Text>
+                      </View>
+                      <Text style={styles.levelUpSubtitle}>
+                        Reached Level {displayLevel}!
+                      </Text>
+                      <View style={styles.levelUpBonusBadge}>
+                        <Text style={styles.levelUpBonusText}>
+                          Bonus: +{totalLevelUpBonusCoins} Coins • +{totalLevelUpBonusGems} Gems
+                        </Text>
+                      </View>
+                    </View>
+                  )}
 
-                {/* Standings Link to return to Step 1 */}
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    hapticsService.cardSelection();
-                    setStep(1);
-                  }}
-                  style={styles.viewStandingsLink}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Ionicons name="arrow-back" size={14} color="#64748B" />
-                    <Text style={styles.viewStandingsLinkText}>View Final Standings</Text>
+                  {/* Winners-Only 2x Match Rewards Ad Bonus (max 5/day) */}
+                  {canShowDoubleRewards && (
+                    <View style={[styles.rewardedAdContainer, isLandscape && { marginBottom: 6 }]}>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        disabled={isWatchingAd || adRewardClaimed}
+                        onPress={handleWatchRewardedAd}
+                        style={[
+                          styles.rewardedAdBtn,
+                          isLandscape && { paddingVertical: 8 },
+                          adRewardClaimed && styles.rewardedAdBtnClaimed,
+                          !adRewardClaimed && !adCooldown.canWatch && styles.rewardedAdBtnCooldown,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Watch Ad for 2x Rewards (+${doubleRewardPreview.bonusCoins} Coins${
+                          doubleRewardPreview.bonusXp > 0
+                            ? `, +${doubleRewardPreview.bonusXp} XP`
+                            : ''
+                        })`}
+                        testID="gameover-watch-ad-btn"
+                      >
+                        {isWatchingAd ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : adRewardClaimed ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                              {`2x Claimed! (+${doubleRewardPreview.bonusCoins} Coins${
+                                doubleRewardPreview.bonusXp > 0
+                                  ? `, +${doubleRewardPreview.bonusXp} XP`
+                                  : ''
+                              })`}
+                            </Text>
+                          </View>
+                        ) : adCooldown.canWatch ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Ionicons name="play-circle" size={17} color="#FFFFFF" />
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                              {`Watch Ad • 2x Rewards (+${doubleRewardPreview.bonusCoins} Coins${
+                                doubleRewardPreview.bonusXp > 0
+                                  ? `, +${doubleRewardPreview.bonusXp} XP`
+                                  : ''
+                              })`}
+                            </Text>
+                          </View>
+                        ) : (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Ionicons name="time-outline" size={16} color="#FFFFFF" />
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                              No more ads available for today
+                            </Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                      {Boolean(adFeedbackMessage) && (
+                        <Text style={styles.rewardedAdFeedback}>{adFeedbackMessage}</Text>
+                      )}
+                    </View>
+                  )}
+
+                  {/* Bot Match Option: Multi-Bot Selection Row (Solo vs AI only — never Play Online) */}
+                  {shouldShowPlayVsAiOpponents({
+                    mode,
+                    gameMode,
+                    isOnlineMode,
+                    isOnlineRoom,
+                    isQuickMatch,
+                    hasHandlers: Boolean(onSelectPreset || onPlay1v1 || onPlayWithMoreBots),
+                  }) && (
+                    <View style={[styles.botSelectorContainer, isLandscape && { padding: 6, marginBottom: 6 }]}>
+                      <Text style={[styles.botSelectorLabel, isLandscape && { marginBottom: 4 }]}>
+                        PLAY VS AI OPPONENTS
+                      </Text>
+                      <View style={styles.botSelectorRow}>
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          style={[
+                            styles.botSelectorBtn,
+                            isLandscape && { paddingVertical: 6 },
+                            players.length === 2 && styles.botSelectorBtnActive,
+                          ]}
+                          onPress={() => {
+                            hapticsService.cardSnap();
+                            soundService.playCardSnap();
+                            if (onSelectPreset) {
+                              onSelectPreset('vs_bot_2p');
+                            } else {
+                              onPlay1v1?.();
+                            }
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.botSelectorBtnText,
+                              players.length === 2 && styles.botSelectorBtnTextActive,
+                            ]}
+                          >
+                            1 Bot (1v1)
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          style={[
+                            styles.botSelectorBtn,
+                            isLandscape && { paddingVertical: 6 },
+                            players.length === 3 && styles.botSelectorBtnActive,
+                          ]}
+                          onPress={() => {
+                            hapticsService.cardSnap();
+                            soundService.playCardSnap();
+                            if (onSelectPreset) {
+                              onSelectPreset('vs_bot_3p');
+                            } else {
+                              onPlayAgain();
+                            }
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.botSelectorBtnText,
+                              players.length === 3 && styles.botSelectorBtnTextActive,
+                            ]}
+                          >
+                            2 Bots (3P)
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          style={[
+                            styles.botSelectorBtn,
+                            isLandscape && { paddingVertical: 6 },
+                            players.length === 4 && styles.botSelectorBtnActive,
+                          ]}
+                          onPress={() => {
+                            hapticsService.cardSnap();
+                            soundService.playCardSnap();
+                            if (onSelectPreset) {
+                              onSelectPreset('vs_bot_4p');
+                            } else {
+                              onPlayWithMoreBots?.();
+                            }
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.botSelectorBtnText,
+                              players.length === 4 && styles.botSelectorBtnTextActive,
+                            ]}
+                          >
+                            3 Bots (4P)
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Bottom Primary & Secondary Action Buttons */}
+                  <View style={isLandscape ? styles.landscapeActionRow : undefined}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={handlePlayAgainPress}
+                      style={[
+                        styles.playAgainBtn,
+                        isLandscape && { flex: 1.3, paddingVertical: 9, marginBottom: 0 },
+                      ]}
+                    >
+                      <Text style={[styles.playAgainBtnText, isLandscape && { fontSize: 14 }]}>
+                        Play Again
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={handleHomePress}
+                      style={[
+                        styles.homeBtn,
+                        isLandscape && { flex: 1, paddingVertical: 9, marginBottom: 0 },
+                      ]}
+                    >
+                      <Text style={[styles.homeBtnText, isLandscape && { fontSize: 14 }]}>Home</Text>
+                    </TouchableOpacity>
                   </View>
-                </TouchableOpacity>
+
+                  {/* Standings Link to return to Step 1 */}
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      hapticsService.cardSelection();
+                      setStep(1);
+                    }}
+                    style={[styles.viewStandingsLink, isLandscape && { paddingVertical: 3, marginTop: 2 }]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <Ionicons name="arrow-back" size={14} color="#64748B" />
+                      <Text style={styles.viewStandingsLinkText}>View Final Standings</Text>
+                    </View>
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
           </ScrollView>
@@ -811,6 +872,35 @@ const styles = StyleSheet.create({
   stepContentWrapper: {
     width: '100%',
     alignItems: 'center',
+  },
+  stepHeaderPane: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  stepBodyPane: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  landscapeColumns: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  landscapeLeftPane: {
+    width: '41%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  landscapeRightPane: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  landscapeActionRow: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 2,
   },
   trophyWrapper: {
     width: 60,

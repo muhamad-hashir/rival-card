@@ -33,6 +33,20 @@ class SoundService {
 
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
+    if (muted) {
+      this.stopAll();
+    }
+  }
+
+  public stopAll(): void {
+    for (const player of this.players.values()) {
+      try {
+        player.pause?.();
+      } catch {}
+      try {
+        player.seekTo?.(0)?.catch?.(() => {});
+      } catch {}
+    }
   }
 
   public getMuted(): boolean {

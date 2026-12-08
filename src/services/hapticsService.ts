@@ -59,7 +59,7 @@ class HapticsService {
   public async invalidMove(): Promise<void> {
     if (!this.isEnabled || !ExpoHaptics) return;
     try {
-      await ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Error);
+      await ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Warning);
     } catch {
       // Gracefully ignore
     }

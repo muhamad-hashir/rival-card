@@ -14,6 +14,7 @@ import * as NavigationBar from 'expo-navigation-bar';
 import { scheduleImmersiveNavigationBar } from './src/utils/immersiveMode';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Font from 'expo-font';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   Fredoka_400Regular,
   Fredoka_500Medium,
@@ -113,6 +114,16 @@ function MainAppContent() {
       appStateSub.remove();
       dimensionsSub.remove();
       navVisibilitySub?.remove?.();
+    };
+  }, []);
+
+  // 1b. Pause BGM & SFX on background/inactive and safely resume only if enabled & unmuted
+  useEffect(() => {
+    const audioAppStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      audioService.handleAppStateChange(nextState).catch(() => {});
+    });
+    return () => {
+      audioAppStateSub.remove();
     };
   }, []);
 
@@ -243,6 +254,8 @@ function MainAppContent() {
               Fredoka_500Medium,
               Fredoka_600SemiBold,
               Fredoka_700Bold,
+              ...Ionicons.font,
+              ...MaterialCommunityIcons.font,
             }),
             Asset.loadAsync([
               require('./assets/background1.png'),
@@ -309,7 +322,8 @@ function MainAppContent() {
 
         // Step 3: Settings, Guest Profile & Audio Engine Persistence
         try {
-          await settingsService.getSettings();
+          const loadedSettings = await settingsService.getSettings();
+          audioService.syncWithSettings(loadedSettings);
         } catch (settingsErr) {
           console.warn('[RivalCard Boot] Settings load warning:', settingsErr);
         }

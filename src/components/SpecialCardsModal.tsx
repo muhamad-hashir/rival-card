@@ -48,7 +48,9 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
   onClose,
   initialPage = 1,
 }) => {
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isLandscape = screenWidth > screenHeight;
+  const catalogWidth = isLandscape ? Math.min(screenWidth - 36, 620) : 430;
   const [currentPage, setCurrentPage] = useState<number>(initialPage);
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const slideAnim = useRef(new Animated.Value(0)).current;
@@ -132,10 +134,20 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <View style={styles.catalogCard}>
+      <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
+        <View
+          style={[
+            styles.catalogCard,
+            {
+              maxWidth: catalogWidth,
+              maxHeight: isLandscape ? '94%' : '88%',
+              paddingTop: isLandscape ? 10 : 14,
+              paddingBottom: isLandscape ? 10 : 14,
+            },
+          ]}
+        >
           {/* Header Row */}
-          <View style={styles.headerRow}>
+          <View style={[styles.headerRow, isLandscape && { marginBottom: 6 }]}>
             <View style={styles.headerLeftGroup}>
               <StatIcon name="cards" size={16} badgeSize={28} />
               <Text style={styles.headerTitle}>SPECIAL CARDS</Text>
@@ -158,7 +170,7 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
           </View>
 
           {/* 4-Portion Quick Selector Strip */}
-          <View style={styles.portionTabsRow}>
+          <View style={[styles.portionTabsRow, isLandscape && { marginBottom: 7 }]}>
             {SPECIAL_CARDS_CATALOG.map((item) => {
               const isSelected = item.page === currentPage;
               return (
@@ -203,6 +215,7 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
           <Animated.View
             style={[
               styles.spreadAnimatedWrap,
+              isLandscape && styles.spreadAnimatedWrapLandscape,
               {
                 opacity: fadeAnim,
                 transform: [{ translateX: slideAnim }],
@@ -214,8 +227,9 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
               <View
                 style={[
                   styles.showcaseColumn,
+                  isLandscape && { paddingVertical: 7 },
                   {
-                    width: isCompactWidth ? '39%' : '41%',
+                    width: isLandscape ? '34%' : isCompactWidth ? '39%' : '41%',
                     backgroundColor: activeItem.accentTintBg,
                     borderColor: activeItem.accentBorderColor,
                   },
@@ -232,10 +246,13 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
                   </Text>
                 </View>
 
-                <View style={styles.cardImageFrame}>
+                <View style={[styles.cardImageFrame, isLandscape && { paddingVertical: 3 }]}>
                   <Image
                     source={CARD_PREVIEW_IMAGES[activeItem.key]}
-                    style={styles.cardPreviewImage}
+                    style={[
+                      styles.cardPreviewImage,
+                      isLandscape && { minHeight: 100, maxHeight: 132 },
+                    ]}
                     resizeMode="contain"
                     accessibilityLabel={`${activeItem.title} card preview`}
                   />
@@ -244,16 +261,17 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
                 <Text style={styles.showcaseTitle} numberOfLines={1}>
                   {activeItem.title}
                 </Text>
-                <View style={styles.deckCountChip}>
+                <View style={[styles.deckCountChip, isLandscape && { marginTop: 2 }]}>
                   <Text style={styles.deckCountText}>{activeItem.deckCountLabel}</Text>
                 </View>
               </View>
 
               {/* RIGHT SIDE: Detailed Abilities & Rules */}
-              <View style={styles.detailsColumn}>
+              <View style={[styles.detailsColumn, isLandscape && { gap: 4 }]}>
                 <View
                   style={[
                     styles.headlineBanner,
+                    isLandscape && { paddingVertical: 4.5, paddingHorizontal: 8 },
                     {
                       backgroundColor: activeItem.accentTintBg,
                       borderColor: activeItem.accentBorderColor,
@@ -268,11 +286,17 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
                 <ScrollView
                   showsVerticalScrollIndicator={false}
                   bounces={false}
-                  contentContainerStyle={styles.detailsListContent}
+                  contentContainerStyle={[styles.detailsListContent, isLandscape && { gap: 4 }]}
                 >
                   {activeItem.details.map((detail) => (
-                    <View key={detail.label} style={styles.detailCard}>
-                      <View style={styles.detailTitleRow}>
+                    <View
+                      key={detail.label}
+                      style={[
+                        styles.detailCard,
+                        isLandscape && { paddingVertical: 4.5, paddingHorizontal: 8 },
+                      ]}
+                    >
+                      <View style={[styles.detailTitleRow, isLandscape && { marginBottom: 1 }]}>
                         <View
                           style={[
                             styles.detailAccentDot,
@@ -281,7 +305,14 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
                         />
                         <Text style={styles.detailLabel}>{detail.label}</Text>
                       </View>
-                      <Text style={styles.detailDescription}>{detail.description}</Text>
+                      <Text
+                        style={[
+                          styles.detailDescription,
+                          isLandscape && { fontSize: 10, lineHeight: 13 },
+                        ]}
+                      >
+                        {detail.description}
+                      </Text>
                     </View>
                   ))}
                 </ScrollView>
@@ -472,6 +503,11 @@ const styles = StyleSheet.create({
   spreadAnimatedWrap: {
     minHeight: 310,
     maxHeight: 390,
+  },
+  spreadAnimatedWrapLandscape: {
+    minHeight: 0,
+    maxHeight: undefined,
+    flexShrink: 1,
   },
   spreadRow: {
     flex: 1,

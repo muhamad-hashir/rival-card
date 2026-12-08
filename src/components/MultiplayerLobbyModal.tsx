@@ -10,6 +10,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -62,6 +63,10 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   onGameStart,
 }) => {
   const [privateTab, setPrivateTab] = useState<PrivateRoomTab>('host');
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isLandscape = screenWidth > screenHeight;
+  const lobbyCardWidth = isLandscape ? Math.min(screenWidth - 36, 760) : 440;
+
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [joinCode, setJoinCode] = useState<string>('');
   const [roomCode, setRoomCode] = useState<string>('');
@@ -343,60 +348,104 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <View style={styles.card}>
+      <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
+        <View
+          style={[
+            styles.card,
+            {
+              maxWidth: lobbyCardWidth,
+              maxHeight: isLandscape ? '94%' : '90%',
+              padding: isLandscape ? 12 : 20,
+            },
+          ]}
+        >
           <ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[
+              styles.scrollContent,
+              isLandscape && { paddingBottom: 2 },
+            ]}
             bounces={false}
           >
             {/* Header Row */}
-            <View style={styles.headerRow}>
+            <View style={[styles.headerRow, isLandscape && { marginBottom: 7 }]}>
               <View style={styles.headerTitles}>
-                <Text style={styles.title}>MULTIPLAYER HUB</Text>
-                <Text style={styles.subtitle}>Quick Match & Private Rooms</Text>
+                <Text style={[styles.title, isLandscape && { fontSize: 18 }]}>MULTIPLAYER HUB</Text>
+                {!isLandscape && (
+                  <Text style={styles.subtitle}>Quick Match & Private Rooms</Text>
+                )}
               </View>
+              {isLandscape && (
+                <View style={[styles.profileChip, { marginBottom: 0, paddingVertical: 4, paddingHorizontal: 8, marginRight: 8 }]}>
+                  <AvatarIcon avatarId={profile?.avatarId} size={28} style={{ marginRight: 6 }} />
+                  <View>
+                    <Text style={[styles.profileChipName, { fontSize: 12 }]} numberOfLines={1}>
+                      {profile?.nickname || 'Player'}
+                    </Text>
+                  </View>
+                  <View style={[styles.connectionBadge, { marginLeft: 8, paddingVertical: 2, paddingHorizontal: 6 }]}>
+                    <View
+                      style={[
+                        styles.statusDot,
+                        connectionStatus === 'connected' && styles.statusConnected,
+                        connectionStatus === 'connecting' && styles.statusConnecting,
+                        connectionStatus === 'error' && styles.statusError,
+                      ]}
+                    />
+                    <Text style={styles.connectionText}>
+                      {connectionStatus === 'connected'
+                        ? 'Online'
+                        : connectionStatus === 'connecting'
+                        ? 'Connecting'
+                        : 'Realtime'}
+                    </Text>
+                  </View>
+                </View>
+              )}
               <TouchableOpacity onPress={handleClose} style={styles.closeBtn} activeOpacity={0.75}>
                 <Ionicons name="close" size={18} color="#0F172A" />
               </TouchableOpacity>
             </View>
 
-            {/* Profile Status Chip (Uses saved nickname & avatar without prompting to re-type) */}
-            <View style={styles.profileChip}>
-              <AvatarIcon
-                avatarId={profile?.avatarId}
-                size={44}
-                style={{ marginRight: 10 }}
-              />
-              <View style={styles.profileChipInfo}>
-                <Text style={styles.profileChipLabel}>Playing as</Text>
-                <Text style={styles.profileChipName} numberOfLines={1}>
-                  {profile?.nickname || 'Player'}
-                </Text>
-              </View>
-              <View style={styles.connectionBadge}>
-                <View
-                  style={[
-                    styles.statusDot,
-                    connectionStatus === 'connected' && styles.statusConnected,
-                    connectionStatus === 'connecting' && styles.statusConnecting,
-                    connectionStatus === 'error' && styles.statusError,
-                  ]}
+            {/* Profile Status Chip (Portrait only — tucked in header in landscape) */}
+            {!isLandscape && (
+              <View style={styles.profileChip}>
+                <AvatarIcon
+                  avatarId={profile?.avatarId}
+                  size={44}
+                  style={{ marginRight: 10 }}
                 />
-                <Text style={styles.connectionText}>
-                  {connectionStatus === 'connected'
-                    ? 'Online'
-                    : connectionStatus === 'connecting'
-                    ? 'Connecting'
-                    : 'Realtime'}
-                </Text>
+                <View style={styles.profileChipInfo}>
+                  <Text style={styles.profileChipLabel}>Playing as</Text>
+                  <Text style={styles.profileChipName} numberOfLines={1}>
+                    {profile?.nickname || 'Player'}
+                  </Text>
+                </View>
+                <View style={styles.connectionBadge}>
+                  <View
+                    style={[
+                      styles.statusDot,
+                      connectionStatus === 'connected' && styles.statusConnected,
+                      connectionStatus === 'connecting' && styles.statusConnecting,
+                      connectionStatus === 'error' && styles.statusError,
+                    ]}
+                  />
+                  <Text style={styles.connectionText}>
+                    {connectionStatus === 'connected'
+                      ? 'Online'
+                      : connectionStatus === 'connecting'
+                      ? 'Connecting'
+                      : 'Realtime'}
+                  </Text>
+                </View>
               </View>
-            </View>
+            )}
 
-            {/* ================================================================= */}
-            {/* CARD 1: QUICK MATCH (1v1 Auto-Matchmaking) */}
-            {/* ================================================================= */}
-            <View style={styles.hubCard}>
+            <View style={isLandscape ? styles.landscapeHubRow : undefined}>
+              {/* ================================================================= */}
+              {/* CARD 1: QUICK MATCH (1v1 Auto-Matchmaking) */}
+              {/* ================================================================= */}
+              <View style={[styles.hubCard, isLandscape && styles.hubCardLandscape]}>
               <View style={styles.cardHeaderRow}>
                 <View style={styles.cardHeaderLeft}>
                   <View style={styles.cardTitleRow}>
@@ -483,7 +532,7 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
             {/* ================================================================= */}
             {/* CARD 2: PRIVATE ROOM (Play with Friends) */}
             {/* ================================================================= */}
-            <View style={styles.hubCard}>
+            <View style={[styles.hubCard, isLandscape && styles.hubCardLandscape]}>
               <View style={styles.cardHeaderRow}>
                 <View>
                   <Text style={styles.cardTitle}>Private Room</Text>
@@ -714,6 +763,7 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
                 </View>
               )}
             </View>
+            </View>
           </ScrollView>
         </View>
       </View>
@@ -746,6 +796,16 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: 8,
+  },
+  landscapeHubRow: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'stretch',
+  },
+  hubCardLandscape: {
+    flex: 1,
+    marginBottom: 0,
+    padding: 11,
   },
   headerRow: {
     flexDirection: 'row',

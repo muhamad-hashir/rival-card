@@ -10,10 +10,12 @@ import {
   shouldEscalateGameplayBgm,
 } from '../services/audioService';
 import { settingsService } from '../services/settingsService';
+import { soundService } from '../services/soundService';
 
 describe('Audio & Music Engine (BGM & SFX)', () => {
   beforeEach(async () => {
     await settingsService.resetSettings();
+    await audioService.setMasterMuted(false);
     await audioService.stopBgm();
   });
 
@@ -248,5 +250,86 @@ describe('Audio & Music Engine (BGM & SFX)', () => {
     assert.strictEqual(audioService.getGameplayIntensityState().isEscalated, false);
 
     await audioService.stopBgm();
+  });
+
+  test('setMasterMuted silences BGM and procedural SFX together and prevents premature resume', async () => {
+    let pauseCalls = 0;
+    let playCalls = 0;
+    const mockPlayer = {
+      loop: true,
+      muted: false,
+      volume: 0.85,
+      playbackRate: 1.0,
+      shouldCorrectPitch: true,
+      setPlaybackRate() {},
+      play() {
+        playCalls += 1;
+      },
+      pause() {
+        pauseCalls += 1;
+      },
+      remove() {},
+    };
+
+    audioService.setActiveBgmPlayerForTesting(mockPlayer, 'gameplay');
+    await audioService.setMasterMuted(true);
+
+    assert.strictEqual(audioService.isMasterMuted(), true);
+    assert.strictEqual(soundService.getMuted(), true);
+    assert.strictEqual(mockPlayer.muted, true);
+    assert.ok(pauseCalls >= 1);
+
+    // Foregrounding while master-muted must NOT resume playback
+    const playsBeforeForeground = playCalls;
+    await audioService.handleAppStateChange('background');
+    await audioService.handleAppStateChange('active');
+    assert.strictEqual(playCalls, playsBeforeForeground);
+    assert.strictEqual(audioService.isMasterMuted(), true);
+
+    // Unmuting restores both engines
+    await audioService.setMasterMuted(false);
+    assert.strictEqual(audioService.isMasterMuted(), false);
+    assert.strictEqual(soundService.getMuted(), false);
+    assert.strictEqual(mockPlayer.muted, false);
+
+    await audioService.stopBgm();
+    audioService.setActiveBgmPlayerForTesting(null, 'none');
+  });
+
+  test('handleAppStateChange pauses on background and resumes on active when bgmEnabled is true and unmuted', async () => {
+    let pauseCalls = 0;
+    let playCalls = 0;
+    const mockPlayer = {
+      loop: true,
+      muted: false,
+      volume: 0.85,
+      playbackRate: 1.0,
+      shouldCorrectPitch: true,
+      setPlaybackRate() {},
+      play() {
+        playCalls += 1;
+      },
+      pause() {
+        pauseCalls += 1;
+      },
+      remove() {},
+    };
+
+    audioService.setActiveBgmPlayerForTesting(mockPlayer, 'gameplay');
+    await audioService.handleAppStateChange('background');
+    assert.ok(pauseCalls >= 1);
+
+    await audioService.handleAppStateChange('active');
+    assert.ok(playCalls >= 1);
+
+    // If user disabled BGM in settings, returning to active must keep BGM silent
+    const playsBeforeDisabled = playCalls;
+    await settingsService.updateSetting('bgmEnabled', false);
+    await audioService.handleAppStateChange('background');
+    await audioService.handleAppStateChange('active');
+    assert.strictEqual(playCalls, playsBeforeDisabled);
+
+    await audioService.stopBgm();
+    audioService.setActiveBgmPlayerForTesting(null, 'none');
   });
 });

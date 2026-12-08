@@ -71,7 +71,7 @@ import { ModesModal } from '../components/ModesModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { HowToPlayModal } from '../components/HowToPlayModal';
 import { TutorialCompleteModal } from '../components/TutorialCompleteModal';
-import { TauntBar, TauntToastBanner } from '../components/TauntBar';
+import { TauntBar } from '../components/TauntBar';
 import { TurnTimerBadge } from '../components/TurnTimerBadge';
 import { MatchTimerBadge } from '../components/MatchTimerBadge';
 import { FlyingCard, FlyingCardData } from '../components/FlyingCard';
@@ -274,7 +274,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   });
 
   // Sound mute state
-  const [isAudioMuted, setIsAudioMuted] = useState<boolean>(soundService.getMuted());
+  const [isAudioMuted, setIsAudioMuted] = useState<boolean>(
+    audioService.isMasterMuted() || soundService.getMuted()
+  );
+  const [invalidCardShake, setInvalidCardShake] = useState<{ cardId: string; nonce: number } | null>(null);
 
   // Wild Card pending selection
   const [selectedWildCard, setSelectedWildCard] = useState<Card | null>(null);
@@ -352,7 +355,48 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [activeIsQuickMatch, setActiveIsQuickMatch] = useState<boolean>(isQuickMatch);
   const activeIsQuickMatchRef = useRef<boolean>(isQuickMatch);
   activeIsQuickMatchRef.current = activeIsQuickMatch;
-  const [activeTaunt, setActiveTaunt] = useState<TauntMessage | null>(null);
+  const [tauntQueue, setTauntQueue] = useState<TauntMessage[]>([]);
+  const tauntDismissTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const enqueueTaunt = useCallback((taunt: TauntMessage) => {
+    const timers = tauntDismissTimersRef.current;
+    const normalizedTaunt: TauntMessage = {
+      ...taunt,
+      id: taunt.id || `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    };
+    setTauntQueue((prev) => {
+      const combined = [...prev.filter((item) => item.id !== normalizedTaunt.id), normalizedTaunt];
+      if (combined.length > 2) {
+        const dropped = combined.slice(0, combined.length - 2);
+        dropped.forEach((oldItem) => {
+          const existingTimer = timers.get(oldItem.id);
+          if (existingTimer) {
+            clearTimeout(existingTimer);
+            timers.delete(oldItem.id);
+          }
+        });
+        return combined.slice(-2);
+      }
+      return combined;
+    });
+    const prevTimer = timers.get(normalizedTaunt.id);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+    }
+    const timer = setTimeout(() => {
+      timers.delete(normalizedTaunt.id);
+      setTauntQueue((prev) => prev.filter((item) => item.id !== normalizedTaunt.id));
+    }, 2500);
+    timers.set(normalizedTaunt.id, timer);
+  }, []);
+
+  useEffect(() => {
+    const timers = tauntDismissTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
   const [departedRoomPlayerIds, setDepartedRoomPlayerIds] = useState<string[]>([]);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [matchRewards, setMatchRewards] = useState<AwardRewardsResult | null>(null);
@@ -698,7 +742,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       soundService.playRivalCallout();
       audioService.playRivalShout();
       hapticsService.rivalCallout();
-      showQuickBanner(`${callerName || 'Opponent'} called RIVAL!`);
+      showQuickBanner('RIVAL!', 1800);
     },
     [myPlayer.id, showQuickBanner]
   );
@@ -775,13 +819,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
       if (isOnlineMode && !gameState.seriesState?.isPrivateSeries) {
         multiplayerService.cleanupFinishedRoom().catch(() => {});
-      }
-      if (isOnlineMode && gameState.forfeitedByPlayerId) {
-        if (gameState.forfeitedByPlayerId === myPlayer.id) {
-          showQuickBanner('Disconnected for 2 turns — Match Forfeited');
-        } else {
-          showQuickBanner('Opponent disconnected — You Win!');
-        }
       }
       const turns = gameState.turnCount;
 
@@ -889,8 +926,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           clearTimeout(finalCardRevealTimerRef.current);
         }
         setIsGameOverOverlayReady(false);
-        const winnerName = gameState.winner?.name || 'Winner';
-        showQuickBanner(`${winnerName} played the winning card!`, FINAL_CARD_REVEAL_DELAY_MS);
         finalCardRevealTimerRef.current = setTimeout(() => {
           finalCardRevealTimerRef.current = null;
           setIsGameOverOverlayReady(true);
@@ -972,10 +1007,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
     const timer = setTimeout(() => {
       botEmoteTimersRef.current = botEmoteTimersRef.current.filter((t) => t !== timer);
-      setActiveTaunt(triggered.taunt);
+      enqueueTaunt(triggered.taunt);
     }, triggered.delayMs);
     botEmoteTimersRef.current.push(timer);
-  }, []);
+  }, [enqueueTaunt]);
 
   useEffect(() => {
     return () => {
@@ -1167,30 +1202,27 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   // Keep audio mute state synchronized with persistent settings
   useEffect(() => {
-    settingsService.getSettings().then((s) => {
-      setIsAudioMuted(!s.sfxEnabled && !s.bgmEnabled);
-    });
+    setIsAudioMuted(audioService.isMasterMuted() || soundService.getMuted());
     const unsubscribe = settingsService.subscribe((s) => {
       setIsAudioMuted(!s.sfxEnabled && !s.bgmEnabled);
     });
     return () => unsubscribe();
   }, []);
 
-  // Toggle Audio (Mute / Unmute both SFX and BGM immediately and persist)
+  // Toggle Audio (Mute / Unmute ALL SFX, voices, and BGM immediately and persist)
   const handleToggleSound = async () => {
-    const currentMute = soundService.getMuted();
+    const currentMute = audioService.isMasterMuted() || soundService.getMuted();
     const nextMute = !currentMute;
-    soundService.setMuted(nextMute);
     setIsAudioMuted(nextMute);
 
-    await settingsService.updateSetting('sfxEnabled', !nextMute);
-    await settingsService.updateSetting('bgmEnabled', !nextMute);
-    if (nextMute) {
-      await audioService.pauseBgm();
-    } else {
-      await audioService.resumeBgm();
+    await settingsService.updateSettings({
+      sfxEnabled: !nextMute,
+      bgmEnabled: !nextMute,
+    });
+    await audioService.setMasterMuted(nextMute);
+    if (!nextMute) {
+      hapticsService.cardSnap();
     }
-    hapticsService.cardSnap();
   };
 
   // Broadcast state changes in multiplayer mode (recording Private Room Series standings on round end)
@@ -1481,11 +1513,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       } else {
         soundService.playCardSnap();
         hapticsService.cardSnap();
-        if (result.outcome === 'missed_turn_1') {
-          showQuickBanner(`${timedOutPlayer.name} missed turn (1/2) — auto-moved`);
-        } else if (result.outcome === 'bot_takeover_turn') {
-          showQuickBanner(`AI took over for ${timedOutPlayer.name}`);
-        }
       }
 
       commitGameState(result.nextState, result.actionDescription, { isBotOrTimeoutAction: true });
@@ -1501,11 +1528,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       soundService.playCardSnap();
       hapticsService.cardSnap();
       triggerCardActionSfx(cardPlayed.value, isWildCard(cardPlayed));
-      showQuickBanner(`Time's up! ${timedOutPlayer.name} auto-played.`);
     } else {
       soundService.playCardDraw();
       hapticsService.cardSnap();
-      showQuickBanner(`Time's up! ${timedOutPlayer.name} auto-draw passed.`);
     }
     commitGameState(nextState, actionDescription, { isBotOrTimeoutAction: true });
   }, [
@@ -2124,11 +2149,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         soundService.playCardDraw();
         hapticsService.cardSnap();
         runDealingAnimation(nextState.players);
-        const matchNum = nextState.seriesState?.currentMatchNumber ?? 1;
-        const total = nextState.seriesState?.totalMatches ?? 5;
-        showQuickBanner(
-          isNewSeries ? 'New 5-Match Series started!' : `Match ${matchNum}/${total} started!`
-        );
       }
     };
 
@@ -2241,7 +2261,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           setGameState((prev) => reclaimHumanControl(prev, resolvedOnlineUserId));
           multiplayerService.broadcastReclaimControl(resolvedOnlineUserId).catch(() => {});
         }
-        showQuickBanner('Reconnected to match!');
       },
       onPeerDisconnected: (peerId) => {
         setGameState((prev) => {
@@ -2250,27 +2269,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           }
           const target = prev.players.find((p) => p.id === peerId);
           if (!target || target.isBotControlled) return prev;
-          showQuickBanner(`AI took over for ${target.name}`);
           return activateBotTakeover(prev, peerId);
         });
       },
       onPeerReconnected: (peerId) => {
-        setGameState((prev) => {
-          const target = prev.players.find((p) => p.id === peerId);
-          if (target?.isBotControlled) {
-            showQuickBanner(`${target.name} reconnected!`);
-          }
-          return reclaimHumanControl(prev, peerId);
-        });
+        setGameState((prev) => reclaimHumanControl(prev, peerId));
       },
       onControlReclaimed: (peerId) => {
-        setGameState((prev) => {
-          const target = prev.players.find((p) => p.id === peerId);
-          if (target?.isBotControlled) {
-            showQuickBanner(`${target.name} resumed control!`);
-          }
-          return reclaimHumanControl(prev, peerId);
-        });
+        setGameState((prev) => reclaimHumanControl(prev, peerId));
       },
       onStateSnapshotRequested: (requesterId) => {
         if (isOnlineMode && (multiplayerService.getMyPlayer()?.isHost || myPlayer.id !== requesterId)) {
@@ -2316,10 +2322,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         }
         setGameState(recoveredState);
         setIsReconnecting(false);
-        showQuickBanner('Match state synchronized!');
       },
       onTauntReceived: (taunt) => {
-        setActiveTaunt(taunt);
+        enqueueTaunt(taunt);
         soundService.playCardSnap();
         hapticsService.cardSelection();
       },
@@ -2359,11 +2364,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       onPlayerLeft: (departedId, name) => {
         setDepartedRoomPlayerIds((prev) => (prev.includes(departedId) ? prev : [...prev, departedId]));
         if (isPrivateSeriesRoom) {
-          showQuickBanner(`${name || 'A player'} left the room`);
           setGameState((prev) => applySeriesPlayerDeparture(prev, departedId));
-        } else if (isGameOverRef.current) {
-          showQuickBanner(`${name || 'A player'} left the room`);
-        } else {
+        } else if (!isGameOverRef.current) {
           Alert.alert('Player Disconnected', `${name} has left the match.`);
         }
       },
@@ -2380,6 +2382,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     myPlayer.id,
     playOpponentRivalCue,
     showQuickBanner,
+    enqueueTaunt,
     startDisconnectionCountdown,
     stopDisconnectionCountdown,
     clearPostMatchPacingTimers,
@@ -2388,11 +2391,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     resetMatchTrackingIds,
   ]);
 
-  // AppState background/foreground resume listener (audio lifecycle + online reconnection)
+  // AppState online reconnection listener (global audio lifecycle is managed in App.tsx)
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'active') {
-        audioService.ensureAudioMode(true).then(() => audioService.resumeBgm()).catch(() => {});
         if (isOnlineMode) {
           const status = multiplayerService.getConnectionStatus();
           if (status !== 'connected') {
@@ -2402,8 +2404,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             multiplayerService.requestStateSnapshot();
           }
         }
-      } else if (nextAppState === 'background') {
-        audioService.pauseBgm().catch(() => {});
       }
     });
 
@@ -2474,7 +2474,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       return;
     }
 
-    showQuickBanner(banner.message, getDefenseBannerDurationMs(false));
+    showQuickBanner(
+      banner.type === 'shield' ? 'SHIELD' : 'MIRROR',
+      getDefenseBannerDurationMs(false)
+    );
   }, [gameState.lastDefenseBanner, isTutorial, showQuickBanner]);
 
   // Hold tutorial Shield / Mirror explanation open for 12s (or until tapped "Got it / Next ->")
@@ -3045,9 +3048,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         nextState.currentTurnIndex === gameState.currentTurnIndex &&
         !nextState.isGameOver
       ) {
-        const opponent = gameState.players.find((p) => p.id !== myPlayer.id);
-        const opponentName = opponent ? opponent.name : 'Player 2';
-        showQuickBanner(`You skipped ${opponentName}! Take another turn.`);
+        showQuickBanner('SKIP', 1600);
       }
 
       if (nextState.isGameOver) {
@@ -3123,9 +3124,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         nextState.currentTurnIndex === gameState.currentTurnIndex &&
         !nextState.isGameOver
       ) {
-        const opponent = gameState.players.find((p) => p.id !== myPlayer.id);
-        const opponentName = opponent ? opponent.name : 'Player 2';
-        showQuickBanner(`You skipped ${opponentName}! Take another turn.`);
+        showQuickBanner('SKIP', 1600);
       }
 
       if (nextState.isGameOver) {
@@ -3168,10 +3167,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     if (!isValidMove(card, topDiscardCard, gameState.activeColor, gameState.pendingDrawCount || 0)) {
       hapticsService.invalidMove();
       soundService.playError();
-      Alert.alert(
-        'Invalid Move',
-        `This card does not match active color (${gameState.activeColor.toUpperCase()}) or top card (${topDiscardCard.value.toUpperCase()}).`
-      );
+      setInvalidCardShake((prev) => ({
+        cardId: card.id,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
       return;
     }
 
@@ -3240,9 +3239,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           nextState.currentTurnIndex === gameState.currentTurnIndex &&
           !nextState.isGameOver
         ) {
-          const opponent = gameState.players.find((p) => p.id !== myPlayer.id);
-          const opponentName = opponent ? opponent.name : 'Player 2';
-          showQuickBanner(`You skipped ${opponentName}! Take another turn.`);
+          showQuickBanner('SKIP', 1600);
         }
 
         if (nextState.isGameOver) {
@@ -3276,9 +3273,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         nextState.currentTurnIndex === gameState.currentTurnIndex &&
         !nextState.isGameOver
       ) {
-        const opponent = gameState.players.find((p) => p.id !== myPlayer.id);
-        const opponentName = opponent ? opponent.name : 'Player 2';
-        showQuickBanner(`You skipped ${opponentName}! Take another turn.`);
+        showQuickBanner('SKIP', 1600);
       }
 
       commitGameState(nextState, `${myPlayer.name} picked ${color}`);
@@ -3332,9 +3327,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           nextState.currentTurnIndex === gameState.currentTurnIndex &&
           !nextState.isGameOver
         ) {
-          const opponent = gameState.players.find((p) => p.id !== myPlayer.id);
-          const opponentName = opponent ? opponent.name : 'Player 2';
-          showQuickBanner(`You skipped ${opponentName}! Take another turn.`);
+          showQuickBanner('SKIP', 1600);
         }
 
         if (nextState.isGameOver) {
@@ -3504,8 +3497,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       const accuserName = accuser ? accuser.name : 'Opponent';
       const accusedName = accused ? accused.name : 'Player';
-      const toastMsg = `${accuserName} caught ${accusedName}! +2 Cards penalty applied!`;
-      showQuickBanner(toastMsg);
+      const toastMsg = `${accuserName} caught ${accusedName} (+2)`;
+      showQuickBanner('+2', 1600);
       commitGameState(nextState, toastMsg);
       return nextState;
     });
@@ -3606,12 +3599,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             {opp.isBotControlled && (
               <View style={styles.botTakeoverBadge}>
                 <Text style={styles.botTakeoverText}>BOT</Text>
-              </View>
-            )}
-            {isOppTurn && !gameState.isGameOver && !isDealing && (
-              <View style={styles.miniTurnBadge}>
-                <View style={styles.miniTurnDot} />
-                <Text style={styles.miniTurnText}>THINKING...</Text>
               </View>
             )}
             {isOppTurn && !gameState.isGameOver && !isDealing && (
@@ -3724,12 +3711,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           {opp.isBotControlled && (
             <View style={styles.botTakeoverBadge}>
               <Text style={styles.botTakeoverText}>BOT</Text>
-            </View>
-          )}
-          {isOppTurn && !gameState.isGameOver && !isDealing && (
-            <View style={styles.miniTurnBadge}>
-              <View style={styles.miniTurnDot} />
-              <Text style={styles.miniTurnText}>THINKING...</Text>
             </View>
           )}
           {isOppTurn && !gameState.isGameOver && !isDealing && (
@@ -3897,14 +3878,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
                     {/* Real-time Quick Taunt Bar Button */}
                     <TauntBar
-                      activeTaunt={activeTaunt}
-                      hideToast={true}
+                      taunts={tauntQueue}
+                      players={gameState.players}
                       onSendTaunt={(emoji) => {
                         if (isOnlineMode) {
                           multiplayerService.broadcastTaunt(emoji);
                         }
-                        setActiveTaunt({
-                          id: Date.now().toString(),
+                        enqueueTaunt({
+                          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                           emoji,
                           senderId: myPlayer.id,
                           senderName: myPlayer.name,
@@ -4000,9 +3981,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             )}
           </View>
         )}
-
-        {/* Board-Level Auto-Sizing Active Taunt Banner (cleanly below header, never clips usernames) */}
-        <TauntToastBanner activeTaunt={activeTaunt} players={gameState.players} />
 
         {/* ================================================================= */}
         {/* 2. TOP OPPONENT (12 O'CLOCK POSITION) */}
@@ -4261,12 +4239,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <Text style={styles.playerCardCountText}>
                       {visiblePlayerHand.length} card{visiblePlayerHand.length === 1 ? '' : 's'}
                     </Text>
-                    {isMyTurn && !gameState.isGameOver && !isDealing && (
-                      <View style={styles.miniTurnBadge}>
-                        <View style={styles.miniTurnDot} />
-                        <Text style={styles.miniTurnText}>YOUR TURN</Text>
-                      </View>
-                    )}
                     {isMyTurn && !gameState.isGameOver && !isDealing && !gameState.privacyMask.isActive && (
                       <TurnTimerBadge seconds={turnTimeRemaining} size="compact" />
                     )}
@@ -4373,6 +4345,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         disabled={!isHumanTurn || isDealing || isTutorialBlocked}
                         isSelected={isPairSelected}
                         isTutorialHighlighted={isTutorialCardHighlighted}
+                        invalidShakeNonce={invalidCardShake?.cardId === item.id ? invalidCardShake.nonce : 0}
                         zIndex={index + 1}
                         overlapMargin={overlapMargin}
                         onPlay={handleCardPress}

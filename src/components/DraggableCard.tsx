@@ -22,6 +22,7 @@ interface DraggableCardProps {
   disabled?: boolean;
   isSelected?: boolean;
   isTutorialHighlighted?: boolean;
+  invalidShakeNonce?: number;
   zIndex?: number;
   overlapMargin?: number;
   onPlay: (card: Card) => void;
@@ -34,6 +35,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = ({
   disabled = false,
   isSelected = false,
   isTutorialHighlighted = false,
+  invalidShakeNonce = 0,
   zIndex = 1,
   overlapMargin = 0,
   onPlay,
@@ -72,6 +74,18 @@ export const DraggableCard: React.FC<DraggableCardProps> = ({
       liftY.value = withSpring(0, { damping: 15, stiffness: 220 });
     }
   }, [isSelected, isTutorialHighlighted]);
+
+  useEffect(() => {
+    if (!invalidShakeNonce) return;
+    translateX.value = withSequence(
+      withTiming(-9, { duration: 42 }),
+      withTiming(9, { duration: 48 }),
+      withTiming(-7, { duration: 46 }),
+      withTiming(6, { duration: 46 }),
+      withTiming(-3, { duration: 42 }),
+      withTiming(0, { duration: 42 })
+    );
+  }, [invalidShakeNonce, translateX]);
 
   const handleDragStartHaptic = () => {
     hapticsService.cardSnap();

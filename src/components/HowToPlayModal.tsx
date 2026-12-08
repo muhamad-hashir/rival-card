@@ -10,6 +10,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon } from './ui/StatIcon';
@@ -54,6 +55,10 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
   initialPage = 1,
   onStartTutorial,
 }) => {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isLandscape = screenWidth > screenHeight;
+  const bookCardWidth = isLandscape ? Math.min(screenWidth - 32, 700) : 390;
+
   const [currentPage, setCurrentPage] = useState<number>(initialPage);
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const slideAnim = useRef(new Animated.Value(0)).current;
@@ -137,13 +142,24 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <View style={styles.bookCard}>
+      <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
+        <View
+          style={[
+            styles.bookCard,
+            {
+              maxWidth: bookCardWidth,
+              maxHeight: isLandscape ? '94%' : '90%',
+              paddingTop: isLandscape ? 10 : 16,
+              paddingBottom: isLandscape ? 10 : 16,
+              paddingHorizontal: isLandscape ? 14 : 18,
+            },
+          ]}
+        >
           {/* Subtle Decorative Book Ribbon / Bookmark */}
           <View style={styles.bookRibbon} pointerEvents="none" />
 
           {/* Book Header Row */}
-          <View style={styles.headerRow}>
+          <View style={[styles.headerRow, isLandscape && { marginBottom: 6, paddingBottom: 6 }]}>
             <View style={styles.headerLeftGroup}>
               <Ionicons name="book" size={18} color="#0F172A" />
               <Text style={styles.headerTitle}>RIVAL RULEBOOK</Text>
@@ -168,12 +184,13 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
           </View>
 
           {/* Spine Binding Crease Accent */}
-          <View style={styles.spineCrease} />
+          <View style={[styles.spineCrease, isLandscape && { marginBottom: 6 }]} />
 
           {/* Paginated Content Area with Animated Slide & Fade */}
           <Animated.View
             style={[
               styles.pageContentWrapper,
+              isLandscape && styles.pageContentWrapperLandscape,
               {
                 opacity: fadeAnim,
                 transform: [{ translateX: slideAnim }],
@@ -187,6 +204,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
             >
               {currentPage === 1 && (
                 <PageOneBasics
+                  isLandscape={isLandscape}
                   onStartTutorial={
                     onStartTutorial
                       ? () => {
@@ -199,9 +217,9 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                   }
                 />
               )}
-              {currentPage === 2 && <PageTwoActionCards />}
-              {currentPage === 3 && <PageThreeWildsAndRival />}
-              {currentPage === 4 && <PageFourMatchTimer />}
+              {currentPage === 2 && <PageTwoActionCards isLandscape={isLandscape} />}
+              {currentPage === 3 && <PageThreeWildsAndRival isLandscape={isLandscape} />}
+              {currentPage === 4 && <PageFourMatchTimer isLandscape={isLandscape} />}
             </ScrollView>
           </Animated.View>
 
@@ -279,9 +297,12 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
 };
 
 // --- PAGE 1: Objective & Turn Basics ---
-const PageOneBasics: React.FC<{ onStartTutorial?: () => void }> = ({ onStartTutorial }) => {
+const PageOneBasics: React.FC<{ onStartTutorial?: () => void; isLandscape: boolean }> = ({
+  onStartTutorial,
+  isLandscape,
+}) => {
   return (
-    <View style={styles.pageContainer}>
+    <View style={[styles.pageContainer, isLandscape && { gap: 7 }]}>
       {/* Chapter Subtitle Badge + Top-Right Tutorial Launch Button */}
       <View style={styles.pageOneHeaderRow}>
         <View style={styles.chapterBadge}>
@@ -304,61 +325,63 @@ const PageOneBasics: React.FC<{ onStartTutorial?: () => void }> = ({ onStartTuto
         )}
       </View>
 
-      {/* Rule 1: Core Goal */}
-      <View style={styles.ruleCard}>
-        <View style={styles.ruleHeader}>
-          <StatIcon name="trophy" size={15} badgeSize={24} />
-          <Text style={styles.ruleTitle}>Core Objective</Text>
+      <View style={isLandscape ? styles.landscapeCardsGrid : styles.singleCardsCol}>
+        {/* Rule 1: Core Goal */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeHalf]}>
+          <View style={styles.ruleHeader}>
+            <StatIcon name="trophy" size={15} badgeSize={24} />
+            <Text style={styles.ruleTitle}>Core Objective</Text>
+          </View>
+          <Text style={styles.ruleBody}>
+            Be the first player to <Text style={styles.textHighlightGreen}>empty your hand</Text> of
+            all cards to win the match!
+          </Text>
         </View>
-        <Text style={styles.ruleBody}>
-          Be the first player to <Text style={styles.textHighlightGreen}>empty your hand</Text> of
-          all cards to win the match!
-        </Text>
-      </View>
 
-      {/* Rule 2: Matching Rule */}
-      <View style={styles.ruleCard}>
-        <View style={styles.ruleHeader}>
-          <Ionicons name="color-palette" size={16} color="#7C3AED" />
-          <Text style={styles.ruleTitle}>Matching Rule</Text>
+        {/* Rule 2: Matching Rule */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeHalf]}>
+          <View style={styles.ruleHeader}>
+            <Ionicons name="color-palette" size={16} color="#7C3AED" />
+            <Text style={styles.ruleTitle}>Matching Rule</Text>
+          </View>
+          <Text style={styles.ruleBody}>
+            On your turn, play a card matching the discard pile card by:
+          </Text>
+          <View style={styles.matchPillsRow}>
+            <View style={[styles.miniBadge, { backgroundColor: '#EF4444' }]}>
+              <Text style={styles.miniBadgeText}>Color</Text>
+            </View>
+            <View style={[styles.miniBadge, { backgroundColor: '#2563EB' }]}>
+              <Text style={styles.miniBadgeText}>0–9</Text>
+            </View>
+            <View style={[styles.miniBadge, { backgroundColor: '#F59E0B' }]}>
+              <Text style={styles.miniBadgeText}>Symbol</Text>
+            </View>
+            <View style={[styles.miniBadge, { backgroundColor: '#1E293B' }]}>
+              <Text style={styles.miniBadgeText}>Wilds</Text>
+            </View>
+          </View>
         </View>
-        <Text style={styles.ruleBody}>
-          On your turn, play a card matching the discard pile card by:
-        </Text>
-        <View style={styles.matchPillsRow}>
-          <View style={[styles.miniBadge, { backgroundColor: '#EF4444' }]}>
-            <Text style={styles.miniBadgeText}>Color</Text>
-          </View>
-          <View style={[styles.miniBadge, { backgroundColor: '#2563EB' }]}>
-            <Text style={styles.miniBadgeText}>0–9</Text>
-          </View>
-          <View style={[styles.miniBadge, { backgroundColor: '#F59E0B' }]}>
-            <Text style={styles.miniBadgeText}>Symbol</Text>
-          </View>
-          <View style={[styles.miniBadge, { backgroundColor: '#1E293B' }]}>
-            <Text style={styles.miniBadgeText}>Wilds</Text>
-          </View>
-        </View>
-      </View>
 
-      {/* Rule 3: Draw & Pair Combos */}
-      <View style={styles.ruleCard}>
-        <View style={styles.ruleHeader}>
-          <StatIcon name="cards" size={15} badgeSize={24} />
-          <Text style={styles.ruleTitle}>Draw & Pair Combos</Text>
+        {/* Rule 3: Draw & Pair Combos */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeFull]}>
+          <View style={styles.ruleHeader}>
+            <StatIcon name="cards" size={15} badgeSize={24} />
+            <Text style={styles.ruleTitle}>Draw & Pair Combos</Text>
+          </View>
+          <Text style={styles.ruleBody}>
+            No match? Tap the deck to draw <Text style={styles.textHighlightDark}>1 card</Text> (playable immediately if valid), or play <Text style={styles.textHighlightGreen}>2 identical cards</Text> together!
+          </Text>
         </View>
-        <Text style={styles.ruleBody}>
-          No match? Tap the deck to draw <Text style={styles.textHighlightDark}>1 card</Text> (playable immediately if valid), or play <Text style={styles.textHighlightGreen}>2 identical cards</Text> together!
-        </Text>
       </View>
     </View>
   );
 };
 
 // --- PAGE 2: Action Cards ---
-const PageTwoActionCards: React.FC = () => {
+const PageTwoActionCards: React.FC<{ isLandscape: boolean }> = ({ isLandscape }) => {
   return (
-    <View style={styles.pageContainer}>
+    <View style={[styles.pageContainer, isLandscape && { gap: 7 }]}>
       {/* Chapter Subtitle Badge */}
       <View style={[styles.chapterBadge, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
         <Text style={[styles.chapterBadgeText, { color: '#1D4ED8' }]}>
@@ -366,58 +389,60 @@ const PageTwoActionCards: React.FC = () => {
         </Text>
       </View>
 
-      {/* Action 1: Skip */}
-      <View style={styles.ruleCard}>
-        <View style={styles.actionCardRow}>
-          <View style={[styles.cardIconBox, { backgroundColor: '#3B82F6' }]}>
-            <Image source={ICON_SKIP} style={styles.actionIconImage} resizeMode="contain" />
-          </View>
-          <View style={styles.actionInfoCol}>
-            <Text style={styles.actionTitle}>Skip (⊘)</Text>
-            <Text style={styles.ruleBodySmall}>
-              Skips the next player's turn immediately (cannot be blocked or mirrored).
-            </Text>
-            <View style={styles.proTipBadge}>
-              <Text style={styles.proTipText}>1v1 Rule: Lets you play again immediately!</Text>
+      <View style={isLandscape ? styles.landscapeCardsGrid : styles.singleCardsCol}>
+        {/* Action 1: Skip */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeHalf]}>
+          <View style={styles.actionCardRow}>
+            <View style={[styles.cardIconBox, { backgroundColor: '#3B82F6' }]}>
+              <Image source={ICON_SKIP} style={styles.actionIconImage} resizeMode="contain" />
             </View>
-          </View>
-        </View>
-      </View>
-
-      {/* Action 2: Reverse */}
-      <View style={styles.ruleCard}>
-        <View style={styles.actionCardRow}>
-          <View style={[styles.cardIconBox, { backgroundColor: '#F59E0B' }]}>
-            <Image source={ICON_REVERSE} style={styles.actionIconImage} resizeMode="contain" />
-          </View>
-          <View style={styles.actionInfoCol}>
-            <Text style={styles.actionTitle}>Reverse (⇄)</Text>
-            <Text style={styles.ruleBodySmall}>
-              Reverses turn direction (clockwise ↔ counter-clockwise).
-            </Text>
-            <View style={styles.proTipBadge}>
-              <Text style={styles.proTipText}>1v1 Rule: Functions like a Skip for a free turn!</Text>
-            </View>
-          </View>
-        </View>
-      </View>
-
-      {/* Action 3: Draw 2 */}
-      <View style={styles.ruleCard}>
-        <View style={styles.actionCardRow}>
-          <View style={[styles.cardIconBox, { backgroundColor: '#10B981' }]}>
-            <Image source={ICON_DRAW2} style={styles.actionIconImage} resizeMode="contain" />
-          </View>
-          <View style={styles.actionInfoCol}>
-            <Text style={styles.actionTitle}>Draw Two (+2)</Text>
-            <Text style={styles.ruleBodySmall}>
-              Forces next player to draw 2 cards and forfeit their turn.
-            </Text>
-            <View style={styles.stackingTipBadge}>
-              <Text style={styles.stackingTipTitle}>+2 STACKING RULE</Text>
-              <Text style={styles.stackingTipBody}>
-                Hold ANY Draw 2? Counter-stack it to pass the penalty: +2 → +4 → +6 → +8!
+            <View style={styles.actionInfoCol}>
+              <Text style={styles.actionTitle}>Skip (⊘)</Text>
+              <Text style={styles.ruleBodySmall}>
+                Skips the next player's turn immediately (cannot be blocked or mirrored).
               </Text>
+              <View style={styles.proTipBadge}>
+                <Text style={styles.proTipText}>1v1 Rule: Lets you play again immediately!</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Action 2: Reverse */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeHalf]}>
+          <View style={styles.actionCardRow}>
+            <View style={[styles.cardIconBox, { backgroundColor: '#F59E0B' }]}>
+              <Image source={ICON_REVERSE} style={styles.actionIconImage} resizeMode="contain" />
+            </View>
+            <View style={styles.actionInfoCol}>
+              <Text style={styles.actionTitle}>Reverse (⇄)</Text>
+              <Text style={styles.ruleBodySmall}>
+                Reverses turn direction (clockwise ↔ counter-clockwise).
+              </Text>
+              <View style={styles.proTipBadge}>
+                <Text style={styles.proTipText}>1v1 Rule: Functions like a Skip for a free turn!</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Action 3: Draw 2 */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeFull]}>
+          <View style={styles.actionCardRow}>
+            <View style={[styles.cardIconBox, { backgroundColor: '#10B981' }]}>
+              <Image source={ICON_DRAW2} style={styles.actionIconImage} resizeMode="contain" />
+            </View>
+            <View style={styles.actionInfoCol}>
+              <Text style={styles.actionTitle}>Draw Two (+2)</Text>
+              <Text style={styles.ruleBodySmall}>
+                Forces next player to draw 2 cards and forfeit their turn.
+              </Text>
+              <View style={styles.stackingTipBadge}>
+                <Text style={styles.stackingTipTitle}>+2 STACKING RULE</Text>
+                <Text style={styles.stackingTipBody}>
+                  Hold ANY Draw 2? Counter-stack it to pass the penalty: +2 → +4 → +6 → +8!
+                </Text>
+              </View>
             </View>
           </View>
         </View>
@@ -427,99 +452,103 @@ const PageTwoActionCards: React.FC = () => {
 };
 
 // --- PAGE 3: Wilds & RIVAL! Rules ---
-const PageThreeWildsAndRival: React.FC = () => {
+const PageThreeWildsAndRival: React.FC<{ isLandscape: boolean }> = ({ isLandscape }) => {
   return (
-    <View style={styles.pageContainer}>
+    <View style={[styles.pageContainer, isLandscape && { gap: 7 }]}>
       <View style={[styles.chapterBadge, { backgroundColor: '#FAF5FF', borderColor: '#E9D5FF' }]}>
         <Text style={[styles.chapterBadgeText, { color: '#7E22CE' }]}>
           CHAPTER 3 • WILDS & RIVAL! RULES
         </Text>
       </View>
 
-      {/* Wild & Wild Draw 4 */}
-      <View style={styles.ruleCard}>
-        <View style={styles.actionCardRow}>
-          <View style={[styles.cardIconBox, { backgroundColor: '#1E293B' }]}>
-            <Image source={ICON_WILD} style={styles.actionIconImage} resizeMode="contain" />
-          </View>
-          <View style={styles.actionInfoCol}>
-            <Text style={styles.actionTitle}>Wild & Wild Draw 4 (+4)</Text>
-            <Text style={styles.ruleBodySmall}>
-              Play anytime to change the active color. <Text style={styles.textHighlightRed}>+4</Text> forces the next player to draw 4 (or stack another +4!).
-            </Text>
-          </View>
-          <View style={[styles.cardIconBox, { backgroundColor: '#0F172A' }]}>
-            <Image source={ICON_WILD_4} style={styles.actionIconImage} resizeMode="contain" />
+      <View style={isLandscape ? styles.landscapeCardsGrid : styles.singleCardsCol}>
+        {/* Wild & Wild Draw 4 */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeFull]}>
+          <View style={styles.actionCardRow}>
+            <View style={[styles.cardIconBox, { backgroundColor: '#1E293B' }]}>
+              <Image source={ICON_WILD} style={styles.actionIconImage} resizeMode="contain" />
+            </View>
+            <View style={styles.actionInfoCol}>
+              <Text style={styles.actionTitle}>Wild & Wild Draw 4 (+4)</Text>
+              <Text style={styles.ruleBodySmall}>
+                Play anytime to change the active color. <Text style={styles.textHighlightRed}>+4</Text> forces the next player to draw 4 (or stack another +4!).
+              </Text>
+            </View>
+            <View style={[styles.cardIconBox, { backgroundColor: '#0F172A' }]}>
+              <Image source={ICON_WILD_4} style={styles.actionIconImage} resizeMode="contain" />
+            </View>
           </View>
         </View>
-      </View>
 
-      {/* RIVAL! Shout & Catch Window */}
-      <View style={styles.ruleCard}>
-        <View style={styles.ruleHeader}>
-          <Ionicons name="megaphone" size={16} color="#EA580C" />
-          <Text style={styles.ruleTitle}>The 'RIVAL!' Call & +2 Catch</Text>
+        {/* RIVAL! Shout & Catch Window */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeHalf]}>
+          <View style={styles.ruleHeader}>
+            <Ionicons name="megaphone" size={16} color="#EA580C" />
+            <Text style={styles.ruleTitle}>The 'RIVAL!' Call & +2 Catch</Text>
+          </View>
+          <Text style={styles.ruleBodySmall}>
+            Tap <Text style={styles.textHighlightGreen}>'RIVAL!'</Text> when playing down to 1 card! If you forget, opponents have <Text style={styles.textHighlightDark}>2.5s</Text> to catch you for <Text style={styles.textHighlightRed}>+2 cards</Text>.
+          </Text>
         </View>
-        <Text style={styles.ruleBodySmall}>
-          Tap <Text style={styles.textHighlightGreen}>'RIVAL!'</Text> when playing down to 1 card! If you forget, opponents have <Text style={styles.textHighlightDark}>2.5s</Text> to catch you for <Text style={styles.textHighlightRed}>+2 cards</Text>.
-        </Text>
-      </View>
 
-      {/* Special Cards Pointer */}
-      <View style={[styles.ruleCard, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
-        <View style={styles.ruleHeader}>
-          <Ionicons name="sparkles" size={16} color="#7C3AED" />
-          <Text style={[styles.ruleTitle, { color: '#5B21B6' }]}>Special Cards Catalogue</Text>
+        {/* Special Cards Pointer */}
+        <View style={[styles.ruleCard, isLandscape && styles.ruleCardLandscapeHalf, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
+          <View style={styles.ruleHeader}>
+            <Ionicons name="sparkles" size={16} color="#7C3AED" />
+            <Text style={[styles.ruleTitle, { color: '#5B21B6' }]}>Special Cards Catalogue</Text>
+          </View>
+          <Text style={[styles.ruleBodySmall, { color: '#4C1D95' }]}>
+            Open <Text style={styles.textHighlightDark}>Special Cards</Text> on the Home Screen for <Text style={styles.textHighlightDark}>Rival Swap, Mute, Shield & Mirror</Text>. Both Shield & Mirror only defend against incoming <Text style={styles.textHighlightDark}>+2 and +4 draw attacks</Text>!
+          </Text>
         </View>
-        <Text style={[styles.ruleBodySmall, { color: '#4C1D95' }]}>
-          Open <Text style={styles.textHighlightDark}>Special Cards</Text> on the Home Screen for <Text style={styles.textHighlightDark}>Rival Swap, Mute, Shield & Mirror</Text>. Both Shield & Mirror only defend against incoming <Text style={styles.textHighlightDark}>+2 and +4 draw attacks</Text>!
-        </Text>
       </View>
     </View>
   );
 };
 
 // --- PAGE 4: 3-Minute Match Clock & Tie-Breaker ---
-const PageFourMatchTimer: React.FC = () => {
+const PageFourMatchTimer: React.FC<{ isLandscape: boolean }> = ({ isLandscape }) => {
   return (
-    <View style={styles.pageContainer}>
+    <View style={[styles.pageContainer, isLandscape && { gap: 7 }]}>
       <View style={[styles.chapterBadge, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
         <Text style={[styles.chapterBadgeText, { color: '#B45309' }]}>
           CHAPTER 4 • 3-MINUTE CLOCK & TIE-BREAKER
         </Text>
       </View>
 
-      <View style={styles.ruleCard}>
-        <View style={styles.ruleHeader}>
-          <Ionicons name="time" size={16} color="#D97706" />
-          <Text style={styles.ruleTitle}>3-Minute Match Timer</Text>
+      <View style={isLandscape ? styles.landscapeTimerRow : styles.singleCardsCol}>
+        <View style={[styles.ruleCard, isLandscape && { width: '40%', padding: 10 }]}>
+          <View style={styles.ruleHeader}>
+            <Ionicons name="time" size={16} color="#D97706" />
+            <Text style={styles.ruleTitle}>3-Minute Match Timer</Text>
+          </View>
+          <Text style={styles.ruleBodySmall}>
+            Every match runs on a <Text style={styles.textHighlightDark}>3:00 clock</Text>. When time expires, the player with the <Text style={styles.textHighlightGreen}>fewest cards remaining</Text> wins immediately!
+          </Text>
         </View>
-        <Text style={styles.ruleBodySmall}>
-          Every match runs on a <Text style={styles.textHighlightDark}>3:00 clock</Text>. When time expires, the player with the <Text style={styles.textHighlightGreen}>fewest cards remaining</Text> wins immediately!
-        </Text>
-      </View>
 
-      <View style={styles.penaltyTableCard}>
-        <Text style={styles.penaltyTableTitle}>TIED CARD COUNT PRIORITY</Text>
-        <Text style={[styles.ruleBodySmall, { marginBottom: 4 }]}>
-          If players tie for the fewest cards at <Text style={styles.textHighlightRed}>00:00</Text>, stronger cards left in hand decide the winner:
-        </Text>
-        <View style={styles.penaltyTableRow}>
-          <Text style={styles.penaltyTableEvent}>Specials & Wilds (Swap, Mute, Shield, Mirror, +4, Wild)</Text>
-          <View style={[styles.penaltyPillOrange, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}>
-            <Text style={[styles.penaltyPillText, { color: '#92400E' }]}>TOP (10 PTS)</Text>
+        <View style={[styles.penaltyTableCard, isLandscape && { flex: 1, padding: 10 }]}>
+          <Text style={styles.penaltyTableTitle}>TIED CARD COUNT PRIORITY</Text>
+          <Text style={[styles.ruleBodySmall, { marginBottom: 2 }]}>
+            If players tie for the fewest cards at <Text style={styles.textHighlightRed}>00:00</Text>, stronger cards left in hand decide the winner:
+          </Text>
+          <View style={styles.penaltyTableRow}>
+            <Text style={styles.penaltyTableEvent}>Specials & Wilds (Swap, Mute, Shield, Mirror, +4, Wild)</Text>
+            <View style={[styles.penaltyPillOrange, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}>
+              <Text style={[styles.penaltyPillText, { color: '#92400E' }]}>TOP (10 PTS)</Text>
+            </View>
           </View>
-        </View>
-        <View style={styles.penaltyTableRow}>
-          <Text style={styles.penaltyTableEvent}>Action Cards (Skip, Reverse, +2)</Text>
-          <View style={[styles.penaltyPillGray, { backgroundColor: '#EFF6FF', borderColor: '#93C5FD' }]}>
-            <Text style={[styles.penaltyPillText, { color: '#1D4ED8' }]}>MID (5 PTS)</Text>
+          <View style={styles.penaltyTableRow}>
+            <Text style={styles.penaltyTableEvent}>Action Cards (Skip, Reverse, +2)</Text>
+            <View style={[styles.penaltyPillGray, { backgroundColor: '#EFF6FF', borderColor: '#93C5FD' }]}>
+              <Text style={[styles.penaltyPillText, { color: '#1D4ED8' }]}>MID (5 PTS)</Text>
+            </View>
           </View>
-        </View>
-        <View style={styles.penaltyTableRow}>
-          <Text style={styles.penaltyTableEvent}>Number Cards (0–9)</Text>
-          <View style={styles.penaltyPillGray}>
-            <Text style={styles.penaltyPillText}>BASE (1 PT)</Text>
+          <View style={styles.penaltyTableRow}>
+            <Text style={styles.penaltyTableEvent}>Number Cards (0–9)</Text>
+            <View style={styles.penaltyPillGray}>
+              <Text style={styles.penaltyPillText}>BASE (1 PT)</Text>
+            </View>
           </View>
         </View>
       </View>
@@ -627,11 +656,38 @@ const styles = StyleSheet.create({
     minHeight: 330,
     maxHeight: 420,
   },
+  pageContentWrapperLandscape: {
+    minHeight: 0,
+    maxHeight: undefined,
+    flexShrink: 1,
+  },
   scrollContent: {
-    paddingBottom: 6,
+    paddingBottom: 4,
   },
   pageContainer: {
     gap: 10,
+  },
+  singleCardsCol: {
+    gap: 10,
+  },
+  landscapeCardsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'stretch',
+  },
+  landscapeTimerRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'stretch',
+  },
+  ruleCardLandscapeHalf: {
+    width: '48.8%',
+    padding: 9,
+  },
+  ruleCardLandscapeFull: {
+    width: '100%',
+    padding: 9,
   },
   pageOneHeaderRow: {
     flexDirection: 'row',

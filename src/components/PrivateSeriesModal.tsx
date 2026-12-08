@@ -7,6 +7,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { Player, SeriesState } from '../types';
@@ -62,6 +63,10 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
   onPlayNewSeries,
   onLeaveRoom,
 }) => {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isLandscape = screenWidth > screenHeight;
+  const dialogWidth = isLandscape ? Math.min(screenWidth - 36, 700) : 410;
+
   if (!visible || !seriesState || !seriesState.isPrivateSeries) {
     return null;
   }
@@ -159,268 +164,289 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <View style={styles.dialogCard}>
+      <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
+        <View
+          style={[
+            styles.dialogCard,
+            {
+              maxWidth: dialogWidth,
+              maxHeight: isLandscape ? '94%' : '90%',
+            },
+          ]}
+        >
           <ScrollView
             style={styles.modalScroll}
-            contentContainerStyle={styles.modalScrollContent}
+            contentContainerStyle={[
+              styles.modalScrollContent,
+              isLandscape && { paddingHorizontal: 14, paddingVertical: 10 },
+            ]}
             showsVerticalScrollIndicator={false}
             bounces={false}
           >
-            {/* Trophy / Crown Icon */}
-            <View style={styles.trophyWrapper}>
-              <View
-                style={[
-                  styles.trophyCircle,
-                  (isFinalMatch ? isLocalChampion : isLocalRoundWinner)
-                    ? styles.trophyCircleVictory
-                    : styles.trophyCircleNeutral,
-                ]}
-              >
-                {isFinalMatch ? (
-                  seriesState.seriesEndedEarly ? (
-                    <Ionicons name="flag" size={30} color="#0F172A" />
-                  ) : (
-                    <StatIcon name="crown" size={34} framed={false} />
-                  )
-                ) : isLocalRoundWinner ? (
-                  <StatIcon name="trophy" size={32} framed={false} />
-                ) : (
-                  <StatIcon name="cards" size={30} framed={false} />
-                )}
-              </View>
-            </View>
-
-            {/* Series Progress / Completion Pill */}
-            <View style={styles.seriesPill}>
-              <Text style={styles.seriesPillText}>{pillText}</Text>
-            </View>
-
-            {/* Headline & Subtitle */}
-            <Text style={styles.headline}>{headline}</Text>
-            <Text style={styles.subtitle}>{subtitle}</Text>
-
-            {/* Series Leaderboard / Final Scorecard Container */}
-            <View style={styles.statsContainer}>
-              {(isFinalMatch ? isLocalChampion : isLocalRoundWinner) && (
-                <ModalConfettiBurst active={visible} />
-              )}
-              <Text style={styles.statsHeader}>
-                {isFinalMatch ? 'FINAL SERIES SCORECARD' : 'SERIES STANDINGS'}
-              </Text>
-
-              {standings.map((entry, index) => {
-                const isLocal = entry.playerId === localPlayerId;
-                const isFirst = index === 0;
-                const avatar = getAvatarConfig(entry.avatarId || 'avatar_1');
-                const displayName = isLocal ? `${entry.name} (You)` : entry.name;
-
-                return (
+            <View style={isLandscape ? styles.landscapeColumns : styles.singleColumnStack}>
+              <View style={isLandscape ? styles.landscapeLeftPane : styles.headerStack}>
+                {/* Trophy / Crown Icon */}
+                <View style={[styles.trophyWrapper, isLandscape && { width: 52, height: 52, marginBottom: 4 }]}>
                   <View
-                    key={entry.playerId}
                     style={[
-                      styles.playerRow,
-                      isFirst && styles.leaderRow,
-                      !isFirst && isLocal && styles.localRow,
-                      !entry.isActive && styles.leftRow,
+                      styles.trophyCircle,
+                      isLandscape && { width: 50, height: 50, borderRadius: 25 },
+                      (isFinalMatch ? isLocalChampion : isLocalRoundWinner)
+                        ? styles.trophyCircleVictory
+                        : styles.trophyCircleNeutral,
                     ]}
                   >
-                    {/* Rank Badge */}
-                    <View style={styles.rankColumn}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        {index === 0 && (
-                          <StatIcon name="crown" size={12} framed={false} color="#D97706" />
-                        )}
-                        {(index === 1 || index === 2) && (
-                          <StatIcon
-                            name="trophy"
-                            size={11}
-                            framed={false}
-                            color={index === 1 ? '#64748B' : '#B45309'}
-                          />
-                        )}
-                        <Text style={[styles.rankText, isFirst && styles.leaderRankText]}>
-                          {getSeriesRankBadge(index)}
-                        </Text>
-                      </View>
-                    </View>
+                    {isFinalMatch ? (
+                      seriesState.seriesEndedEarly ? (
+                        <Ionicons name="flag" size={isLandscape ? 24 : 30} color="#0F172A" />
+                      ) : (
+                        <StatIcon name="crown" size={isLandscape ? 28 : 34} framed={false} />
+                      )
+                    ) : isLocalRoundWinner ? (
+                      <StatIcon name="trophy" size={isLandscape ? 26 : 32} framed={false} />
+                    ) : (
+                      <StatIcon name="cards" size={isLandscape ? 24 : 30} framed={false} />
+                    )}
+                  </View>
+                </View>
 
-                    {/* Avatar + Name + Left tag */}
-                    <View style={styles.playerInfoColumn}>
-                      <AvatarIcon avatarId={entry.avatarId || 'fox'} size={32} showCircle />
-                      <View style={styles.nameWrapper}>
-                        <Text
-                          style={[
-                            styles.playerRowName,
-                            isFirst && styles.leaderNameText,
-                            !isFirst && isLocal && styles.localNameText,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {displayName}
-                        </Text>
-                        {!entry.isActive && (
-                          <View style={styles.leftRoomBadge}>
-                            <Text style={styles.leftRoomTag}>Left Room</Text>
+                {/* Series Progress / Completion Pill */}
+                <View style={[styles.seriesPill, isLandscape && { marginBottom: 4 }]}>
+                  <Text style={styles.seriesPillText}>{pillText}</Text>
+                </View>
+
+                {/* Headline & Subtitle */}
+                <Text style={[styles.headline, isLandscape && { fontSize: 17 }]}>{headline}</Text>
+                <Text style={[styles.subtitle, isLandscape && { marginBottom: 8 }]}>{subtitle}</Text>
+
+                {/* Minimum 5.5s Room Scorecard Review Indicator */}
+                {isScorecardHoldLocked && (
+                  <View style={[styles.scorecardHoldBox, isLandscape && { marginBottom: 6, paddingVertical: 6 }]} testID="room-scorecard-hold-banner">
+                    <Text style={styles.scorecardHoldText}>
+                      {isFinalMatch
+                        ? `Scorecard review • Rematch ready in ${holdSecondsLeft}s`
+                        : `Scorecard review • Next round unlocks in ${holdSecondsLeft}s`}
+                    </Text>
+                    <View style={styles.scorecardHoldTrack}>
+                      <View style={[styles.scorecardHoldFill, { width: `${holdProgressPct}%` }]} />
+                    </View>
+                  </View>
+                )}
+
+                {/* BETWEEN-ROUND ACTIONS (Matches 1–4) */}
+                {!isFinalMatch && (
+                  <View style={styles.actionsColumn}>
+                    {isHost ? (
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        disabled={isScorecardHoldLocked}
+                        onPress={handleNextPress}
+                        style={[
+                          styles.primaryActionBtn,
+                          isLandscape && { paddingVertical: 9 },
+                          isScorecardHoldLocked && styles.primaryActionBtnDisabled,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Start Match ${nextMatchNumber} of ${seriesState.totalMatches}`}
+                        accessibilityState={{ disabled: isScorecardHoldLocked }}
+                      >
+                        {isScorecardHoldLocked ? (
+                          <Text style={styles.primaryActionBtnText}>
+                            {`Scorecard (${holdSecondsLeft}s)...`}
+                          </Text>
+                        ) : (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                            <Text style={styles.primaryActionBtnText}>
+                              {nextMatchCountdown !== null
+                                ? `Next Match (${nextMatchNumber}/${seriesState.totalMatches}) • ${nextMatchCountdown}s`
+                                : `Next Match (${nextMatchNumber}/${seriesState.totalMatches})`}
+                            </Text>
+                            <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
                           </View>
                         )}
-                      </View>
-                    </View>
-
-                    {/* Wins, Round Delta & Total Series Score */}
-                    <View style={styles.scoreColumn}>
-                      <View style={styles.pointsRow}>
-                        <Text style={[styles.pointsText, isFirst && styles.leaderPointsText]}>
-                          {entry.totalPoints} pts
-                        </Text>
-                        {typeof roundDeltaByPlayerId[entry.playerId] === 'number' && (
-                          <Text style={styles.roundDeltaText}>
-                            +{roundDeltaByPlayerId[entry.playerId]}
-                          </Text>
-                        )}
-                      </View>
-                      <Text style={styles.winsText}>
-                        {entry.wins} {entry.wins === 1 ? 'Win' : 'Wins'}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-
-            {/* Minimum 5.5s Room Scorecard Review Indicator */}
-            {isScorecardHoldLocked && (
-              <View style={styles.scorecardHoldBox} testID="room-scorecard-hold-banner">
-                <Text style={styles.scorecardHoldText}>
-                  {isFinalMatch
-                    ? `Scorecard review • Rematch ready in ${holdSecondsLeft}s`
-                    : `Scorecard review • Next round unlocks in ${holdSecondsLeft}s`}
-                </Text>
-                <View style={styles.scorecardHoldTrack}>
-                  <View style={[styles.scorecardHoldFill, { width: `${holdProgressPct}%` }]} />
-                </View>
-              </View>
-            )}
-
-            {/* BETWEEN-ROUND ACTIONS (Matches 1–4) */}
-            {!isFinalMatch && (
-              <View style={styles.actionsColumn}>
-                {isHost ? (
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    disabled={isScorecardHoldLocked}
-                    onPress={handleNextPress}
-                    style={[
-                      styles.primaryActionBtn,
-                      isScorecardHoldLocked && styles.primaryActionBtnDisabled,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Start Match ${nextMatchNumber} of ${seriesState.totalMatches}`}
-                    accessibilityState={{ disabled: isScorecardHoldLocked }}
-                  >
-                    {isScorecardHoldLocked ? (
-                      <Text style={styles.primaryActionBtnText}>
-                        {`Scorecard (${holdSecondsLeft}s)...`}
-                      </Text>
+                      </TouchableOpacity>
                     ) : (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                        <Text style={styles.primaryActionBtnText}>
-                          {nextMatchCountdown !== null
-                            ? `Next Match (${nextMatchNumber}/${seriesState.totalMatches}) • ${nextMatchCountdown}s`
-                            : `Next Match (${nextMatchNumber}/${seriesState.totalMatches})`}
+                      <View style={[styles.waitingHostBanner, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}>
+                        <Ionicons name="time-outline" size={15} color="#475569" />
+                        <Text style={styles.waitingHostText}>
+                          {isScorecardHoldLocked
+                            ? `Reviewing Match ${seriesState.currentMatchNumber} scorecard (${holdSecondsLeft}s)...`
+                            : nextMatchCountdown !== null
+                            ? `Starting Match ${nextMatchNumber}/${seriesState.totalMatches} in ${nextMatchCountdown}s...`
+                            : `Waiting for Host to start Match ${nextMatchNumber}/${seriesState.totalMatches}...`}
                         </Text>
-                        <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
                       </View>
                     )}
-                  </TouchableOpacity>
-                ) : (
-                  <View style={[styles.waitingHostBanner, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}>
-                    <Ionicons name="time-outline" size={15} color="#475569" />
-                    <Text style={styles.waitingHostText}>
-                      {isScorecardHoldLocked
-                        ? `Reviewing Match ${seriesState.currentMatchNumber} scorecard (${holdSecondsLeft}s)...`
-                        : nextMatchCountdown !== null
-                        ? `Starting Match ${nextMatchNumber}/${seriesState.totalMatches} in ${nextMatchCountdown}s...`
-                        : `Waiting for Host to start Match ${nextMatchNumber}/${seriesState.totalMatches}...`}
-                    </Text>
+
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={handleLeavePress}
+                      style={[styles.leaveRoomBtn, isLandscape && { paddingVertical: 8 }]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Leave Room"
+                    >
+                      <Text style={styles.leaveRoomBtnText}>Leave Room</Text>
+                    </TouchableOpacity>
                   </View>
                 )}
 
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={handleLeavePress}
-                  style={styles.leaveRoomBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Leave Room"
-                >
-                  <Text style={styles.leaveRoomBtnText}>Leave Room</Text>
-                </TouchableOpacity>
+                {/* FINAL SERIES SCORECARD ACTIONS (After Match 5 or Early End) */}
+                {isFinalMatch && (
+                  <View style={styles.actionsColumn}>
+                    {isHost && canContinueSeries && !seriesState.seriesEndedEarly && (
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        disabled={isScorecardHoldLocked}
+                        onPress={handleNewSeriesPress}
+                        style={[
+                          styles.primaryActionBtn,
+                          isLandscape && { paddingVertical: 9 },
+                          isScorecardHoldLocked && styles.primaryActionBtnDisabled,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Play New 5-Match Series"
+                        accessibilityState={{ disabled: isScorecardHoldLocked }}
+                      >
+                        <Text style={styles.primaryActionBtnText}>
+                          {isScorecardHoldLocked
+                            ? `Scorecard (${holdSecondsLeft}s)...`
+                            : 'Play New 5-Match Series'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {!isHost && canContinueSeries && !seriesState.seriesEndedEarly && (
+                      <View style={styles.waitingHostBanner}>
+                        <Text style={styles.waitingHostText}>
+                          Host can start a new 5-match series or head back to lobby.
+                        </Text>
+                      </View>
+                    )}
+
+                    {!canContinueSeries && !seriesState.seriesEndedEarly && (
+                      <View style={styles.waitingHostBanner}>
+                        <Text style={styles.waitingHostText}>
+                          Other players left the room. Head back to the lobby to start a new room.
+                        </Text>
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={handleLeavePress}
+                      style={[
+                        styles.secondaryLobbyBtn,
+                        isLandscape && { paddingVertical: 8 },
+                        (!isHost || seriesState.seriesEndedEarly || !canContinueSeries) &&
+                          styles.primarySlateFallbackBtn,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Back to Lobby"
+                    >
+                      <Text
+                        style={[
+                          styles.secondaryLobbyBtnText,
+                          (!isHost || seriesState.seriesEndedEarly || !canContinueSeries) &&
+                            styles.primarySlateFallbackText,
+                        ]}
+                      >
+                        Back to Lobby
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
-            )}
 
-            {/* FINAL SERIES SCORECARD ACTIONS (After Match 5 or Early End) */}
-            {isFinalMatch && (
-              <View style={styles.actionsColumn}>
-                {isHost && canContinueSeries && !seriesState.seriesEndedEarly && (
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    disabled={isScorecardHoldLocked}
-                    onPress={handleNewSeriesPress}
-                    style={[
-                      styles.primaryActionBtn,
-                      isScorecardHoldLocked && styles.primaryActionBtnDisabled,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Play New 5-Match Series"
-                    accessibilityState={{ disabled: isScorecardHoldLocked }}
-                  >
-                    <Text style={styles.primaryActionBtnText}>
-                      {isScorecardHoldLocked
-                        ? `Scorecard (${holdSecondsLeft}s)...`
-                        : 'Play New 5-Match Series'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-
-                {!isHost && canContinueSeries && !seriesState.seriesEndedEarly && (
-                  <View style={styles.waitingHostBanner}>
-                    <Text style={styles.waitingHostText}>
-                      Host can start a new 5-match series or head back to lobby.
-                    </Text>
-                  </View>
-                )}
-
-                {!canContinueSeries && !seriesState.seriesEndedEarly && (
-                  <View style={styles.waitingHostBanner}>
-                    <Text style={styles.waitingHostText}>
-                      Other players left the room. Head back to the lobby to start a new room.
-                    </Text>
-                  </View>
-                )}
-
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={handleLeavePress}
-                  style={[
-                    styles.secondaryLobbyBtn,
-                    (!isHost || seriesState.seriesEndedEarly || !canContinueSeries) &&
-                      styles.primarySlateFallbackBtn,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Back to Lobby"
-                >
-                  <Text
-                    style={[
-                      styles.secondaryLobbyBtnText,
-                      (!isHost || seriesState.seriesEndedEarly || !canContinueSeries) &&
-                        styles.primarySlateFallbackText,
-                    ]}
-                  >
-                    Back to Lobby
+              <View style={isLandscape ? styles.landscapeRightPane : styles.leaderboardWrap}>
+                {/* Series Leaderboard / Final Scorecard Container */}
+                <View style={[styles.statsContainer, isLandscape && { marginBottom: 0, padding: 8 }]}>
+                  {(isFinalMatch ? isLocalChampion : isLocalRoundWinner) && (
+                    <ModalConfettiBurst active={visible} />
+                  )}
+                  <Text style={[styles.statsHeader, isLandscape && { marginBottom: 5 }]}>
+                    {isFinalMatch ? 'FINAL SERIES SCORECARD' : 'SERIES STANDINGS'}
                   </Text>
-                </TouchableOpacity>
+
+                  {standings.map((entry, index) => {
+                    const isLocal = entry.playerId === localPlayerId;
+                    const isFirst = index === 0;
+                    const displayName = isLocal ? `${entry.name} (You)` : entry.name;
+
+                    return (
+                      <View
+                        key={entry.playerId}
+                        style={[
+                          styles.playerRow,
+                          isLandscape && { paddingVertical: 5, marginBottom: 4 },
+                          isFirst && styles.leaderRow,
+                          !isFirst && isLocal && styles.localRow,
+                          !entry.isActive && styles.leftRow,
+                        ]}
+                      >
+                        {/* Rank Badge */}
+                        <View style={styles.rankColumn}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            {index === 0 && (
+                              <StatIcon name="crown" size={12} framed={false} color="#D97706" />
+                            )}
+                            {(index === 1 || index === 2) && (
+                              <StatIcon
+                                name="trophy"
+                                size={11}
+                                framed={false}
+                                color={index === 1 ? '#64748B' : '#B45309'}
+                              />
+                            )}
+                            <Text style={[styles.rankText, isFirst && styles.leaderRankText]}>
+                              {getSeriesRankBadge(index)}
+                            </Text>
+                          </View>
+                        </View>
+
+                        {/* Avatar + Name + Left tag */}
+                        <View style={styles.playerInfoColumn}>
+                          <AvatarIcon avatarId={entry.avatarId || 'fox'} size={isLandscape ? 28 : 32} showCircle />
+                          <View style={styles.nameWrapper}>
+                            <Text
+                              style={[
+                                styles.playerRowName,
+                                isFirst && styles.leaderNameText,
+                                !isFirst && isLocal && styles.localNameText,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {displayName}
+                            </Text>
+                            {!entry.isActive && (
+                              <View style={styles.leftRoomBadge}>
+                                <Text style={styles.leftRoomTag}>Left Room</Text>
+                              </View>
+                            )}
+                          </View>
+                        </View>
+
+                        {/* Wins, Round Delta & Total Series Score */}
+                        <View style={styles.scoreColumn}>
+                          <View style={styles.pointsRow}>
+                            <Text style={[styles.pointsText, isFirst && styles.leaderPointsText]}>
+                              {entry.totalPoints} pts
+                            </Text>
+                            {typeof roundDeltaByPlayerId[entry.playerId] === 'number' && (
+                              <Text style={styles.roundDeltaText}>
+                                +{roundDeltaByPlayerId[entry.playerId]}
+                              </Text>
+                            )}
+                          </View>
+                          <Text style={styles.winsText}>
+                            {entry.wins} {entry.wins === 1 ? 'Win' : 'Wins'}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
-            )}
+            </View>
           </ScrollView>
         </View>
       </View>
@@ -458,6 +484,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     alignItems: 'center',
+  },
+  singleColumnStack: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  headerStack: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  leaderboardWrap: {
+    width: '100%',
+  },
+  landscapeColumns: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  landscapeLeftPane: {
+    width: '44%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  landscapeRightPane: {
+    flex: 1,
   },
   trophyWrapper: {
     width: 60,

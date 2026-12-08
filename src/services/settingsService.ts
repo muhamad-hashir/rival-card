@@ -118,6 +118,23 @@ class SettingsService {
   }
 
   /**
+   * Atomically updates multiple setting keys and notifies subscribers once.
+   */
+  public async updateSettings(partial: Partial<UserSettings>): Promise<UserSettings> {
+    const current = await this.getSettings();
+    const updated: UserSettings = {
+      ...current,
+      ...partial,
+    };
+
+    this.cachedSettings = updated;
+    await storageSet(SETTINGS_STORAGE_KEY, JSON.stringify(updated));
+    this.syncServices(updated);
+    this.notify();
+    return updated;
+  }
+
+  /**
    * Syncs external audio and haptics services with settings values.
    */
   private syncServices(settings: UserSettings): void {

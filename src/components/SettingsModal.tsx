@@ -10,6 +10,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon } from './ui/StatIcon';
@@ -33,6 +34,7 @@ import { soundService } from '../services/soundService';
 import { audioService } from '../services/audioService';
 import { supabase } from '../services/supabase';
 import { signOutNativeGoogle } from '../services/authService';
+import { openStoreReviewPage } from '../services/reviewService';
 
 function getAppVersion(): string {
   try {
@@ -61,6 +63,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [sessionUser, setSessionUser] = useState<any | null>(null);
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isLandscape = screenWidth > screenHeight;
+  const modalCardWidth = isLandscape ? Math.min(screenWidth - 36, 740) : 400;
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<'sign_out' | 'delete_account' | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -264,10 +270,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <View style={styles.modalCard}>
+      <View style={[styles.backdrop, isLandscape && { padding: 10 }]}>
+        <View
+          style={[
+            styles.modalCard,
+            {
+              maxWidth: modalCardWidth,
+              maxHeight: isLandscape ? '95%' : '90%',
+              padding: isLandscape ? 12 : 16,
+            },
+          ]}
+        >
           {/* Header Row */}
-          <View style={styles.headerRow}>
+          <View style={[styles.headerRow, isLandscape && { paddingBottom: 6 }]}>
             <View style={styles.headerLeft}>
               <Ionicons name="settings-sharp" size={20} color="#0F172A" />
               <Text style={styles.headerTitle}>SETTINGS</Text>
@@ -294,234 +309,287 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[
+              styles.scrollContent,
+              isLandscape && styles.scrollContentLandscape,
+            ]}
             bounces={false}
           >
-            {/* Section 1: Audio & Haptics */}
-            <View style={styles.sectionCard}>
-              <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
-                <Ionicons name="volume-high" size={14} color="#92400E" />
-                <Text style={styles.sectionBadge}>AUDIO & HAPTICS</Text>
-              </View>
+            <View style={isLandscape ? styles.landscapeColumnsRow : styles.singleColumnStack}>
+              <View style={isLandscape ? styles.landscapeLeftCol : undefined}>
+                {/* Section 1: Audio & Haptics */}
+                <View style={[styles.sectionCard, isLandscape && styles.sectionCardCompact]}>
+                  <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }, isLandscape && { marginBottom: 4 }]}>
+                    <Ionicons name="volume-high" size={14} color="#92400E" />
+                    <Text style={styles.sectionBadge}>AUDIO & HAPTICS</Text>
+                  </View>
 
-              {/* Audio Preset Segmented Control */}
-              <View style={styles.presetControlBox}>
-                <Text style={styles.presetControlLabel}>AUDIO PROFILE</Text>
-                <View style={styles.segmentedContainer}>
-                  {(
-                    [
-                      { key: 'muted', label: 'MUTED', iconName: 'volume-mute' },
-                      { key: 'balanced', label: 'BALANCED', iconName: 'headset' },
-                      { key: 'arcade', label: 'ARCADE', iconName: 'flash' },
-                    ] as const
-                  ).map((preset) => {
-                    const isActive = activePreset === preset.key;
-                    return (
-                      <TouchableOpacity
-                        key={preset.key}
-                        onPress={() => handleSelectPreset(preset.key)}
-                        style={[styles.segmentBtn, isActive && styles.segmentBtnActive]}
-                        activeOpacity={0.8}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Audio preset ${preset.label}`}
-                      >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons
-                            name={preset.iconName}
-                            size={12}
-                            color={isActive ? '#FFFFFF' : '#64748B'}
-                          />
-                          <Text
-                            style={[
-                              styles.segmentBtnText,
-                              isActive && styles.segmentBtnTextActive,
-                            ]}
+                  {/* Audio Preset Segmented Control */}
+                  <View style={[styles.presetControlBox, isLandscape && { padding: 7, marginBottom: 6 }]}>
+                    <Text style={[styles.presetControlLabel, isLandscape && { marginBottom: 4 }]}>AUDIO PROFILE</Text>
+                    <View style={styles.segmentedContainer}>
+                      {(
+                        [
+                          { key: 'muted', label: 'MUTED', iconName: 'volume-mute' },
+                          { key: 'balanced', label: 'BALANCED', iconName: 'headset' },
+                          { key: 'arcade', label: 'ARCADE', iconName: 'flash' },
+                        ] as const
+                      ).map((preset) => {
+                        const isActive = activePreset === preset.key;
+                        return (
+                          <TouchableOpacity
+                            key={preset.key}
+                            onPress={() => handleSelectPreset(preset.key)}
+                            style={[styles.segmentBtn, isLandscape && { paddingVertical: 5 }, isActive && styles.segmentBtnActive]}
+                            activeOpacity={0.8}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Audio preset ${preset.label}`}
                           >
-                            {preset.label}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Row 1: Sound Effects */}
-              <View style={styles.settingRow}>
-                <View style={styles.settingTextCol}>
-                  <Text style={styles.settingLabel}>Sound Effects (SFX)</Text>
-                  <Text style={styles.settingSubtext}>Card snaps, draw audio & game chimes</Text>
-                </View>
-                <CartoonToggle
-                  value={settings.sfxEnabled}
-                  onValueChange={() => handleToggle('sfxEnabled')}
-                  testID="toggle-sfx"
-                  accessibilityLabel="Sound Effects"
-                />
-              </View>
-
-              {/* Row 2: Background Music */}
-              <View style={styles.settingRow}>
-                <View style={styles.settingTextCol}>
-                  <Text style={styles.settingLabel}>Background Music (BGM)</Text>
-                  <Text style={styles.settingSubtext}>Ambient soundtrack during matches</Text>
-                </View>
-                <CartoonToggle
-                  value={settings.bgmEnabled}
-                  onValueChange={() => handleToggle('bgmEnabled')}
-                  testID="toggle-bgm"
-                  accessibilityLabel="Background Music"
-                />
-              </View>
-
-              {/* Row 3: Vibration / Haptics */}
-              <View style={[styles.settingRow, styles.lastRow]}>
-                <View style={styles.settingTextCol}>
-                  <Text style={styles.settingLabel}>Vibration / Haptics</Text>
-                  <Text style={styles.settingSubtext}>Tactile feel when dragging and playing cards</Text>
-                </View>
-                <CartoonToggle
-                  value={settings.hapticsEnabled}
-                  onValueChange={() => handleToggle('hapticsEnabled')}
-                  testID="toggle-haptics"
-                  accessibilityLabel="Vibration Haptics"
-                />
-              </View>
-            </View>
-
-            {/* Section 2: Gameplay */}
-            <View style={styles.sectionCard}>
-              <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
-                <StatIcon name="energy" size={13} badgeSize={21} />
-                <Text style={styles.sectionBadge}>GAMEPLAY</Text>
-              </View>
-
-              {/* Row 4: Fast Bot Turns */}
-              <View style={styles.settingRow}>
-                <View style={styles.settingTextCol}>
-                  <Text style={styles.settingLabel}>Fast Bot Turns</Text>
-                  <Text style={styles.settingSubtext}>Shorten bot thinking delays for rapid matches</Text>
-                </View>
-                <CartoonToggle
-                  value={settings.fastBots}
-                  onValueChange={() => handleToggle('fastBots')}
-                  testID="toggle-fast-bots"
-                  accessibilityLabel="Fast Bot Turns"
-                />
-              </View>
-
-              {/* Row 5: Auto-Pass on Draw */}
-              <View style={[styles.settingRow, !onOpenRulebook && styles.lastRow]}>
-                <View style={styles.settingTextCol}>
-                  <Text style={styles.settingLabel}>Auto-Pass on Draw</Text>
-                  <Text style={styles.settingSubtext}>Automatically pass if drawn card is unplayable</Text>
-                </View>
-                <CartoonToggle
-                  value={settings.autoPass}
-                  onValueChange={() => handleToggle('autoPass')}
-                  testID="toggle-auto-pass"
-                  accessibilityLabel="Auto-Pass on Draw"
-                />
-              </View>
-
-              {Boolean(onOpenRulebook) && (
-                <TouchableOpacity
-                  onPress={() => {
-                    hapticsService.cardSelection();
-                    soundService.playCardSnap();
-                    onOpenRulebook?.();
-                  }}
-                  style={[styles.settingRow, styles.lastRow]}
-                  activeOpacity={0.75}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open Rulebook"
-                >
-                  <View style={styles.settingTextCol}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Ionicons name="book-outline" size={15} color="#0F172A" />
-                      <Text style={styles.settingLabel}>Rival Rulebook</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                              <Ionicons
+                                name={preset.iconName}
+                                size={12}
+                                color={isActive ? '#FFFFFF' : '#64748B'}
+                              />
+                              <Text
+                                style={[
+                                  styles.segmentBtnText,
+                                  isActive && styles.segmentBtnTextActive,
+                                ]}
+                              >
+                                {preset.label}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
                     </View>
-                    <Text style={styles.settingSubtext}>View card rules, 3-minute timer & tie-breakers</Text>
                   </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                    <Text style={styles.copyChipText}>Open</Text>
-                    <Ionicons name="arrow-forward" size={12} color="#475569" />
+
+                  {/* Row 1: Sound Effects */}
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact]}>
+                    <View style={styles.settingTextCol}>
+                      <Text style={styles.settingLabel}>Sound Effects (SFX)</Text>
+                      {!isLandscape && (
+                        <Text style={styles.settingSubtext}>Card snaps, draw audio & game chimes</Text>
+                      )}
+                    </View>
+                    <CartoonToggle
+                      value={settings.sfxEnabled}
+                      onValueChange={() => handleToggle('sfxEnabled')}
+                      testID="toggle-sfx"
+                      accessibilityLabel="Sound Effects"
+                    />
                   </View>
-                </TouchableOpacity>
-              )}
-            </View>
 
-            {/* Section 3: Account & Session */}
-            <View style={styles.sectionCard}>
-              <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
-                <Ionicons name="person" size={14} color="#92400E" />
-                <Text style={styles.sectionBadge}>ACCOUNT & SESSION</Text>
-              </View>
+                  {/* Row 2: Background Music */}
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact]}>
+                    <View style={styles.settingTextCol}>
+                      <Text style={styles.settingLabel}>Background Music (BGM)</Text>
+                      {!isLandscape && (
+                        <Text style={styles.settingSubtext}>Ambient soundtrack during matches</Text>
+                      )}
+                    </View>
+                    <CartoonToggle
+                      value={settings.bgmEnabled}
+                      onValueChange={() => handleToggle('bgmEnabled')}
+                      testID="toggle-bgm"
+                      accessibilityLabel="Background Music"
+                    />
+                  </View>
 
-              {/* Player ID & Copy Chip */}
-              <View style={styles.accountCard}>
-                <View style={styles.accountInfoCol}>
-                  <Text style={styles.accountName}>
-                    {profile?.nickname || 'Player'}
-                    {isConnected ? (
-                      <Text style={styles.connectedBadgeText}>
-                        {' '}
-                        • {connectedEmail || 'Cloud Account'}
-                      </Text>
-                    ) : (
-                      <Text style={styles.guestBadgeText}> (Guest Account)</Text>
-                    )}
-                  </Text>
-                  <Text style={styles.accountIdText} numberOfLines={1}>
-                    ID: {displayAccountId || '—'}
-                  </Text>
+                  {/* Row 3: Vibration / Haptics */}
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, styles.lastRow]}>
+                    <View style={styles.settingTextCol}>
+                      <Text style={styles.settingLabel}>Vibration / Haptics</Text>
+                      {!isLandscape && (
+                        <Text style={styles.settingSubtext}>Tactile feel when dragging and playing cards</Text>
+                      )}
+                    </View>
+                    <CartoonToggle
+                      value={settings.hapticsEnabled}
+                      onValueChange={() => handleToggle('hapticsEnabled')}
+                      testID="toggle-haptics"
+                      accessibilityLabel="Vibration Haptics"
+                    />
+                  </View>
                 </View>
 
-                <TouchableOpacity
-                  onPress={handleCopyId}
-                  style={styles.copyChip}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel="Copy Player ID"
-                  testID="copy-id-chip"
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <Ionicons name="copy-outline" size={12} color="#475569" />
-                    <Text style={styles.copyChipText}>Copy ID</Text>
-                  </View>
-                </TouchableOpacity>
+                {/* Support & Feedback: Rate & Review */}
+                <View style={[styles.sectionCard, isLandscape && styles.sectionCardCompact, isLandscape && { marginTop: 8 }]}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      hapticsService.cardSelection();
+                      soundService.playCardSnap();
+                      openStoreReviewPage().catch(() => {});
+                    }}
+                    style={[styles.settingRow, isLandscape && styles.settingRowCompact, styles.lastRow]}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityLabel="Rate and Review Rival Card"
+                    testID="rate-review-btn"
+                  >
+                    <View style={styles.settingTextCol}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Ionicons name="star" size={14} color="#F59E0B" />
+                        <Text style={styles.settingLabel}>Rate & Review</Text>
+                      </View>
+                      {!isLandscape && (
+                        <Text style={styles.settingSubtext}>
+                          Enjoying Rival Card? Rate us on Google Play
+                        </Text>
+                      )}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Text style={styles.copyChipText}>Rate</Text>
+                      <Ionicons name="arrow-forward" size={12} color="#475569" />
+                    </View>
+                  </TouchableOpacity>
+                </View>
               </View>
 
-              {/* Action Buttons Row */}
-              <View style={styles.accountActionCol}>
-                {/* Sign Out Button */}
-                <TouchableOpacity
-                  onPress={() => setPendingConfirmation('sign_out')}
-                  style={styles.signOutBtn}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Sign Out"
-                  testID="sign-out-btn"
-                >
-                  <Text style={styles.signOutBtnText}>Sign Out</Text>
-                </TouchableOpacity>
+              <View style={isLandscape ? styles.landscapeRightCol : styles.singleColumnStack}>
+                {/* Section 2: Gameplay */}
+                <View style={[styles.sectionCard, isLandscape && styles.sectionCardCompact]}>
+                  <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }, isLandscape && { marginBottom: 4 }]}>
+                    <StatIcon name="energy" size={13} badgeSize={21} />
+                    <Text style={styles.sectionBadge}>GAMEPLAY</Text>
+                  </View>
 
-                {/* Delete Account Button */}
-                <TouchableOpacity
-                  onPress={() => setPendingConfirmation('delete_account')}
-                  style={styles.deleteAccountBtn}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Delete Account"
-                  testID="delete-account-btn"
-                >
-                  <Text style={styles.deleteAccountBtnText}>Delete Account</Text>
-                </TouchableOpacity>
+                  {/* Row 4: Fast Bot Turns */}
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact]}>
+                    <View style={styles.settingTextCol}>
+                      <Text style={styles.settingLabel}>Fast Bot Turns</Text>
+                      {!isLandscape && (
+                        <Text style={styles.settingSubtext}>Shorten bot thinking delays for rapid matches</Text>
+                      )}
+                    </View>
+                    <CartoonToggle
+                      value={settings.fastBots}
+                      onValueChange={() => handleToggle('fastBots')}
+                      testID="toggle-fast-bots"
+                      accessibilityLabel="Fast Bot Turns"
+                    />
+                  </View>
+
+                  {/* Row 5: Auto-Pass on Draw */}
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, !onOpenRulebook && styles.lastRow]}>
+                    <View style={styles.settingTextCol}>
+                      <Text style={styles.settingLabel}>Auto-Pass on Draw</Text>
+                      {!isLandscape && (
+                        <Text style={styles.settingSubtext}>Automatically pass if drawn card is unplayable</Text>
+                      )}
+                    </View>
+                    <CartoonToggle
+                      value={settings.autoPass}
+                      onValueChange={() => handleToggle('autoPass')}
+                      testID="toggle-auto-pass"
+                      accessibilityLabel="Auto-Pass on Draw"
+                    />
+                  </View>
+
+                  {Boolean(onOpenRulebook) && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        hapticsService.cardSelection();
+                        soundService.playCardSnap();
+                        onOpenRulebook?.();
+                      }}
+                      style={[styles.settingRow, isLandscape && styles.settingRowCompact, styles.lastRow]}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open Rulebook"
+                    >
+                      <View style={styles.settingTextCol}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="book-outline" size={15} color="#0F172A" />
+                          <Text style={styles.settingLabel}>Rival Rulebook</Text>
+                        </View>
+                        {!isLandscape && (
+                          <Text style={styles.settingSubtext}>View card rules, 3-minute timer & tie-breakers</Text>
+                        )}
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                        <Text style={styles.copyChipText}>Open</Text>
+                        <Ionicons name="arrow-forward" size={12} color="#475569" />
+                      </View>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {/* Section 3: Account & Session */}
+                <View style={[styles.sectionCard, isLandscape && styles.sectionCardCompact]}>
+                  <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', gap: 6 }, isLandscape && { marginBottom: 4 }]}>
+                    <Ionicons name="person" size={14} color="#92400E" />
+                    <Text style={styles.sectionBadge}>ACCOUNT & SESSION</Text>
+                  </View>
+
+                  {/* Player ID & Copy Chip */}
+                  <View style={[styles.accountCard, isLandscape && { marginBottom: 6 }]}>
+                    <View style={styles.accountInfoCol}>
+                      <Text style={styles.accountName} numberOfLines={1}>
+                        {profile?.nickname || 'Player'}
+                        {isConnected ? (
+                          <Text style={styles.connectedBadgeText}>
+                            {' '}
+                            • {connectedEmail || 'Cloud Account'}
+                          </Text>
+                        ) : (
+                          <Text style={styles.guestBadgeText}> (Guest)</Text>
+                        )}
+                      </Text>
+                      <Text style={styles.accountIdText} numberOfLines={1}>
+                        ID: {displayAccountId || '—'}
+                      </Text>
+                    </View>
+
+                    <TouchableOpacity
+                      onPress={handleCopyId}
+                      style={styles.copyChip}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel="Copy Player ID"
+                      testID="copy-id-chip"
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="copy-outline" size={12} color="#475569" />
+                        <Text style={styles.copyChipText}>Copy ID</Text>
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Side-by-side Action Buttons Row */}
+                  <View style={styles.accountActionRow}>
+                    <TouchableOpacity
+                      onPress={() => setPendingConfirmation('sign_out')}
+                      style={[styles.signOutBtn, { flex: 1 }]}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Sign Out"
+                      testID="sign-out-btn"
+                    >
+                      <Text style={styles.signOutBtnText}>Sign Out</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => setPendingConfirmation('delete_account')}
+                      style={[styles.deleteAccountBtn, { flex: 1 }]}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Delete Account"
+                      testID="delete-account-btn"
+                    >
+                      <Text style={styles.deleteAccountBtnText}>Delete Account</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* App Version Footer */}
+                <Text style={[styles.versionFooterText, isLandscape && { marginTop: 0, marginBottom: 0 }]}>
+                  Rival Card • v{getAppVersion()}
+                </Text>
               </View>
             </View>
-
-            {/* App Version Footer */}
-            <Text style={styles.versionFooterText}>Rival Card • v{getAppVersion()}</Text>
           </ScrollView>
 
           {/* In-Modal Confirmation Overlay */}
@@ -701,7 +769,27 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingVertical: 8,
-    gap: 12,
+    gap: 10,
+  },
+  scrollContentLandscape: {
+    paddingTop: 6,
+    paddingBottom: 2,
+    gap: 8,
+  },
+  singleColumnStack: {
+    gap: 10,
+  },
+  landscapeColumnsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  landscapeLeftCol: {
+    flex: 1,
+  },
+  landscapeRightCol: {
+    flex: 1,
+    gap: 8,
   },
   sectionCard: {
     backgroundColor: '#FFFDF7',
@@ -714,6 +802,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 3,
     elevation: 2,
+  },
+  sectionCardCompact: {
+    borderRadius: 14,
+    padding: 9,
   },
   sectionHeader: {
     marginBottom: 8,
@@ -731,6 +823,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(226, 217, 200, 0.5)',
+  },
+  settingRowCompact: {
+    paddingVertical: 4.5,
   },
   lastRow: {
     borderBottomWidth: 0,
@@ -890,7 +985,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#475569',
   },
-  accountActionCol: {
+  accountActionRow: {
+    flexDirection: 'row',
     gap: 8,
   },
   signOutBtn: {
@@ -898,30 +994,30 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#BAE6FD',
     borderRadius: 999,
-    paddingVertical: 8,
+    paddingVertical: 7,
     alignItems: 'center',
     justifyContent: 'center',
   },
   signOutBtnText: {
     ...FONT_CARTOON_HEAVY,
-    fontSize: 13,
+    fontSize: 12,
     color: '#0369A1',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   deleteAccountBtn: {
     backgroundColor: '#FEE2E2',
     borderWidth: 2,
     borderColor: '#FCA5A5',
     borderRadius: 999,
-    paddingVertical: 8,
+    paddingVertical: 7,
     alignItems: 'center',
     justifyContent: 'center',
   },
   deleteAccountBtnText: {
     ...FONT_CARTOON_HEAVY,
-    fontSize: 13,
+    fontSize: 12,
     color: '#DC2626',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   confirmationOverlay: {
     position: 'absolute',

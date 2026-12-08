@@ -29,11 +29,12 @@ import type { Player } from '../types';
 
 export { TAUNT_EMOJIS };
 
-export const TAUNT_TOAST_TOP_OFFSET = 36;
+export const TAUNT_TOAST_TOP_OFFSET = 38;
 
 interface TauntToastBannerProps {
   activeTaunt: TauntMessage | null;
   inline?: boolean;
+  stacked?: boolean;
   players?: readonly Pick<Player, 'id' | 'avatarId'>[];
 }
 
@@ -44,6 +45,7 @@ interface TauntToastBannerProps {
 export const TauntToastBanner: React.FC<TauntToastBannerProps> = ({
   activeTaunt,
   inline = false,
+  stacked = false,
   players,
 }) => {
   const [slideAnim] = useState(() => new Animated.Value(-8));
@@ -82,7 +84,7 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = ({
           useNativeDriver: true,
         }),
       ]).start();
-    }, 2500);
+    }, 2250);
 
     return () => clearTimeout(timer);
   }, [activeTaunt, opacityAnim, slideAnim]);
@@ -90,45 +92,57 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = ({
   if (!activeTaunt) return null;
 
   const matchedPlayer = players?.find((p) => p.id === activeTaunt.senderId);
-  const avatarConfig = getAvatarConfig(activeTaunt.senderAvatarId || matchedPlayer?.avatarId);
+
+  const pill = (
+    <Animated.View
+      style={[
+        styles.floatingToast,
+        stacked && styles.floatingToastCompact,
+        {
+          transform: [{ translateY: slideAnim }],
+          opacity: opacityAnim,
+        },
+      ]}
+    >
+      <AvatarIcon
+        avatarId={activeTaunt.senderAvatarId || matchedPlayer?.avatarId}
+        size={stacked ? 26 : 32}
+      />
+      <Text style={styles.toastText} numberOfLines={1}>
+        <Text style={styles.toastSender}>{activeTaunt.senderName}</Text>
+        <Text style={styles.toastSeparator}> • </Text>
+        <Text style={styles.toastEchoEmoji}>{activeTaunt.emoji}</Text>
+      </Text>
+    </Animated.View>
+  );
+
+  if (stacked) {
+    return pill;
+  }
 
   return (
     <View
       style={inline ? styles.inlineToastAnchor : styles.boardToastOverlay}
       pointerEvents="none"
     >
-      <Animated.View
-        style={[
-          styles.floatingToast,
-          {
-            transform: [{ translateY: slideAnim }],
-            opacity: opacityAnim,
-          },
-        ]}
-      >
-        <AvatarIcon
-          avatarId={activeTaunt.senderAvatarId || matchedPlayer?.avatarId}
-          size={32}
-        />
-        <Text style={styles.toastText}>
-          <Text style={styles.toastSender}>{activeTaunt.senderName}</Text>
-          <Text style={styles.toastSeparator}> • </Text>
-          <Text style={styles.toastEchoEmoji}>{activeTaunt.emoji}</Text>
-        </Text>
-      </Animated.View>
+      {pill}
     </View>
   );
 };
 
 interface TauntBarProps {
-  activeTaunt: TauntMessage | null;
+  activeTaunt?: TauntMessage | null;
+  taunts?: readonly TauntMessage[];
+  players?: readonly Pick<Player, 'id' | 'avatarId'>[];
   onSendTaunt?: (emoji: string) => void;
   disabled?: boolean;
   hideToast?: boolean;
 }
 
 export const TauntBar: React.FC<TauntBarProps> = ({
-  activeTaunt,
+  activeTaunt = null,
+  taunts,
+  players,
   onSendTaunt,
   disabled = false,
   hideToast = false,
@@ -224,9 +238,27 @@ export const TauntBar: React.FC<TauntBarProps> = ({
     }
   };
 
+  const visibleTaunts =
+    taunts && taunts.length > 0
+      ? taunts.slice(-2)
+      : activeTaunt
+      ? [activeTaunt]
+      : [];
+
   return (
     <View style={styles.container}>
-      {!hideToast && <TauntToastBanner activeTaunt={activeTaunt} inline />}
+      {!hideToast && visibleTaunts.length > 0 && (
+        <View style={styles.inlineToastAnchor} pointerEvents="none">
+          {visibleTaunts.map((taunt) => (
+            <TauntToastBanner
+              key={taunt.id}
+              activeTaunt={taunt}
+              stacked
+              players={players}
+            />
+          ))}
+        </View>
+      )}
 
       {/* Compact Game-Themed Toggle Button */}
       <TouchableOpacity
@@ -365,7 +397,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: TAUNT_TOAST_TOP_OFFSET,
     right: 0,
-    alignItems: 'center',
+    alignItems: 'flex-end',
+    gap: 5,
     zIndex: 9999,
   },
   floatingToast: {
@@ -384,6 +417,13 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.38,
     shadowRadius: 10,
     elevation: 10,
+  },
+  floatingToastCompact: {
+    alignSelf: 'flex-end',
+    maxWidth: 220,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    gap: 6,
   },
   toastEmojiBubble: {
     width: 26,

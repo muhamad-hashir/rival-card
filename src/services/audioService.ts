@@ -195,6 +195,8 @@ export class AudioService {
   private bgmStatusSubscription: { remove?: () => void } | null = null;
   private bgmTransitionEpoch: number = 0;
   private isBgmPaused: boolean = false;
+  private masterMuted: boolean = false;
+  private pausedByAppState: boolean = false;
   private sfxPlayers: Map<string, any> = new Map();
   private audioModeConfigured: boolean = false;
   private isBgmLoading: boolean = false;
@@ -336,6 +338,91 @@ export class AudioService {
 
   public getCurrentBgmType(): BgmTrackType {
     return this.currentBgmType;
+  }
+
+  public isMasterMuted(): boolean {
+    return this.masterMuted;
+  }
+
+  public syncWithSettings(settings: UserSettings): void {
+    const allMuted = !settings.sfxEnabled && !settings.bgmEnabled;
+    this.masterMuted = allMuted;
+    soundService.setMuted(!settings.sfxEnabled || allMuted);
+  }
+
+  public stopAllSfx(): void {
+    soundService.stopAll();
+    for (const player of this.sfxPlayers.values()) {
+      try {
+        player.pause?.();
+      } catch {}
+      try {
+        player.seekTo?.(0)?.catch?.(() => {});
+      } catch {}
+    }
+  }
+
+  /**
+   * Unified master mute toggle: immediately silences or restores ALL audio
+   * (BGM, procedural card SFX, and special card / taunt voice lines).
+   */
+  public async setMasterMuted(muted: boolean): Promise<void> {
+    this.masterMuted = muted;
+    soundService.setMuted(muted);
+
+    if (this.currentBgmPlayer) {
+      try {
+        this.currentBgmPlayer.muted = muted;
+      } catch {}
+    }
+
+    if (muted) {
+      this.pausedByAppState = false;
+      this.stopAllSfx();
+      await this.pauseBgm();
+    }
+
+    await settingsService.updateSettings({
+      sfxEnabled: !muted,
+      bgmEnabled: !muted,
+    });
+
+    if (!muted) {
+      await this.resumeBgm();
+    }
+  }
+
+  /**
+   * AppState background/foreground lifecycle handler: pauses all audio on
+   * background/inactive and resumes BGM on active only when enabled and unmuted.
+   */
+  public async handleAppStateChange(nextState: string): Promise<void> {
+    if (nextState === 'background' || nextState === 'inactive') {
+      if (this.currentBgmType !== 'none' && !this.isBgmPaused) {
+        this.pausedByAppState = true;
+      }
+      this.stopAllSfx();
+      await this.pauseBgm();
+      return;
+    }
+
+    if (nextState === 'active') {
+      const wasPausedByBg = this.pausedByAppState;
+      this.pausedByAppState = false;
+      try {
+        const settings = await settingsService.getSettings();
+        this.syncWithSettings(settings);
+        if (
+          settings.bgmEnabled &&
+          !this.masterMuted &&
+          (wasPausedByBg || this.currentBgmType !== 'none')
+        ) {
+          await this.resumeBgm();
+        }
+      } catch {
+        // Ignore storage failures on resume
+      }
+    }
   }
 
   public getGameplayIntensityState(): GameplayBgmIntensityState {
@@ -526,6 +613,7 @@ export class AudioService {
           settingsService.getSettings().then((s) => {
             if (
               s.bgmEnabled &&
+              !this.masterMuted &&
               !this.isBgmPaused &&
               this.currentBgmPlayer === player &&
               this.currentBgmType === trackType
@@ -546,6 +634,7 @@ export class AudioService {
           settingsService.getSettings().then((s) => {
             if (
               s.bgmEnabled &&
+              !this.masterMuted &&
               !this.isBgmPaused &&
               this.currentBgmPlayer === player &&
               this.currentBgmType === trackType
@@ -581,7 +670,7 @@ export class AudioService {
         const settings = await settingsService.getSettings();
         if (epoch !== this.bgmTransitionEpoch) return;
         await this.ensureAudioMode(true);
-        if (settings.bgmEnabled) {
+        if (settings.bgmEnabled && !this.masterMuted) {
           try {
             this.currentBgmPlayer.loop = true;
             this.currentBgmPlayer.muted = false;
@@ -638,7 +727,9 @@ export class AudioService {
         this.applyPlayerBgmParams(
           player,
           this.currentBgmRate,
-          settings.bgmEnabled && !this.isBgmPaused ? this.getActiveBgmVolume(trackType) : 0.0
+          settings.bgmEnabled && !this.isBgmPaused && !this.masterMuted
+            ? this.getActiveBgmVolume(trackType)
+            : 0.0
         );
       } catch {}
 
@@ -652,7 +743,7 @@ export class AudioService {
       this.currentBgmPlayer = player;
       this.attachBgmLoopSafety(player, trackType);
 
-      if (settings.bgmEnabled && !this.isBgmPaused) {
+      if (settings.bgmEnabled && !this.isBgmPaused && !this.masterMuted) {
         try {
           player.play();
         } catch (playErr) {
@@ -744,7 +835,7 @@ export class AudioService {
   public async resumeBgm(): Promise<void> {
     try {
       const settings = await settingsService.getSettings();
-      if (!settings.bgmEnabled) return;
+      if (!settings.bgmEnabled || this.masterMuted) return;
 
       this.isBgmPaused = false;
       await this.ensureAudioMode(true);
@@ -775,10 +866,14 @@ export class AudioService {
    */
   public async handleSettingsChange(settings: UserSettings): Promise<void> {
     try {
-      if (!settings.bgmEnabled) {
+      this.syncWithSettings(settings);
+      if (!settings.bgmEnabled || this.masterMuted) {
         await this.pauseBgm();
       } else {
         await this.resumeBgm();
+      }
+      if (!settings.sfxEnabled || this.masterMuted) {
+        this.stopAllSfx();
       }
     } catch {
       // Gracefully ignore
@@ -796,10 +891,10 @@ export class AudioService {
     force: boolean = false
   ): Promise<void> {
     try {
+      if (this.masterMuted) return;
       if (!force) {
         const settings = await settingsService.getSettings();
-        if (!settings.sfxEnabled) return;
-        if (soundService.getMuted()) return;
+        if (!settings.sfxEnabled || soundService.getMuted() || this.masterMuted) return;
       }
 
       await this.ensureAudioMode();

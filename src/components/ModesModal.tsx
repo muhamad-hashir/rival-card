@@ -6,6 +6,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon, StatIconName } from './ui/StatIcon';
@@ -69,6 +70,9 @@ export const ModesModal: React.FC<ModesModalProps> = ({
   onOpenMultiplayer: _onOpenMultiplayer,
   onGoHome,
 }) => {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isCompactHeight = screenHeight < 430;
+  const isLandscape = screenWidth > screenHeight;
   const [selectedPreset, setSelectedPreset] = useState<SetupPreset>('vs_bot_2p');
 
   useEffect(() => {
@@ -105,8 +109,14 @@ export const ModesModal: React.FC<ModesModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <View style={styles.cardContainer}>
+      <View style={[styles.backdrop, isCompactHeight && { padding: 10 }]}>
+        <View
+          style={[
+            styles.cardContainer,
+            isLandscape && { maxWidth: Math.min(screenWidth - 40, 500) },
+            isCompactHeight && { paddingVertical: 12, paddingHorizontal: 14 },
+          ]}
+        >
           {/* Distinct Cartoon Close Button pinned to top right */}
           <TouchableOpacity
             activeOpacity={0.75}
@@ -120,15 +130,15 @@ export const ModesModal: React.FC<ModesModalProps> = ({
           </TouchableOpacity>
 
           {/* Modal Header */}
-          <View style={styles.header}>
-            <Text style={styles.title}>PLAY VS BOTS</Text>
+          <View style={[styles.header, isCompactHeight && { marginBottom: 8 }]}>
+            <Text style={[styles.title, isCompactHeight && { fontSize: 20 }]}>PLAY VS BOTS</Text>
             <Text style={styles.subtitle}>
               Pick your challenge level to battle against AI Rivals!
             </Text>
           </View>
 
           {/* 3 Bot Selection Cards in a Horizontal Row */}
-          <View style={styles.cardsRow}>
+          <View style={[styles.cardsRow, isCompactHeight && { marginBottom: 10 }]}>
             {BOT_OPTIONS.map((opt) => {
               const isSelected = selectedPreset === opt.preset;
               return (
@@ -138,6 +148,7 @@ export const ModesModal: React.FC<ModesModalProps> = ({
                   onPress={() => handleCardPress(opt.preset)}
                   style={[
                     styles.botCard,
+                    isCompactHeight && { minHeight: 132, paddingVertical: 8 },
                     isSelected ? styles.botCardSelected : styles.botCardUnselected,
                   ]}
                   accessibilityRole="button"
@@ -225,7 +236,7 @@ export const ModesModal: React.FC<ModesModalProps> = ({
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={handleStartMatch}
-            style={styles.startMatchBtn}
+            style={[styles.startMatchBtn, isCompactHeight && { paddingVertical: 10 }]}
             accessibilityRole="button"
             accessibilityLabel="Start Match"
           >

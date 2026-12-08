@@ -82,38 +82,32 @@ interface OutlinedTextProps {
 }
 
 /**
- * Renders crisp comic-book outlined lettering matching the reference artwork.
+ * Renders a crisp comic-styled text label using a single Text node (avoiding
+ * multi-node absolute stroke stacks that misalign or duplicate on Android/MIUI).
  */
 const OutlinedText: React.FC<OutlinedTextProps> = ({
   children,
   style,
   strokeColor = OUTLINE_NAVY,
-  numberOfLines,
+  numberOfLines = 1,
 }) => (
-  <View style={styles.outlinedTextWrap}>
-    {STROKE_OFFSETS.map((offset, idx) => (
-      <Text
-        key={idx}
-        accessible={false}
-        importantForAccessibility="no"
-        numberOfLines={numberOfLines}
-        maxFontSizeMultiplier={1.2}
-        style={[
-          style,
-          styles.outlinedTextStroke,
-          {
-            color: strokeColor,
-            transform: [{ translateX: offset.dx }, { translateY: offset.dy }],
-          },
-        ]}
-      >
-        {children}
-      </Text>
-    ))}
-    <Text numberOfLines={numberOfLines} maxFontSizeMultiplier={1.2} style={style}>
-      {children}
-    </Text>
-  </View>
+  <Text
+    numberOfLines={numberOfLines}
+    adjustsFontSizeToFit
+    minimumFontScale={0.72}
+    allowFontScaling={false}
+    style={[
+      style,
+      {
+        includeFontPadding: false,
+        textShadowColor: strokeColor,
+        textShadowOffset: { width: 0, height: 1.5 },
+        textShadowRadius: 2,
+      },
+    ]}
+  >
+    {children}
+  </Text>
 );
 
 export type SetupPreset = 'vs_bot_2p' | 'vs_bot_3p' | 'vs_bot_4p' | 'pass_play_2p' | 'pass_play_3p';
@@ -393,8 +387,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const mainColumnWidth = Math.min(portraitWidth * 0.82, 340);
   const pillMinHeight = isCompactHeight ? 58 : 66;
   const pillIconSize = isCompactHeight ? 40 : 46;
-  const utilMinHeight = isCompactHeight ? 50 : 56;
-  const utilIconSize = isCompactHeight ? 21 : 24;
+  const utilMinHeight = isCompactHeight ? 48 : 54;
+  const utilIconSize = isCompactHeight ? 17 : 19;
 
   const primaryModes = [
     {
@@ -431,9 +425,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       key: 'howtoplay',
       testID: 'how-to-play-trigger',
       accessibilityLabel: 'How to Play',
-      label: 'HOW TO\nPLAY',
-      fontSize: isNarrowWidth ? 9.5 : 10.5,
-      lineHeight: isNarrowWidth ? 11 : 12.5,
+      label: 'HOW TO PLAY',
+      fontSize: isNarrowWidth ? 9 : 10,
+      lineHeight: isNarrowWidth ? 12 : 13,
       icon: ICON_HOWTOPLAY,
       faceColor: '#FFB731',
       lipColor: '#E78427',
@@ -743,9 +737,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     resizeMode="contain"
                   />
                   <OutlinedText
+                    numberOfLines={1}
                     style={[
                       styles.utilLabelText,
-                      { fontSize: btn.fontSize, lineHeight: btn.lineHeight },
+                      { fontSize: btn.fontSize, lineHeight: btn.lineHeight, flexShrink: 1 },
                     ]}
                   >
                     {btn.label}
