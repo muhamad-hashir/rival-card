@@ -9,7 +9,7 @@ export interface MatchTimerBadgeProps {
   isPaused?: boolean;
 }
 
-export const MatchTimerBadge: React.FC<MatchTimerBadgeProps> = ({
+export const MatchTimerBadge: React.FC<MatchTimerBadgeProps> = React.memo(({
   remainingMs,
   isPaused = false,
 }) => {
@@ -74,7 +74,7 @@ export const MatchTimerBadge: React.FC<MatchTimerBadgeProps> = ({
       <Text style={[styles.timeText, { color: textColor }]}>{label}</Text>
     </Animated.View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   pill: {

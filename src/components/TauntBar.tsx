@@ -1,5 +1,5 @@
 // src/components/TauntBar.tsx - Quick Taunt Emoji Bar & Game-Themed Broadcast Toast
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Animated,
   Modal,
@@ -12,6 +12,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { ArcadePressable } from './ui/ArcadePressable';
 import { multiplayerService, TauntMessage } from '../services/supabase';
 import { getAvatarConfig } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
@@ -42,7 +44,7 @@ interface TauntToastBannerProps {
  * Dynamically sized active taunt popup banner matching the Rival Card game board HUD.
  * Displays the sender's avatar in the circular badge and the taunt emoji once beside their name.
  */
-export const TauntToastBanner: React.FC<TauntToastBannerProps> = ({
+export const TauntToastBanner: React.FC<TauntToastBannerProps> = React.memo(({
   activeTaunt,
   inline = false,
   stacked = false,
@@ -128,7 +130,7 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = ({
       {pill}
     </View>
   );
-};
+});
 
 interface TauntBarProps {
   activeTaunt?: TauntMessage | null;
@@ -139,7 +141,7 @@ interface TauntBarProps {
   hideToast?: boolean;
 }
 
-export const TauntBar: React.FC<TauntBarProps> = ({
+export const TauntBar: React.FC<TauntBarProps> = React.memo(({
   activeTaunt = null,
   taunts,
   players,
@@ -218,25 +220,28 @@ export const TauntBar: React.FC<TauntBarProps> = ({
     }
   }, [isTrayOpen, trayOpacity, trayScale]);
 
-  const handleToggleTray = () => {
+  const handleToggleTray = useCallback(() => {
     if (disabled) return;
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
     setIsTrayOpen((prev) => !prev);
-  };
+  }, [disabled]);
 
-  const handlePressEmoji = async (emoji: string) => {
-    if (disabled) return;
-    hapticsService.cardSnap();
-    soundService.playCardSnap();
-    setIsTrayOpen(false);
+  const handlePressEmoji = useCallback(
+    (emoji: string) => {
+      if (disabled) return;
+      void hapticsService.cardSnap();
+      void soundService.playCardSnap();
+      setIsTrayOpen(false);
 
-    if (onSendTaunt) {
-      onSendTaunt(emoji);
-    } else {
-      await multiplayerService.broadcastTaunt(emoji);
-    }
-  };
+      if (onSendTaunt) {
+        onSendTaunt(emoji);
+      } else {
+        void multiplayerService.broadcastTaunt(emoji).catch(() => {});
+      }
+    },
+    [disabled, onSendTaunt]
+  );
 
   const visibleTaunts =
     taunts && taunts.length > 0
@@ -261,7 +266,8 @@ export const TauntBar: React.FC<TauntBarProps> = ({
       )}
 
       {/* Compact Game-Themed Toggle Button */}
-      <TouchableOpacity
+      <ArcadePressable
+        pressScale={0.94}
         style={[
           styles.toggleButton,
           isTrayOpen && styles.toggleButtonActive,
@@ -269,12 +275,11 @@ export const TauntBar: React.FC<TauntBarProps> = ({
         ]}
         onPress={handleToggleTray}
         disabled={disabled}
-        activeOpacity={0.75}
       >
         <Text style={styles.toggleButtonIcon}>💬</Text>
         <Text style={styles.toggleButtonText}>Taunts</Text>
         <Text style={styles.toggleButtonChevron}>{isTrayOpen ? '▲' : '▼'}</Text>
-      </TouchableOpacity>
+      </ArcadePressable>
 
       {/* Game-Themed Popover Reaction Drawer */}
       <Modal
@@ -376,7 +381,7 @@ export const TauntBar: React.FC<TauntBarProps> = ({
       </Modal>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

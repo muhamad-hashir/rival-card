@@ -75,6 +75,8 @@ import { TauntBar } from '../components/TauntBar';
 import { TurnTimerBadge } from '../components/TurnTimerBadge';
 import { MatchTimerBadge } from '../components/MatchTimerBadge';
 import { FlyingCard, FlyingCardData } from '../components/FlyingCard';
+import { ArcadePressable } from '../components/ui/ArcadePressable';
+import { deferAfterPress } from '../utils/uiSchedule';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { audioService } from '../services/audioService';
@@ -1209,21 +1211,48 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     return () => unsubscribe();
   }, []);
 
-  // Toggle Audio (Mute / Unmute ALL SFX, voices, and BGM immediately and persist)
-  const handleToggleSound = async () => {
+  // Toggle Audio (Mute / Unmute ALL SFX, voices, and BGM immediately without blocking UI)
+  const handleToggleSound = useCallback(() => {
     const currentMute = audioService.isMasterMuted() || soundService.getMuted();
     const nextMute = !currentMute;
     setIsAudioMuted(nextMute);
 
-    await settingsService.updateSettings({
+    if (!nextMute) {
+      void hapticsService.cardSnap();
+    }
+    void settingsService.updateSettings({
       sfxEnabled: !nextMute,
       bgmEnabled: !nextMute,
     });
-    await audioService.setMasterMuted(nextMute);
-    if (!nextMute) {
-      hapticsService.cardSnap();
-    }
-  };
+    void audioService.setMasterMuted(nextMute);
+  }, []);
+
+  const handleOpenLeave = useCallback(() => {
+    void hapticsService.cardSnap();
+    deferAfterPress(() => setIsLeaveModalOpen(true));
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    void hapticsService.cardSnap();
+    deferAfterPress(() => setIsSettingsOpen(true));
+  }, []);
+
+  const handleSendTaunt = useCallback(
+    (emoji: string) => {
+      if (isOnlineMode) {
+        void multiplayerService.broadcastTaunt(emoji).catch(() => {});
+      }
+      enqueueTaunt({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        emoji,
+        senderId: myPlayer.id,
+        senderName: myPlayer.name,
+        senderAvatarId: myPlayer.avatarId,
+        timestamp: Date.now(),
+      });
+    },
+    [enqueueTaunt, isOnlineMode, myPlayer.avatarId, myPlayer.id, myPlayer.name]
+  );
 
   // Broadcast state changes in multiplayer mode (recording Private Room Series standings on round end)
   const commitGameState = useCallback(
@@ -3191,6 +3220,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     executeSinglePlay(card);
   };
 
+  const handleCardPressRef = useRef(handleCardPress);
+  handleCardPressRef.current = handleCardPress;
+  const stableOnPlayCard = useCallback((card: Card) => {
+    handleCardPressRef.current(card);
+  }, []);
+
   // Color Selection for Wild Cards
   const handleSelectWildColor = (color: StandardColor) => {
     if (!isHumanTurn) {
@@ -3457,6 +3492,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       Alert.alert('Pass Error', err?.message || 'Cannot pass turn right now');
     }
   };
+
+  const handleDrawCardRef = useRef(handleDrawCard);
+  handleDrawCardRef.current = handleDrawCard;
+  const stableOnDrawCard = useCallback(() => {
+    handleDrawCardRef.current();
+  }, []);
+
+  const handlePassTurnRef = useRef(handlePassTurn);
+  handlePassTurnRef.current = handlePassTurn;
+  const stableOnPassTurn = useCallback(() => {
+    handlePassTurnRef.current();
+  }, []);
 
   // Execute Catch Rival penalty (+2 cards draw on careless player)
   const executeCatchPenalty = (accuserPlayerId: string, accusedPlayerId: string) => {
@@ -3812,17 +3859,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <View style={styles.headerLeft}>
                 <View style={styles.headerLeftTopRow}>
                   {Boolean(onGoHome) && !isTutorial && (
-                    <TouchableOpacity
-                      activeOpacity={0.75}
-                      onPress={() => {
-                        hapticsService.cardSnap();
-                        setIsLeaveModalOpen(true);
-                      }}
+                    <ArcadePressable
+                      pressScale={0.93}
+                      onPress={handleOpenLeave}
                       style={styles.leaveHeaderBtn}
                     >
                       <Ionicons name="home" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
                       <Text style={styles.leaveHeaderText}>Leave</Text>
-                    </TouchableOpacity>
+                    </ArcadePressable>
                   )}
 
                   {/* Compact Game Logo tucked cleanly on the far left side */}
@@ -3855,11 +3899,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
               <View style={styles.headerRight}>
                 {isTutorial ? (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
+                  <ArcadePressable
+                    pressScale={0.94}
                     onPress={() => {
-                      hapticsService.cardSnap();
-                      handleExitToHome();
+                      void hapticsService.cardSnap();
+                      deferAfterPress(handleExitToHome);
                     }}
                     style={styles.exitTutorialBtn}
                     accessibilityRole="button"
@@ -3870,7 +3914,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       <Ionicons name="close" size={13} color="#FFFFFF" />
                       <Text style={styles.exitTutorialBtnText}>Exit Tutorial</Text>
                     </View>
-                  </TouchableOpacity>
+                  </ArcadePressable>
                 ) : (
                   <>
                     {/* 3-Minute Match Countdown Pill */}
@@ -3880,26 +3924,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <TauntBar
                       taunts={tauntQueue}
                       players={gameState.players}
-                      onSendTaunt={(emoji) => {
-                        if (isOnlineMode) {
-                          multiplayerService.broadcastTaunt(emoji);
-                        }
-                        enqueueTaunt({
-                          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                          emoji,
-                          senderId: myPlayer.id,
-                          senderName: myPlayer.name,
-                          senderAvatarId: myPlayer.avatarId,
-                          timestamp: Date.now(),
-                        });
-                      }}
+                      onSendTaunt={handleSendTaunt}
                     />
                   </>
                 )}
 
                 {/* Audio Toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.7}
+                <ArcadePressable
+                  pressScale={0.9}
                   onPress={handleToggleSound}
                   style={styles.iconBtn}
                   accessibilityRole="button"
@@ -3910,21 +3942,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     size={16}
                     color="#FFFFFF"
                   />
-                </TouchableOpacity>
+                </ArcadePressable>
 
                 {/* In-Game Settings Button */}
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    hapticsService.cardSnap();
-                    setIsSettingsOpen(true);
-                  }}
+                <ArcadePressable
+                  pressScale={0.9}
+                  onPress={handleOpenSettings}
                   style={styles.iconBtn}
                   accessibilityRole="button"
                   accessibilityLabel="Settings"
                 >
                   <Ionicons name="settings-sharp" size={16} color="#FFFFFF" />
-                </TouchableOpacity>
+                </ArcadePressable>
               </View>
             </View>
 
@@ -4066,9 +4095,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
             {/* Draw Deck: Positioned top-left of discard pile with counter badge */}
             <View style={styles.drawDeckAbsoluteAnchor}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={handleDrawCard}
+              <ArcadePressable
+                pressScale={0.94}
+                onPress={stableOnDrawCard}
                 disabled={!isHumanTurn || gameState.hasDrawnThisTurn || isTutorial}
                 style={[
                   styles.deckTouchArea,
@@ -4120,7 +4149,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <Text style={styles.drawDeckCount}>{gameState.deck.length}</Text>
                   </View>
                 </View>
-              </TouchableOpacity>
+              </ArcadePressable>
             </View>
 
             {/* Discard Pile: Dead center with clean border/elevation */}
@@ -4249,8 +4278,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               {/* Dedicated Arcade Action Button: TAKE +X CARDS (Voluntary Draw Option) */}
               {isHumanTurn && !isDealing && !gameState.isGameOver && (gameState.pendingDrawCount || 0) > 0 && !pendingPairPlay && (
                 <View style={styles.takePenaltyContainer}>
-                  <TouchableOpacity
-                    activeOpacity={0.85}
+                  <ArcadePressable
+                    pressScale={0.94}
                     style={styles.takePenaltyBtn}
                     onPress={handleTakePenaltyStack}
                     accessibilityRole="button"
@@ -4260,7 +4289,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <Text style={styles.takePenaltyText}>
                       TAKE +{gameState.pendingDrawCount} CARDS
                     </Text>
-                  </TouchableOpacity>
+                  </ArcadePressable>
                 </View>
               )}
 
@@ -4348,7 +4377,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         invalidShakeNonce={invalidCardShake?.cardId === item.id ? invalidCardShake.nonce : 0}
                         zIndex={index + 1}
                         overlapMargin={overlapMargin}
-                        onPlay={handleCardPress}
+                        onPlay={stableOnPlayCard}
                       />
                     );
                   })}
@@ -4359,9 +4388,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <View style={styles.playerBottomRightControls} pointerEvents="box-none">
                 {/* Pass Turn Button (Available after drawing a card) */}
                 {isHumanTurn && gameState.hasDrawnThisTurn && !isDealing && (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={handlePassTurn}
+                  <ArcadePressable
+                    pressScale={0.93}
+                    onPress={stableOnPassTurn}
                     style={styles.passTurnBtn}
                     accessibilityRole="button"
                     accessibilityLabel="Pass Turn"
@@ -4370,12 +4399,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       <Text style={styles.passTurnBtnText}>Pass</Text>
                       <Ionicons name="arrow-forward" size={11} color="#FFFFFF" />
                     </View>
-                  </TouchableOpacity>
+                  </ArcadePressable>
                 )}
 
                 {/* Large 3D Circular CALL RIVAL! Buzzer Button */}
-                <TouchableOpacity
-                  activeOpacity={0.85}
+                <ArcadePressable
+                  pressScale={0.92}
                   onPress={handleDeclareRival}
                   disabled={!canCallRival}
                   testID="rival-call-button"
@@ -4395,7 +4424,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       {rivalCountdown !== null ? `${rivalCountdown}s` : 'RIVAL!'}
                     </Text>
                   </View>
-                </TouchableOpacity>
+                </ArcadePressable>
               </View>
             </View>
           );

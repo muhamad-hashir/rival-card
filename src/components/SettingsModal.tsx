@@ -136,20 +136,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }, 2200);
   };
 
-  const handleToggle = async <K extends keyof UserSettings>(key: K) => {
-    hapticsService.cardSelection();
+  const handleToggle = <K extends keyof UserSettings>(key: K) => {
+    void hapticsService.cardSelection();
     if (key !== 'sfxEnabled' || settings.sfxEnabled) {
-      soundService.playCardSnap();
+      void soundService.playCardSnap();
     }
     const nextVal = !settings[key];
-    const updated = await settingsService.updateSetting(key, nextVal);
-    setSettings(updated);
+    // Update UI state immediately so CartoonToggle animates with zero AsyncStorage wait
+    setSettings((prev) => ({ ...prev, [key]: nextVal }));
+    void settingsService.updateSetting(key, nextVal);
 
     if (key === 'bgmEnabled') {
       if (nextVal) {
-        await audioService.resumeBgm();
+        void audioService.resumeBgm().catch(() => {});
       } else {
-        await audioService.pauseBgm();
+        void audioService.pauseBgm().catch(() => {});
       }
     } else if (key === 'sfxEnabled') {
       soundService.setMuted(!nextVal);
@@ -165,31 +166,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ? 'arcade'
       : null;
 
-  const handleSelectPreset = async (preset: 'muted' | 'balanced' | 'arcade') => {
-    hapticsService.cardSelection();
+  const handleSelectPreset = (preset: 'muted' | 'balanced' | 'arcade') => {
+    void hapticsService.cardSelection();
     if (preset === 'muted') {
       soundService.setMuted(true);
-      await audioService.pauseBgm();
-      await settingsService.updateSetting('sfxEnabled', false);
-      await settingsService.updateSetting('bgmEnabled', false);
       setSettings((prev) => ({ ...prev, sfxEnabled: false, bgmEnabled: false }));
       showToast('Audio preset: All Muted');
+      void audioService.pauseBgm().catch(() => {});
+      void settingsService.updateSettings({ sfxEnabled: false, bgmEnabled: false });
     } else if (preset === 'balanced') {
       soundService.setMuted(false);
-      soundService.playCardSnap();
-      await audioService.pauseBgm();
-      await settingsService.updateSetting('sfxEnabled', true);
-      await settingsService.updateSetting('bgmEnabled', false);
+      void soundService.playCardSnap();
       setSettings((prev) => ({ ...prev, sfxEnabled: true, bgmEnabled: false }));
       showToast('Audio preset: Balanced (SFX only)');
+      void audioService.pauseBgm().catch(() => {});
+      void settingsService.updateSettings({ sfxEnabled: true, bgmEnabled: false });
     } else {
       soundService.setMuted(false);
-      soundService.playCardSnap();
-      await settingsService.updateSetting('sfxEnabled', true);
-      await settingsService.updateSetting('bgmEnabled', true);
-      await audioService.resumeBgm();
+      void soundService.playCardSnap();
       setSettings((prev) => ({ ...prev, sfxEnabled: true, bgmEnabled: true }));
       showToast('Audio preset: Full Arcade (SFX + BGM)');
+      void settingsService.updateSettings({ sfxEnabled: true, bgmEnabled: true });
+      void audioService.resumeBgm().catch(() => {});
     }
   };
 

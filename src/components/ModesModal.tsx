@@ -1,5 +1,5 @@
 // src/components/ModesModal.tsx - Arcade-Themed Bot & Opponents Selector Modal
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Modal,
   StyleSheet,
@@ -9,10 +9,12 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ArcadePressable } from './ui/ArcadePressable';
 import { StatIcon, StatIconName } from './ui/StatIcon';
 import { SetupPreset } from '../screens/HomeScreen';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
+import { deferAfterPress } from '../utils/uiSchedule';
 import {
   FONT_CARTOON_BOLD,
   FONT_CARTOON_HEAVY,
@@ -81,24 +83,26 @@ export const ModesModal: React.FC<ModesModalProps> = ({
     }
   }, [visible]);
 
-  const handleCardPress = (preset: SetupPreset) => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
+  const handleCardPress = useCallback((preset: SetupPreset) => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
     setSelectedPreset(preset);
-  };
+  }, []);
 
-  const handleStartMatch = () => {
-    hapticsService.victory();
-    soundService.playCardSnap();
-    onClose();
-    onSelectPreset(selectedPreset);
-  };
+  const handleStartMatch = useCallback(() => {
+    void hapticsService.victory();
+    void soundService.playCardSnap();
+    deferAfterPress(() => {
+      onClose();
+      onSelectPreset(selectedPreset);
+    });
+  }, [onClose, onSelectPreset, selectedPreset]);
 
-  const handleClose = () => {
-    hapticsService.cardSnap();
-    soundService.playCardSnap();
+  const handleClose = useCallback(() => {
+    void hapticsService.cardSnap();
+    void soundService.playCardSnap();
     onClose();
-  };
+  }, [onClose]);
 
   return (
     <Modal
@@ -118,8 +122,8 @@ export const ModesModal: React.FC<ModesModalProps> = ({
           ]}
         >
           {/* Distinct Cartoon Close Button pinned to top right */}
-          <TouchableOpacity
-            activeOpacity={0.75}
+          <ArcadePressable
+            pressScale={0.9}
             onPress={handleClose}
             style={styles.closeBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -127,7 +131,7 @@ export const ModesModal: React.FC<ModesModalProps> = ({
             accessibilityLabel="Close Bot Selection"
           >
             <Ionicons name="close" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
+          </ArcadePressable>
 
           {/* Modal Header */}
           <View style={[styles.header, isCompactHeight && { marginBottom: 8 }]}>
@@ -142,9 +146,9 @@ export const ModesModal: React.FC<ModesModalProps> = ({
             {BOT_OPTIONS.map((opt) => {
               const isSelected = selectedPreset === opt.preset;
               return (
-                <TouchableOpacity
+                <ArcadePressable
                   key={opt.preset}
-                  activeOpacity={0.85}
+                  pressScale={0.95}
                   onPress={() => handleCardPress(opt.preset)}
                   style={[
                     styles.botCard,
@@ -227,21 +231,21 @@ export const ModesModal: React.FC<ModesModalProps> = ({
                       <Text style={styles.selectedPillText}>ACTIVE</Text>
                     </View>
                   )}
-                </TouchableOpacity>
+                </ArcadePressable>
               );
             })}
           </View>
 
           {/* Primary Action Button: Large Vibrant START MATCH Button */}
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <ArcadePressable
+            pressScale={0.96}
             onPress={handleStartMatch}
             style={[styles.startMatchBtn, isCompactHeight && { paddingVertical: 10 }]}
             accessibilityRole="button"
             accessibilityLabel="Start Match"
           >
             <Text style={styles.startMatchBtnText}>START MATCH</Text>
-          </TouchableOpacity>
+          </ArcadePressable>
 
           {/* Optional Return to Home link (if opened from within in-game) */}
           {Boolean(onGoHome) && (

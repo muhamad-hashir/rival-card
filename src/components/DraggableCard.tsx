@@ -29,7 +29,7 @@ interface DraggableCardProps {
   onTap?: (card: Card) => void;
 }
 
-export const DraggableCard: React.FC<DraggableCardProps> = ({
+export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
   card,
   isPlayable,
   disabled = false,
@@ -88,7 +88,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = ({
   }, [invalidShakeNonce, translateX]);
 
   const handleDragStartHaptic = () => {
-    hapticsService.cardSnap();
+    void hapticsService.cardSnap();
   };
 
   const handlePlayCardJS = () => {
@@ -208,7 +208,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = ({
       </Animated.View>
     </GestureDetector>
   );
-};
+});
 
 const styles = StyleSheet.create({
   cardContainer: {

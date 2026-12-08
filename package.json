@@ -47,6 +47,7 @@
   "devDependencies": {
     "@expo/env": "^2.6.0",
     "@types/node": "^26.6.6",
+    "babel-plugin-transform-remove-console": "^6.9.4",
     "expo-doctor": "^1.21.8",
     "tsx": "^4.23.15"
   }

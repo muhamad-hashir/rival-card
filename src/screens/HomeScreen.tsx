@@ -1,17 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
   Easing,
   Image,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   TextStyle,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { ArcadePressable } from '../components/ui/ArcadePressable';
+import { deferAfterPress } from '../utils/uiSchedule';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModesModal } from '../components/ModesModal';
@@ -62,17 +63,6 @@ const STAR_5PT = require('../../assets/home/star-5pt.png');
 
 const OUTLINE_NAVY = '#0F1142';
 const CREAM_BG = '#FFF2D8';
-
-const STROKE_OFFSETS: readonly { dx: number; dy: number }[] = [
-  { dx: -1.8, dy: 0 },
-  { dx: 1.8, dy: 0 },
-  { dx: 0, dy: -1.8 },
-  { dx: 0, dy: 1.8 },
-  { dx: -1.3, dy: -1.3 },
-  { dx: 1.3, dy: -1.3 },
-  { dx: -1.3, dy: 1.3 },
-  { dx: 1.3, dy: 1.3 },
-];
 
 interface OutlinedTextProps {
   children: React.ReactNode;
@@ -311,69 +301,71 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     lockPortrait();
   }, []);
 
-  const handlePressVsBot = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    setIsModesModalOpen(true);
-  };
+  const handlePressVsBot = useCallback(() => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => setIsModesModalOpen(true));
+  }, []);
 
-  const handlePressPassAndPlay = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    onStartOfflineGame('pass_play_2p');
-  };
+  const handlePressPassAndPlay = useCallback(() => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => onStartOfflineGame('pass_play_2p'));
+  }, [onStartOfflineGame]);
 
-  const handlePressOnlineMultiplayer = async () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
+  const handlePressOnlineMultiplayer = useCallback(async () => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
     const canProceed = await networkService.ensureOnline('Online Multiplayer');
     if (!canProceed) return;
-    setIsLobbyModalOpen(true);
-  };
+    deferAfterPress(() => setIsLobbyModalOpen(true));
+  }, []);
 
-  const handlePressHowToPlay = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    setIsHowToPlayOpen(true);
-  };
+  const handlePressHowToPlay = useCallback(() => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => setIsHowToPlayOpen(true));
+  }, []);
 
-  const handlePressSpecialCards = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    setIsSpecialCardsOpen(true);
-  };
+  const handlePressSpecialCards = useCallback(() => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => setIsSpecialCardsOpen(true));
+  }, []);
 
-  const handlePressShop = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    setIsShopOpen(true);
-  };
+  const handlePressShop = useCallback(() => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => setIsShopOpen(true));
+  }, []);
 
-  const handlePressSettings = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    setIsSettingsOpen(true);
-  };
+  const handlePressSettings = useCallback(() => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => setIsSettingsOpen(true));
+  }, []);
 
-  const handlePressProfile = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    setIsProfileModalOpen(true);
-    playerProfileService.refreshFromCloudIfAuthenticated().then(setProfile).catch(() => {});
-  };
+  const handlePressProfile = useCallback(() => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => {
+      setIsProfileModalOpen(true);
+      playerProfileService.refreshFromCloudIfAuthenticated().then(setProfile).catch(() => {});
+    });
+  }, []);
 
-  const handleSaveProfile = async (newNickname: string, newAvatarId: string) => {
+  const handleSaveProfile = useCallback(async (newNickname: string, newAvatarId: string) => {
     await playerProfileService.updateNickname(newNickname);
     await playerProfileService.updateAvatar(newAvatarId);
     const updated = await playerProfileService.getProfile(true);
     setProfile(updated);
-  };
+  }, []);
 
-  const handleCloseProfileModal = async () => {
+  const handleCloseProfileModal = useCallback(async () => {
     setIsProfileModalOpen(false);
     const updated = await playerProfileService.getProfile(true);
     setProfile(updated);
-  };
+  }, []);
 
   const activeAvatar = getAvatarConfig(profile?.avatarId);
 
@@ -390,74 +382,82 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const utilMinHeight = isCompactHeight ? 48 : 54;
   const utilIconSize = isCompactHeight ? 17 : 19;
 
-  const primaryModes = [
-    {
-      key: 'vs_cpu',
-      label: 'PLAY WITH BOT',
-      accessibilityLabel: 'Play with Bot',
-      icon: ICON_CPU,
-      faceColor: '#F6364D',
-      lipColor: '#D62738',
-      onPress: handlePressVsBot,
-    },
-    {
-      key: 'pass_play',
-      label: 'PASS & PLAY',
-      accessibilityLabel: 'Pass and Play',
-      icon: ICON_PASSPLAY,
-      faceColor: '#2CAEF9',
-      lipColor: '#1889CD',
-      onPress: handlePressPassAndPlay,
-    },
-    {
-      key: 'online',
-      label: 'PLAY ONLINE',
-      accessibilityLabel: 'Play Online',
-      icon: ICON_ONLINE,
-      faceColor: '#4ACF72',
-      lipColor: '#32B45A',
-      onPress: handlePressOnlineMultiplayer,
-    },
-  ] as const;
+  const primaryModes = useMemo(
+    () =>
+      [
+        {
+          key: 'vs_cpu',
+          label: 'PLAY WITH BOT',
+          accessibilityLabel: 'Play with Bot',
+          icon: ICON_CPU,
+          faceColor: '#F6364D',
+          lipColor: '#D62738',
+          onPress: handlePressVsBot,
+        },
+        {
+          key: 'pass_play',
+          label: 'PASS & PLAY',
+          accessibilityLabel: 'Pass and Play',
+          icon: ICON_PASSPLAY,
+          faceColor: '#2CAEF9',
+          lipColor: '#1889CD',
+          onPress: handlePressPassAndPlay,
+        },
+        {
+          key: 'online',
+          label: 'PLAY ONLINE',
+          accessibilityLabel: 'Play Online',
+          icon: ICON_ONLINE,
+          faceColor: '#4ACF72',
+          lipColor: '#32B45A',
+          onPress: handlePressOnlineMultiplayer,
+        },
+      ] as const,
+    [handlePressVsBot, handlePressPassAndPlay, handlePressOnlineMultiplayer]
+  );
 
-  const utilityButtons = [
-    {
-      key: 'howtoplay',
-      testID: 'how-to-play-trigger',
-      accessibilityLabel: 'How to Play',
-      label: 'HOW TO PLAY',
-      fontSize: isNarrowWidth ? 9 : 10,
-      lineHeight: isNarrowWidth ? 12 : 13,
-      icon: ICON_HOWTOPLAY,
-      faceColor: '#FFB731',
-      lipColor: '#E78427',
-      onPress: handlePressHowToPlay,
-    },
-    {
-      key: 'store',
-      testID: 'store-trigger',
-      accessibilityLabel: 'Store',
-      label: 'STORE',
-      fontSize: isNarrowWidth ? 10 : 11.5,
-      lineHeight: isNarrowWidth ? 12 : 14,
-      icon: ICON_STORE,
-      faceColor: '#FC856D',
-      lipColor: '#DA437A',
-      onPress: handlePressShop,
-    },
-    {
-      key: 'settings',
-      testID: 'settings-trigger',
-      accessibilityLabel: 'Settings',
-      label: 'SETTINGS',
-      fontSize: isNarrowWidth ? 9.5 : 10.5,
-      lineHeight: isNarrowWidth ? 11.5 : 13,
-      icon: ICON_SETTINGS,
-      faceColor: '#6572E2',
-      lipColor: '#464EB9',
-      onPress: handlePressSettings,
-    },
-  ] as const;
+  const utilityButtons = useMemo(
+    () =>
+      [
+        {
+          key: 'howtoplay',
+          testID: 'how-to-play-trigger',
+          accessibilityLabel: 'How to Play',
+          label: 'HOW TO PLAY',
+          fontSize: isNarrowWidth ? 9 : 10,
+          lineHeight: isNarrowWidth ? 12 : 13,
+          icon: ICON_HOWTOPLAY,
+          faceColor: '#FFB731',
+          lipColor: '#E78427',
+          onPress: handlePressHowToPlay,
+        },
+        {
+          key: 'store',
+          testID: 'store-trigger',
+          accessibilityLabel: 'Store',
+          label: 'STORE',
+          fontSize: isNarrowWidth ? 10 : 11.5,
+          lineHeight: isNarrowWidth ? 12 : 14,
+          icon: ICON_STORE,
+          faceColor: '#FC856D',
+          lipColor: '#DA437A',
+          onPress: handlePressShop,
+        },
+        {
+          key: 'settings',
+          testID: 'settings-trigger',
+          accessibilityLabel: 'Settings',
+          label: 'SETTINGS',
+          fontSize: isNarrowWidth ? 9.5 : 10.5,
+          lineHeight: isNarrowWidth ? 11.5 : 13,
+          icon: ICON_SETTINGS,
+          faceColor: '#6572E2',
+          lipColor: '#464EB9',
+          onPress: handlePressSettings,
+        },
+      ] as const,
+    [isNarrowWidth, handlePressHowToPlay, handlePressShop, handlePressSettings]
+  );
 
   return (
     <View style={styles.container}>
@@ -493,14 +493,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <View style={styles.headerColumnsRow} pointerEvents="box-none">
           {/* Left Column: Profile Pill + Level/XP Bar */}
           <View style={styles.headerLeftCol} pointerEvents="box-none">
-            <Pressable
+            <ArcadePressable
               pointerEvents="auto"
               hitSlop={6}
+              pressScale={0.95}
               onPress={handlePressProfile}
-              style={({ pressed }) => [
-                styles.profilePill,
-                pressed && styles.headerPillPressed,
-              ]}
+              style={styles.profilePill}
             >
               <AvatarIcon
                 avatarId={profile?.avatarId}
@@ -510,16 +508,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <Text style={styles.profileNickname} numberOfLines={1}>
                 {profile?.nickname || 'Player'}
               </Text>
-            </Pressable>
+            </ArcadePressable>
 
-            <Pressable
+            <ArcadePressable
               pointerEvents="auto"
               hitSlop={6}
+              pressScale={0.95}
               onPress={handlePressProfile}
-              style={({ pressed }) => [
-                styles.levelPill,
-                pressed && styles.headerPillPressed,
-              ]}
+              style={styles.levelPill}
             >
               <Text style={styles.levelText}>Lv. {profile?.level ?? 1}</Text>
               <View style={styles.levelTrack}>
@@ -540,22 +536,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   ]}
                 />
               </View>
-            </Pressable>
+            </ArcadePressable>
           </View>
 
           {/* Right Column: Special Cards Pill aligned edge-to-edge above Coins & Gems */}
           <View style={styles.headerRightCol} pointerEvents="box-none">
-            <Pressable
+            <ArcadePressable
               pointerEvents="auto"
               hitSlop={6}
+              pressScale={0.96}
               accessibilityRole="button"
               accessibilityLabel="Special Cards"
               testID="special-cards-trigger"
               onPress={handlePressSpecialCards}
-              style={({ pressed }) => [
-                styles.specialCardsShadowOuter,
-                pressed && styles.specialCardsPressed,
-              ]}
+              style={styles.specialCardsShadowOuter}
             >
               <View style={styles.specialCardsNavyOutline}>
                 <View style={styles.specialCardsFace}>
@@ -571,42 +565,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Text style={styles.specialCardsText}>Special Cards</Text>
                 </View>
               </View>
-            </Pressable>
+            </ArcadePressable>
 
             <View style={styles.headerCurrencyGroup} pointerEvents="box-none">
-              <Pressable
+              <ArcadePressable
                 pointerEvents="auto"
                 hitSlop={6}
+                pressScale={0.95}
                 accessibilityRole="button"
                 accessibilityLabel="Coins Shop"
                 testID="coins-shop-trigger"
                 onPress={handlePressShop}
-                style={({ pressed }) => [
-                  styles.coinPill,
-                  pressed && styles.headerPillPressed,
-                ]}
+                style={styles.coinPill}
               >
                 <View style={styles.currencyPillTopSheen} pointerEvents="none" />
                 <Text style={styles.currencyEmoji}>🪙</Text>
                 <Text style={styles.coinText}>{profile?.coins ?? 250}</Text>
-              </Pressable>
+              </ArcadePressable>
 
-              <Pressable
+              <ArcadePressable
                 pointerEvents="auto"
                 hitSlop={6}
+                pressScale={0.95}
                 accessibilityRole="button"
                 accessibilityLabel="Gems Shop"
                 testID="gems-shop-trigger"
                 onPress={handlePressShop}
-                style={({ pressed }) => [
-                  styles.gemPill,
-                  pressed && styles.headerPillPressed,
-                ]}
+                style={styles.gemPill}
               >
                 <View style={styles.currencyPillTopSheen} pointerEvents="none" />
                 <Text style={styles.currencyEmoji}>💎</Text>
                 <Text style={styles.gemText}>{profile?.gems ?? 10}</Text>
-              </Pressable>
+              </ArcadePressable>
             </View>
           </View>
         </View>
@@ -651,15 +641,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ]}
         >
           {primaryModes.map((mode) => (
-            <Pressable
+            <ArcadePressable
               key={mode.key}
+              pressScale={0.96}
               accessibilityRole="button"
               accessibilityLabel={mode.accessibilityLabel}
               onPress={mode.onPress}
-              style={({ pressed }) => [
-                styles.pillShadowOuter,
-                pressed && styles.pillPressed,
-              ]}
+              style={styles.pillShadowOuter}
             >
               <View style={styles.pillNavyOutline}>
                 <View
@@ -693,7 +681,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </View>
                 </View>
               </View>
-            </Pressable>
+            </ArcadePressable>
           ))}
         </View>
 
@@ -708,16 +696,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ]}
         >
           {utilityButtons.map((btn) => (
-            <Pressable
+            <ArcadePressable
               key={btn.key}
+              pressScale={0.95}
               accessibilityRole="button"
               accessibilityLabel={btn.accessibilityLabel}
               testID={btn.testID}
               onPress={btn.onPress}
-              style={({ pressed }) => [
-                styles.utilShadowOuter,
-                pressed && styles.utilPressed,
-              ]}
+              style={styles.utilShadowOuter}
             >
               <View style={styles.utilNavyOutline}>
                 <View
@@ -747,7 +733,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </OutlinedText>
                 </View>
               </View>
-            </Pressable>
+            </ArcadePressable>
           ))}
         </View>
       </View>

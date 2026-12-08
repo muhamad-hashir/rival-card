@@ -9,7 +9,7 @@ export interface TurnTimerBadgeProps {
   size?: 'normal' | 'compact';
 }
 
-export const TurnTimerBadge: React.FC<TurnTimerBadgeProps> = ({
+export const TurnTimerBadge: React.FC<TurnTimerBadgeProps> = React.memo(({
   seconds,
   totalDuration = 15,
   size = 'normal',
@@ -95,7 +95,7 @@ export const TurnTimerBadge: React.FC<TurnTimerBadgeProps> = ({
       </Text>
     </Animated.View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

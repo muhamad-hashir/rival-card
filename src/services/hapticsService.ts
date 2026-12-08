@@ -18,87 +18,94 @@ class HapticsService {
   }
 
   /**
-   * Subtle tick when touching a card or selecting an item.
+   * Subtle tick when touching a card or selecting an item (fire-and-forget).
    */
-  public async cardSelection(): Promise<void> {
-    if (!this.isEnabled || !ExpoHaptics) return;
+  public cardSelection(): Promise<void> {
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
-      await ExpoHaptics.selectionAsync();
+      void ExpoHaptics.selectionAsync().catch(() => {});
     } catch {
       // Gracefully ignore if haptics is unsupported
     }
+    return Promise.resolve();
   }
 
   /**
-   * Crisp light tap when dragging or snapping a card.
+   * Crisp light tap when dragging or snapping a card (fire-and-forget).
    */
-  public async cardSnap(): Promise<void> {
-    if (!this.isEnabled || !ExpoHaptics) return;
+  public cardSnap(): Promise<void> {
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
-      await ExpoHaptics.impactAsync(ExpoHaptics.ImpactFeedbackStyle.Light);
+      void ExpoHaptics.impactAsync(ExpoHaptics.ImpactFeedbackStyle.Light).catch(() => {});
     } catch {
       // Gracefully ignore
     }
+    return Promise.resolve();
   }
 
   /**
-   * Solid medium feedback when successfully playing a card.
+   * Solid medium feedback when successfully playing a card (fire-and-forget).
    */
-  public async validPlay(): Promise<void> {
-    if (!this.isEnabled || !ExpoHaptics) return;
+  public validPlay(): Promise<void> {
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
-      await ExpoHaptics.impactAsync(ExpoHaptics.ImpactFeedbackStyle.Medium);
+      void ExpoHaptics.impactAsync(ExpoHaptics.ImpactFeedbackStyle.Medium).catch(() => {});
     } catch {
       // Gracefully ignore
     }
+    return Promise.resolve();
   }
 
   /**
-   * Error buzz when attempting an invalid move.
+   * Error buzz when attempting an invalid move (fire-and-forget).
    */
-  public async invalidMove(): Promise<void> {
-    if (!this.isEnabled || !ExpoHaptics) return;
+  public invalidMove(): Promise<void> {
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
-      await ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Warning);
+      void ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Warning).catch(() => {});
     } catch {
       // Gracefully ignore
     }
+    return Promise.resolve();
   }
 
   /**
-   * Heavy thump when declaring RIVAL!
+   * Heavy thump when declaring RIVAL! (fire-and-forget).
    */
-  public async rivalCallout(): Promise<void> {
-    if (!this.isEnabled || !ExpoHaptics) return;
+  public rivalCallout(): Promise<void> {
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
-      await ExpoHaptics.impactAsync(ExpoHaptics.ImpactFeedbackStyle.Heavy);
+      void ExpoHaptics.impactAsync(ExpoHaptics.ImpactFeedbackStyle.Heavy).catch(() => {});
     } catch {
       // Gracefully ignore
     }
+    return Promise.resolve();
   }
 
   /**
-   * Warning vibration when catching an opponent who forgot to declare RIVAL!
+   * Warning vibration when catching an opponent who forgot to declare RIVAL! (fire-and-forget).
    */
-  public async rivalCatch(): Promise<void> {
-    if (!this.isEnabled || !ExpoHaptics) return;
+  public rivalCatch(): Promise<void> {
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
-      await ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Warning);
+      void ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Warning).catch(() => {});
     } catch {
       // Gracefully ignore
     }
+    return Promise.resolve();
   }
 
   /**
-   * Celebratory success feedback when winning the game.
+   * Celebratory success feedback when winning the game (fire-and-forget).
    */
-  public async victory(): Promise<void> {
-    if (!this.isEnabled || !ExpoHaptics) return;
+  public victory(): Promise<void> {
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
-      await ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Success);
+      void ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Success).catch(() => {});
     } catch {
       // Gracefully ignore
     }
+    return Promise.resolve();
   }
 }
 

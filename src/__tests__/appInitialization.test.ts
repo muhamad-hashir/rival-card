@@ -143,4 +143,32 @@ describe('App Initialization & Crash Protections', () => {
     assert.match(loadingSrc, /onReady/);
     assert.match(appSrc, /onReady=\{handleLoadingScreenReady\}/);
   });
+
+  test('babel.config.js strips console.* in production and sound/haptics execute fire-and-forget', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+    const { soundService } = await import('../services/soundService');
+    const { hapticsService } = await import('../services/hapticsService');
+
+    const babelConfigFn = require(path.join(root, 'babel.config.js'));
+    const cfg = babelConfigFn({ cache: () => {} });
+    assert.ok(Array.isArray(cfg.presets) && cfg.presets.includes('babel-preset-expo'));
+    assert.ok(
+      Array.isArray(cfg.env?.production?.plugins) &&
+        cfg.env.production.plugins.includes('transform-remove-console')
+    );
+
+    const cardViewSrc = fs.readFileSync(path.join(root, 'src/components/CardView.tsx'), 'utf8');
+    const draggableCardSrc = fs.readFileSync(path.join(root, 'src/components/DraggableCard.tsx'), 'utf8');
+    const tauntBarSrc = fs.readFileSync(path.join(root, 'src/components/TauntBar.tsx'), 'utf8');
+    assert.match(cardViewSrc, /React\.memo/);
+    assert.match(draggableCardSrc, /React\.memo/);
+    assert.match(tauntBarSrc, /React\.memo/);
+
+    await assert.doesNotReject(async () => {
+      await soundService.playCardSnap();
+      await hapticsService.cardSelection();
+    });
+  });
 });

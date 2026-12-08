@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ArcadePressable, ArcadePressableProps } from './ui/ArcadePressable';
 import { StatIcon } from './ui/StatIcon';
 import {
   ShopCategory,
@@ -50,52 +51,26 @@ import {
   RewardedAdCooldownStatus,
 } from '../services/adService';
 
-interface TactileButtonProps extends TouchableOpacityProps {
+interface TactileButtonProps extends Omit<ArcadePressableProps, 'pressScale'> {
   scaleTo?: number;
 }
 
-const TactileButton: React.FC<TactileButtonProps> = ({
+const TactileButton: React.FC<TactileButtonProps> = React.memo(({
   children,
   style,
   scaleTo = 0.95,
-  onPress,
   ...props
-}) => {
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-
-  const handlePressIn = () => {
-    Animated.spring(scaleAnim, {
-      toValue: scaleTo,
-      speed: 50,
-      bounciness: 4,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  const handlePressOut = () => {
-    Animated.spring(scaleAnim, {
-      toValue: 1,
-      speed: 40,
-      bounciness: 8,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  return (
-    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={onPress}
-        style={style}
-        {...props}
-      >
-        {children}
-      </TouchableOpacity>
-    </Animated.View>
-  );
-};
+}) => (
+  <ArcadePressable
+    pressScale={scaleTo}
+    pressOpacity={0.9}
+    inScrollView
+    style={style}
+    {...props}
+  >
+    {children}
+  </ArcadePressable>
+));
 
 export interface ShopModalProps {
   visible: boolean;

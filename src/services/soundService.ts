@@ -156,7 +156,9 @@ class SoundService {
     }
 
     try {
-      await this.ensureAudioMode();
+      if (!this.audioModeConfigured) {
+        await this.ensureAudioMode();
+      }
       let player = this.players.get(type);
 
       // If not yet preloaded, lazy-create and cache instance
@@ -180,12 +182,26 @@ class SoundService {
 
       if (!player) return;
 
-      // Reuse pattern: rewind to 0 and play without constructing fresh AudioPlayer
+      // Reuse pattern: rewind to 0 and play without blocking JS thread callers
       try {
         player.volume = 0.85;
         if (typeof player.seekTo === 'function') {
           try {
-            await player.seekTo(0);
+            const seekResult = player.seekTo(0);
+            if (seekResult && typeof seekResult.then === 'function') {
+              void seekResult
+                .then(() => {
+                  try {
+                    player.play();
+                  } catch {}
+                })
+                .catch(() => {
+                  try {
+                    player.play();
+                  } catch {}
+                });
+              return;
+            }
           } catch {}
         }
         player.play();
@@ -197,64 +213,46 @@ class SoundService {
     }
   }
 
-  public async playCardSnap(): Promise<void> {
-    try {
-      await this.play('cardSnap');
-    } catch (e) {
-      console.warn('playCardSnap error:', e);
-    }
+  public playCardSnap(): Promise<void> {
+    void this.play('cardSnap').catch(() => {});
+    return Promise.resolve();
   }
 
-  public async playCardPlay(): Promise<void> {
-    await this.playCardSnap();
+  public playCardPlay(): Promise<void> {
+    return this.playCardSnap();
   }
 
-  public async playButtonClick(): Promise<void> {
-    await this.playCardSnap();
+  public playButtonClick(): Promise<void> {
+    return this.playCardSnap();
   }
 
-  public async playTurnAlert(): Promise<void> {
-    await this.playRivalCallout();
+  public playTurnAlert(): Promise<void> {
+    return this.playRivalCallout();
   }
 
-  public async playCardDraw(): Promise<void> {
-    try {
-      await this.play('cardDraw');
-    } catch (e) {
-      console.warn('playCardDraw error:', e);
-    }
+  public playCardDraw(): Promise<void> {
+    void this.play('cardDraw').catch(() => {});
+    return Promise.resolve();
   }
 
-  public async playPenalty(): Promise<void> {
-    try {
-      await this.play('penalty');
-    } catch (e) {
-      console.warn('playPenalty error:', e);
-    }
+  public playPenalty(): Promise<void> {
+    void this.play('penalty').catch(() => {});
+    return Promise.resolve();
   }
 
-  public async playRivalCallout(): Promise<void> {
-    try {
-      await this.play('rivalCallout');
-    } catch (e) {
-      console.warn('playRivalCallout error:', e);
-    }
+  public playRivalCallout(): Promise<void> {
+    void this.play('rivalCallout').catch(() => {});
+    return Promise.resolve();
   }
 
-  public async playWinChime(): Promise<void> {
-    try {
-      await this.play('winChime');
-    } catch (e) {
-      console.warn('playWinChime error:', e);
-    }
+  public playWinChime(): Promise<void> {
+    void this.play('winChime').catch(() => {});
+    return Promise.resolve();
   }
 
-  public async playError(): Promise<void> {
-    try {
-      await this.play('error');
-    } catch (e) {
-      console.warn('playError error:', e);
-    }
+  public playError(): Promise<void> {
+    void this.play('error').catch(() => {});
+    return Promise.resolve();
   }
 
   // ==========================================================================

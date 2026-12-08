@@ -13,6 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ArcadePressable } from './ui/ArcadePressable';
 import { StatIcon } from './ui/StatIcon';
 import {
   FONT_CARTOON_BOLD,
@@ -226,14 +227,14 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
           {/* Interactive Navigation Footer */}
           <View style={styles.footerRow}>
             {/* Back Button */}
-            <TouchableOpacity
+            <ArcadePressable
+              pressScale={0.94}
               onPress={handleBack}
               disabled={currentPage === 1}
               style={[
                 styles.backBtn,
                 currentPage === 1 && styles.btnDisabled,
               ]}
-              activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Previous Page"
               testID="rulebook-back-btn"
@@ -248,7 +249,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                   Back
                 </Text>
               </View>
-            </TouchableOpacity>
+            </ArcadePressable>
 
             {/* Dot Pagination Indicators */}
             <View style={styles.dotsContainer}>
@@ -269,10 +270,10 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
             </View>
 
             {/* Next / Got It Button */}
-            <TouchableOpacity
+            <ArcadePressable
+              pressScale={0.95}
               onPress={handleNext}
               style={styles.nextBtn}
-              activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel={getNextButtonLabel(currentPage)}
               testID="rulebook-next-btn"
@@ -288,7 +289,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                   <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
                 </View>
               )}
-            </TouchableOpacity>
+            </ArcadePressable>
           </View>
         </View>
       </View>

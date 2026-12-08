@@ -1,14 +1,14 @@
 // src/components/CardView.tsx - Visual Card Component for Rival Card with PNG Action Icons & Card Back
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Image,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   ViewStyle,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ArcadePressable } from './ui/ArcadePressable';
 import { COLOR_HEX } from '../types';
 import type { Card } from '../types';
 import { hapticsService } from '../services/hapticsService';
@@ -45,7 +45,7 @@ export interface CardViewProps {
   activeColor?: string;
 }
 
-export const CardView: React.FC<CardViewProps> = ({
+export const CardView: React.FC<CardViewProps> = React.memo(({
   card,
   isFaceDown = false,
   isPlayable = true,
@@ -61,43 +61,52 @@ export const CardView: React.FC<CardViewProps> = ({
   const [imageError, setImageError] = useState(false);
   const dimensions = getCardDimensions(size);
 
-  const handlePress = () => {
+  const handlePress = useCallback(() => {
     if (onPress) {
-      hapticsService.cardSelection();
+      void hapticsService.cardSelection();
       onPress();
     }
-  };
+  }, [onPress]);
 
   // Face-down card: Render equipped card back PNG with clean rounded borders & fallback
   if (isFaceDown || !card) {
     const resolvedBackSource = cardBackImage || CARD_BACK_IMAGE;
-    return (
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={handlePress}
-        disabled={disabled || !onPress}
+    const faceDownStyles = [
+      styles.cardBase,
+      dimensions.container,
+      { borderWidth: size === 'small' ? 1.5 : 2 },
+      styles.faceDownCard,
+      cardBackStyle?.primaryColor ? { backgroundColor: cardBackStyle.primaryColor } : null,
+      cardBackStyle?.borderColor ? { borderColor: cardBackStyle.borderColor } : null,
+      style,
+    ];
+    const backImage = (
+      <Image
+        source={resolvedBackSource}
         style={[
-          styles.cardBase,
-          dimensions.container,
-          { borderWidth: size === 'small' ? 1.5 : 2 },
-          styles.faceDownCard,
-          cardBackStyle?.primaryColor ? { backgroundColor: cardBackStyle.primaryColor } : null,
-          cardBackStyle?.borderColor ? { borderColor: cardBackStyle.borderColor } : null,
-          style,
+          styles.cardBackImage,
+          { borderRadius: Math.max(0, dimensions.container.borderRadius - 1.5) },
+          !cardBackImage && cardBackStyle?.primaryColor && cardBackStyle.primaryColor !== '#1E293B'
+            ? { tintColor: cardBackStyle.primaryColor }
+            : null,
         ]}
+        resizeMode="cover"
+      />
+    );
+
+    if (disabled || !onPress) {
+      return <View style={faceDownStyles}>{backImage}</View>;
+    }
+
+    return (
+      <ArcadePressable
+        pressScale={0.95}
+        pressOpacity={0.9}
+        onPress={handlePress}
+        style={faceDownStyles}
       >
-        <Image
-          source={resolvedBackSource}
-          style={[
-            styles.cardBackImage,
-            { borderRadius: Math.max(0, dimensions.container.borderRadius - 1.5) },
-            !cardBackImage && cardBackStyle?.primaryColor && cardBackStyle.primaryColor !== '#1E293B'
-              ? { tintColor: cardBackStyle.primaryColor }
-              : null,
-          ]}
-          resizeMode="cover"
-        />
-      </TouchableOpacity>
+        {backImage}
+      </ArcadePressable>
     );
   }
 
@@ -164,25 +173,22 @@ export const CardView: React.FC<CardViewProps> = ({
     );
   };
 
-  return (
-    <TouchableOpacity
-      activeOpacity={0.75}
-      onPress={handlePress}
-      disabled={disabled || !onPress}
-      style={[
-        styles.cardBase,
-        dimensions.container,
-        {
-          backgroundColor: bgColor,
-          borderWidth: size === 'small' ? 1.5 : 2,
-          borderColor: customBorderColor,
-        },
-        isPlayable && !disabled && styles.playableCard,
-        (!isPlayable || disabled) && styles.unplayableCard,
-        isSelected && styles.selectedCard,
-        style,
-      ]}
-    >
+  const faceUpStyles = [
+    styles.cardBase,
+    dimensions.container,
+    {
+      backgroundColor: bgColor,
+      borderWidth: size === 'small' ? 1.5 : 2,
+      borderColor: customBorderColor,
+    },
+    isPlayable && !disabled && styles.playableCard,
+    (!isPlayable || disabled) && styles.unplayableCard,
+    isSelected && styles.selectedCard,
+    style,
+  ];
+
+  const faceUpInner = (
+    <>
       {/* Subtle Cosmic / Arcane Corner Accent */}
       {isShield && !activeHex && <View style={styles.shieldCosmicHalo} pointerEvents="none" />}
       {isMirror && !activeHex && <View style={styles.mirrorArcaneHalo} pointerEvents="none" />}
@@ -254,9 +260,24 @@ export const CardView: React.FC<CardViewProps> = ({
         {/* Bottom-Right Corner Badge */}
         <View style={styles.bottomRightCorner}>{renderCornerBadge()}</View>
       </View>
-    </TouchableOpacity>
+    </>
   );
-};
+
+  if (disabled || !onPress) {
+    return <View style={faceUpStyles}>{faceUpInner}</View>;
+  }
+
+  return (
+    <ArcadePressable
+      pressScale={0.96}
+      pressOpacity={0.9}
+      onPress={handlePress}
+      style={faceUpStyles}
+    >
+      {faceUpInner}
+    </ArcadePressable>
+  );
+});
 
 function getCardDimensions(size: 'small' | 'medium' | 'large') {
   switch (size) {

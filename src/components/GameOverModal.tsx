@@ -12,8 +12,10 @@ import {
 } from 'react-native';
 import type { GameMode, Player, SeriesState, TimeoutStandingBreakdown } from '../types';
 import { Ionicons } from '@expo/vector-icons';
+import { ArcadePressable } from './ui/ArcadePressable';
 import { CurrencyIcon } from './ui/CurrencyIcon';
 import { StatIcon } from './ui/StatIcon';
+import { deferAfterPress } from '../utils/uiSchedule';
 import { getTimeoutTieBreakerNote } from '../gameEngine';
 import { isSeriesNaturallyCompleted } from '../utils/seriesEngine';
 import type { SetupPreset } from '../screens/HomeScreen';
@@ -251,15 +253,15 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   };
 
   const handlePlayAgainPress = () => {
-    hapticsService.cardSnap();
-    soundService.playCardSnap();
-    onPlayAgain();
+    void hapticsService.cardSnap();
+    void soundService.playCardSnap();
+    deferAfterPress(() => onPlayAgain());
   };
 
   const handleHomePress = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    (onMainMenu || onQuitRoom)?.();
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => (onMainMenu || onQuitRoom)?.());
   };
 
   const handleWatchRewardedAd = async () => {
@@ -507,8 +509,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   )}
 
                   {/* Primary Action Button: Emerald Green "Continue ➔" */}
-                  <TouchableOpacity
-                    activeOpacity={0.8}
+                  <ArcadePressable
+                    pressScale={0.96}
                     disabled={isScorecardHoldLocked}
                     onPress={handleContinueToStep2}
                     style={[
@@ -528,7 +530,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
                       </View>
                     )}
-                  </TouchableOpacity>
+                  </ArcadePressable>
                 </View>
               </View>
             )}
@@ -790,8 +792,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
                   {/* Bottom Primary & Secondary Action Buttons */}
                   <View style={isLandscape ? styles.landscapeActionRow : undefined}>
-                    <TouchableOpacity
-                      activeOpacity={0.8}
+                    <ArcadePressable
+                      pressScale={0.96}
                       onPress={handlePlayAgainPress}
                       style={[
                         styles.playAgainBtn,
@@ -801,10 +803,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                       <Text style={[styles.playAgainBtnText, isLandscape && { fontSize: 14 }]}>
                         Play Again
                       </Text>
-                    </TouchableOpacity>
+                    </ArcadePressable>
 
-                    <TouchableOpacity
-                      activeOpacity={0.75}
+                    <ArcadePressable
+                      pressScale={0.96}
                       onPress={handleHomePress}
                       style={[
                         styles.homeBtn,
@@ -812,7 +814,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                       ]}
                     >
                       <Text style={[styles.homeBtnText, isLandscape && { fontSize: 14 }]}>Home</Text>
-                    </TouchableOpacity>
+                    </ArcadePressable>
                   </View>
 
                   {/* Standings Link to return to Step 1 */}
