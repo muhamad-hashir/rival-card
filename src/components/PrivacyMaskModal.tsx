@@ -7,10 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-} from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 
@@ -107,21 +104,24 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   passBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#475569',
     letterSpacing: 1.2,
   },
   mainTitle: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#64748B',
     marginBottom: 6,
     letterSpacing: 0.5,
   },
   playerName: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 28,
+    lineHeight: 34,
     color: '#0F172A',
     marginBottom: 18,
     textAlign: 'center',
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   warningText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12.5,
     color: '#92400E',
     textAlign: 'center',
@@ -162,16 +162,18 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   readyButtonText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 15,
+    lineHeight: 18,
     letterSpacing: 0.5,
   },
   footerBrand: {
     position: 'absolute',
     bottom: 24,
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#94A3B8',
     letterSpacing: 1.5,
   },

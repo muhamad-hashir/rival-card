@@ -37,11 +37,7 @@ import { IapCatalogProduct, iapService } from '../services/iapService';
 import { getIapProductByShopItemId } from '../constants/iapProducts';
 import { AvatarIcon } from './AvatarIcon';
 import { ModalConfettiBurst } from './ModalConfettiBurst';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -1363,8 +1359,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   headerTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 16,
+    lineHeight: 19.5,
     color: '#0F172A',
     letterSpacing: 0.6,
   },
@@ -1386,8 +1383,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   headerCoinText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 11.5,
+    lineHeight: 14,
     color: '#92400E',
     fontVariant: ['tabular-nums'],
   },
@@ -1404,8 +1402,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   headerGemText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 11.5,
+    lineHeight: 14,
     color: '#0369A1',
     fontVariant: ['tabular-nums'],
   },
@@ -1435,8 +1434,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   toastText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FACC15',
     textAlign: 'center',
   },
@@ -1476,8 +1476,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   categoryLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
   },
   categoryLabelInactive: {
     color: '#334155',
@@ -1516,13 +1517,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   rewardedAdTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12.5,
+    lineHeight: 15,
     color: '#92400E',
   },
   rewardedAdSub: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#B45309',
   },
   rewardedAdActionPill: {
@@ -1541,8 +1544,9 @@ const styles = StyleSheet.create({
     borderColor: '#64748B',
   },
   rewardedAdActionText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
@@ -1567,8 +1571,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   sectionHeaderTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11.5,
+    lineHeight: 14,
     color: '#0F172A',
     letterSpacing: 0.5,
   },
@@ -1581,8 +1586,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   vipSeasonPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9,
+    lineHeight: 11,
     color: '#5B21B6',
     letterSpacing: 0.4,
   },
@@ -1602,8 +1608,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   gemPackHeaderPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9,
+    lineHeight: 11,
     color: '#0369A1',
     letterSpacing: 0.4,
   },
@@ -1616,8 +1623,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   levelHeaderPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#15803D',
   },
   treasuryNoticeBanner: {
@@ -1631,15 +1639,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   treasuryNoticeTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10.5,
+    lineHeight: 12.5,
     color: '#92400E',
     letterSpacing: 0.4,
     textAlign: 'center',
   },
   treasuryNoticeSubtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#B45309',
     textAlign: 'center',
     marginTop: 2,
@@ -1670,8 +1680,9 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   vipBuyBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FDE047',
     letterSpacing: 0.4,
   },
@@ -1694,8 +1705,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   restorePurchasesText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#4338CA',
     letterSpacing: 0.4,
   },
@@ -1736,8 +1748,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   celebrationBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#FDE047',
     letterSpacing: 0.7,
   },
@@ -1746,15 +1759,17 @@ const styles = StyleSheet.create({
     marginVertical: 8,
   },
   celebrationTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 18,
+    lineHeight: 22,
     color: '#0F172A',
     textAlign: 'center',
     marginBottom: 4,
   },
   celebrationSubtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12.5,
+    lineHeight: 15,
     color: '#475569',
     textAlign: 'center',
     marginBottom: 16,
@@ -1771,8 +1786,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   celebrationDoneBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#FFFFFF',
     letterSpacing: 0.6,
   },
@@ -1799,8 +1815,9 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   vipCrownTagText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#FDE047',
     letterSpacing: 0.6,
   },
@@ -1814,8 +1831,9 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   comingSoonTagText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#92400E',
     letterSpacing: 0.5,
   },
@@ -1829,8 +1847,9 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   comingSoonTagGemText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#0369A1',
     letterSpacing: 0.5,
   },
@@ -1845,8 +1864,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   comingSoonBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#5B21B6',
     letterSpacing: 0.5,
   },
@@ -1871,14 +1891,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   usdPriceBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
   paymentsLaunchCaption: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#64748B',
     textAlign: 'center',
     marginTop: 4,
@@ -1996,8 +2018,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   previewCurrencyAmountText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
@@ -2027,8 +2050,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   previewEmoteText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12.5,
+    lineHeight: 15,
     color: '#FFFFFF',
   },
   previewEmoteTail: {
@@ -2040,15 +2064,17 @@ const styles = StyleSheet.create({
     marginTop: -6,
   },
   itemTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#0F172A',
     textAlign: 'center',
     marginBottom: 2,
   },
   itemDescription: {
-    ...FONT_CARTOON_REGULAR,
-    fontSize: 10,
+    ...FONT_BODY,
+    fontSize: 9.5,
+    lineHeight: 12,
     color: '#64748B',
     textAlign: 'center',
     minHeight: 26,
@@ -2068,8 +2094,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   equippedBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#15803D',
     letterSpacing: 0.4,
   },
@@ -2088,8 +2115,9 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   equipBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },
@@ -2119,8 +2147,9 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   buyBtnPrice: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
@@ -2141,8 +2170,9 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   dualGemText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#FFFFFF',
   },
   lockedItemCol: {
@@ -2150,8 +2180,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pricePlaceholderText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#94A3B8',
     marginBottom: 3,
     textAlign: 'center',
@@ -2167,8 +2198,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   unavailableBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
     letterSpacing: 0.4,
   },

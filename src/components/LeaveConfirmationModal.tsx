@@ -11,11 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 
 export interface LeaveConfirmationModalProps {
   visible: boolean;
@@ -207,14 +203,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 21,
     color: '#0F172A',
     lineHeight: 24,
   },
   subtitle: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#64748B',
     marginTop: 1,
   },
@@ -223,7 +220,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   bodyText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 13.5,
     color: '#334155',
     lineHeight: 19,
@@ -238,7 +235,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   warningText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#B91C1C',
     fontSize: 12.5,
     lineHeight: 17,
@@ -275,9 +272,10 @@ const styles = StyleSheet.create({
     transform: [{ translateY: 2 }],
   },
   stayBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 14.5,
+    lineHeight: 17.5,
     letterSpacing: 0.3,
   },
   leaveBtn: {
@@ -303,9 +301,10 @@ const styles = StyleSheet.create({
     transform: [{ translateY: 2 }],
   },
   leaveBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#B91C1C',
     fontSize: 14.5,
+    lineHeight: 17.5,
     letterSpacing: 0.3,
   },
 });

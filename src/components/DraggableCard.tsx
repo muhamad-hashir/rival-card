@@ -25,7 +25,8 @@ interface DraggableCardProps {
   invalidShakeNonce?: number;
   zIndex?: number;
   overlapMargin?: number;
-  onPlay: (card: Card) => void;
+  /** `release` is set for drags: the offset from the hand slot where the card was let go. */
+  onPlay: (card: Card, release?: { x: number; y: number }) => void;
   onTap?: (card: Card) => void;
 }
 
@@ -91,8 +92,8 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
     void hapticsService.cardSnap();
   };
 
-  const handlePlayCardJS = () => {
-    onPlay(card);
+  const handlePlayCardJS = (x: number, y: number) => {
+    onPlay(card, { x, y });
   };
 
   const handleTapCardJS = () => {
@@ -124,7 +125,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
 
       // If dragged upwards past the drop threshold (-48px)
       if (isPlayable && event.translationY < -48) {
-        runOnJS(handlePlayCardJS)();
+        runOnJS(handlePlayCardJS)(event.translationX, event.translationY + liftY.value);
       }
 
       translateX.value = withSpring(0, { damping: 14 });

@@ -15,15 +15,10 @@ import { scheduleImmersiveNavigationBar } from './src/utils/immersiveMode';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Font from 'expo-font';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import {
-  Fredoka_400Regular,
-  Fredoka_500Medium,
-  Fredoka_600SemiBold,
-  Fredoka_700Bold,
-} from '@expo-google-fonts/fredoka';
 import { HomeScreen, SetupPreset } from './src/screens/HomeScreen';
 import { GameScreen } from './src/screens/GameScreen';
 import { LoadingScreen } from './src/screens/LoadingScreen';
+import { FONT_ASSETS } from './src/styles/typography';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { supabase } from './src/services/supabase';
 import { authService } from './src/services/authService';
@@ -250,10 +245,7 @@ function MainAppContent() {
         try {
           await Promise.allSettled([
             Font.loadAsync({
-              Fredoka_400Regular,
-              Fredoka_500Medium,
-              Fredoka_600SemiBold,
-              Fredoka_700Bold,
+              ...FONT_ASSETS,
               ...Ionicons.font,
               ...MaterialCommunityIcons.font,
             }),

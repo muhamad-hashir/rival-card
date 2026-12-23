@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon } from './ui/StatIcon';
+import { FONT_BODY, FONT_DISPLAY } from '../styles/typography';
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -153,23 +154,16 @@ const styles = StyleSheet.create({
     fontSize: 36,
   },
   title: {
-    fontFamily: Platform.select({
-      web: '"Fredoka_700Bold", "Fredoka", system-ui, -apple-system, sans-serif',
-      default: 'Fredoka_700Bold',
-    }),
-    fontWeight: '800',
+    ...FONT_DISPLAY,
     fontSize: 22,
+    lineHeight: 26.5,
     color: '#2D1F17',
     textAlign: 'center',
     letterSpacing: 0.5,
     marginBottom: 10,
   },
   subtitle: {
-    fontFamily: Platform.select({
-      web: '"Fredoka_500Medium", "Fredoka", system-ui, -apple-system, sans-serif',
-      default: 'Fredoka_500Medium',
-    }),
-    fontWeight: '500',
+    ...FONT_BODY,
     fontSize: 14,
     color: '#78350F',
     textAlign: 'center',
@@ -211,12 +205,9 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   restartButtonText: {
-    fontFamily: Platform.select({
-      web: '"Fredoka_700Bold", "Fredoka", system-ui, -apple-system, sans-serif',
-      default: 'Fredoka_700Bold',
-    }),
-    fontWeight: '800',
+    ...FONT_DISPLAY,
     fontSize: 16,
+    lineHeight: 19.5,
     color: '#FFFFFF',
     letterSpacing: 0.5,
   },

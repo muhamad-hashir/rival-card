@@ -1,0 +1,258 @@
+// src/components/DiscardPile.tsx - Discard pile that shows each played card flying in
+//
+// Display only: it reads game state that is already saved and has no way to call back into the
+// game. If a flight is interrupted, the pile simply shows the real top card.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { CardView } from './CardView';
+import type { Card, Player, StandardColor } from '../types';
+import { FONT_LABEL } from '../styles/typography';
+import {
+  advancePileView,
+  getFlightStart,
+  PLAYED_CARD_FLIGHT_FAILSAFE_MS,
+  PLAYED_CARD_FLIGHT_MS,
+  settledPileView,
+} from '../utils/playedCardFlight';
+import type { DragRelease, FlightStart, PileInput, PlayedCardFlight } from '../utils/playedCardFlight';
+
+interface FlightProps {
+  flight: PlayedCardFlight;
+  activeColor: StandardColor;
+  getStart: (flight: PlayedCardFlight) => FlightStart;
+  onLanded: (flightId: string) => void;
+}
+
+const FlyingPlayedCard: React.FC<FlightProps> = ({ flight, activeColor, getStart, onLanded }) => {
+  const [start] = useState(() => getStart(flight));
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    progress.value = withTiming(
+      1,
+      { duration: PLAYED_CARD_FLIGHT_MS, easing: Easing.out(Easing.cubic) },
+      (finished) => {
+        if (finished) runOnJS(onLanded)(flight.id);
+      }
+    );
+  }, [flight.id, onLanded, progress]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const left = 1 - progress.value;
+    return {
+      transform: [
+        { translateX: start.x * left },
+        { translateY: start.y * left - 14 * Math.sin(progress.value * Math.PI) },
+        { rotate: `${start.rotation * left - progress.value}deg` },
+        { scale: start.scale + (1 - start.scale) * progress.value },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View pointerEvents="none" style={[styles.layerCard, styles.flyingLayer, animatedStyle]}>
+      {flight.cards.map((card, index) => (
+        <View
+          key={card.id}
+          style={[styles.layerCard, index < flight.cards.length - 1 && styles.pairUnderCard]}
+        >
+          <CardView card={card} size="large" disabled isPlayable={false} activeColor={activeColor} style={OPAQUE} />
+        </View>
+      ))}
+    </Animated.View>
+  );
+};
+
+export interface DiscardPileProps {
+  discardPile: Card[];
+  activeColor: StandardColor;
+  players: Player[];
+  isDealing: boolean;
+  isGameOver: boolean;
+  bottomPlayerId: string;
+  leftPlayerId: string | null;
+  rightPlayerId: string | null;
+  dragReleaseRef: React.RefObject<DragRelease | null>;
+}
+
+export const DiscardPile: React.FC<DiscardPileProps> = React.memo(({
+  discardPile,
+  activeColor,
+  players,
+  isDealing,
+  isGameOver,
+  bottomPlayerId,
+  leftPlayerId,
+  rightPlayerId,
+  dragReleaseRef,
+}) => {
+  const { width, height } = useWindowDimensions();
+  const pileRef = useRef<React.ComponentRef<typeof View>>(null);
+  const pileCenterRef = useRef<{ x: number; y: number } | null>(null);
+
+  const input: PileInput = {
+    discardPile,
+    activeColor,
+    players,
+    isDealing,
+    isGameOver,
+    seats: { bottomId: bottomPlayerId, leftId: leftPlayerId, rightId: rightPlayerId },
+  };
+  const [storedView, setView] = useState(() => settledPileView(input));
+  let view = storedView;
+  const shown = storedView.input;
+  // Derived during render so a new top card never flashes on the pile before its flight begins
+  if (
+    shown.discardPile !== discardPile ||
+    shown.players !== players ||
+    shown.activeColor !== activeColor ||
+    shown.isDealing !== isDealing ||
+    shown.isGameOver !== isGameOver ||
+    shown.seats.bottomId !== bottomPlayerId ||
+    shown.seats.leftId !== leftPlayerId ||
+    shown.seats.rightId !== rightPlayerId
+  ) {
+    view = advancePileView(storedView, input);
+    setView(view);
+  }
+
+  const handleLanded = useCallback((flightId: string) => {
+    setView((current) =>
+      current.flight?.id === flightId ? settledPileView(current.input) : current
+    );
+  }, []);
+
+  const flightId = view.flight?.id ?? null;
+  useEffect(() => {
+    if (!flightId) return;
+    const failsafe = setTimeout(() => handleLanded(flightId), PLAYED_CARD_FLIGHT_FAILSAFE_MS);
+    return () => clearTimeout(failsafe);
+  }, [flightId, handleLanded]);
+
+  const topId = discardPile[discardPile.length - 1]?.id;
+  useEffect(() => {
+    pileRef.current?.measureInWindow((x, y, w, h) => {
+      const center = { x: x + w / 2, y: y + h / 2 };
+      const isOnScreen = w > 0 && center.x > 0 && center.x < width && center.y > 0 && center.y < height;
+      pileCenterRef.current = isOnScreen ? center : null;
+    });
+  }, [topId, isDealing, width, height]);
+
+  const getStart = useCallback(
+    (flight: PlayedCardFlight) =>
+      getFlightStart(flight, { width, height }, pileCenterRef.current, dragReleaseRef.current),
+    [width, height, dragReleaseRef]
+  );
+
+  const layerCount = view.layers.length;
+  if (layerCount === 0 && !view.flight) {
+    return (
+      <View style={styles.emptyDiscard}>
+        <Text style={styles.emptyDiscardText}>Empty</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View ref={pileRef} collapsable={false} style={styles.stackContainer}>
+      {view.layers.map((card, index) => {
+        const depth = layerCount - 1 - index;
+        return (
+          <View
+            key={card.id}
+            style={[
+              styles.layerCard,
+              depth === 0 ? styles.layerTop : depth === 1 ? styles.layerMinus1 : styles.layerMinus2,
+            ]}
+          >
+            <CardView
+              card={card}
+              size="large"
+              disabled
+              isPlayable={false}
+              activeColor={depth === 0 ? view.layersColor : undefined}
+              style={OPAQUE}
+            />
+          </View>
+        );
+      })}
+      {view.flight && (
+        <FlyingPlayedCard
+          key={`flight_${view.flight.id}`}
+          flight={view.flight}
+          activeColor={activeColor}
+          getStart={getStart}
+          onLanded={handleLanded}
+        />
+      )}
+    </View>
+  );
+});
+
+const OPAQUE = { opacity: 1 };
+
+const styles = StyleSheet.create({
+  stackContainer: {
+    width: 78,
+    height: 114,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'visible',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.45,
+    shadowRadius: 7,
+    elevation: 8,
+  },
+  layerCard: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 78,
+    height: 114,
+  },
+  layerMinus2: {
+    zIndex: 1,
+    opacity: 0.88,
+    transform: [{ rotate: '-7deg' }, { translateX: -5 }, { translateY: 2 }],
+  },
+  layerMinus1: {
+    zIndex: 2,
+    opacity: 0.95,
+    transform: [{ rotate: '5deg' }, { translateX: 5 }, { translateY: -3 }],
+  },
+  layerTop: {
+    zIndex: 3,
+    transform: [{ rotate: '-1deg' }],
+  },
+  emptyDiscard: {
+    width: 78,
+    height: 114,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderStyle: 'dashed',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyDiscardText: {
+    ...FONT_LABEL,
+    color: '#94A3B8',
+    fontSize: 11,
+    lineHeight: 13.5,
+  },
+  flyingLayer: {
+    zIndex: 10,
+  },
+  pairUnderCard: {
+    transform: [{ rotate: '-9deg' }, { translateX: -10 }],
+  },
+});

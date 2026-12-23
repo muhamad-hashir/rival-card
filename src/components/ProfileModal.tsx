@@ -31,11 +31,7 @@ import { AvatarIcon } from './AvatarIcon';
 import { authService } from '../services/authService';
 import { errorToastService } from '../services/errorToastService';
 import { networkService } from '../services/networkService';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { validateUsername } from '../utils/contentFilter';
@@ -902,8 +898,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   headerTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#0F172A',
     letterSpacing: 0.8,
   },
@@ -958,8 +955,9 @@ const styles = StyleSheet.create({
     color: '#10B981',
   },
   guestBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#475569',
   },
   verifiedBadge: {
@@ -974,13 +972,15 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   verifiedBadgeDot: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#16A34A',
   },
   verifiedBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#15803D',
   },
   economyRow: {
@@ -1002,8 +1002,9 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   coinsBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#92400E',
     fontVariant: ['tabular-nums'],
   },
@@ -1020,8 +1021,9 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   gemsBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0369A1',
     fontVariant: ['tabular-nums'],
   },
@@ -1051,13 +1053,15 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   levelBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#0F172A',
   },
   levelXpText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#15803D',
   },
   xpTrack: {
@@ -1097,8 +1101,9 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   inputLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#64748B',
     letterSpacing: 0.6,
   },
@@ -1108,8 +1113,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   charCountBadge: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#94A3B8',
     letterSpacing: 0.5,
   },
@@ -1125,13 +1131,15 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   savedCheckmark: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#16A34A',
   },
   savedText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#16A34A',
   },
   savingBadge: {
@@ -1141,12 +1149,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   savingText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
   },
   nicknameInput: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     borderWidth: 2,
@@ -1183,8 +1192,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   nameErrorText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#B91C1C',
     textAlign: 'center',
   },
@@ -1199,8 +1209,9 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   sectionLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#64748B',
     letterSpacing: 0.6,
   },
@@ -1213,8 +1224,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   avatarCountText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#5B21B6',
     letterSpacing: 0.4,
   },
@@ -1235,8 +1247,9 @@ const styles = StyleSheet.create({
     borderColor: '#22C55E',
   },
   avatarNoticeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     textAlign: 'center',
   },
   avatarNoticeTextWarn: {
@@ -1294,8 +1307,9 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   avatarSelectedBadgeText: {
+    ...FONT_LABEL_HEAVY,
     fontSize: 9,
-    fontWeight: '900',
+    lineHeight: 11,
     color: '#FFFFFF',
   },
   avatarOptionCircle: {
@@ -1324,8 +1338,9 @@ const styles = StyleSheet.create({
     paddingVertical: 1.5,
   },
   avatarStatusEquippedText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#15803D',
   },
   avatarStatusUnlockedPill: {
@@ -1338,8 +1353,9 @@ const styles = StyleSheet.create({
     paddingVertical: 1.5,
   },
   avatarStatusUnlockedText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#1D4ED8',
   },
   avatarStatusLevelLockPill: {
@@ -1352,8 +1368,9 @@ const styles = StyleSheet.create({
     paddingVertical: 1.5,
   },
   avatarStatusLevelLockText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#475569',
   },
   avatarStatusPricePill: {
@@ -1370,8 +1387,9 @@ const styles = StyleSheet.create({
     borderColor: '#F87171',
   },
   avatarStatusPriceText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#92400E',
   },
   avatarStatusPriceTextLow: {
@@ -1408,23 +1426,26 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   unlockTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 17,
+    lineHeight: 20.5,
     color: '#0F1142',
     letterSpacing: 0.5,
     marginBottom: 4,
     textAlign: 'center',
   },
   unlockSubtitle: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#334155',
     textAlign: 'center',
     marginBottom: 8,
   },
   unlockBalanceHint: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 11.5,
+    lineHeight: 14,
     color: '#15803D',
     marginBottom: 14,
   },
@@ -1438,8 +1459,9 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   unlockInsufficientText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#B91C1C',
     textAlign: 'center',
   },
@@ -1459,8 +1481,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   unlockCancelText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#475569',
   },
   unlockConfirmBtn: {
@@ -1480,16 +1503,18 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
   unlockConfirmText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#FFFFFF',
   },
   avatarOptionEmoji: {
     fontSize: 16,
   },
   avatarOptionLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
   },
   avatarOptionLabelSelected: {
@@ -1520,8 +1545,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   statsCardTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
     textAlign: 'center',
     letterSpacing: 0.8,
@@ -1559,9 +1585,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
   statNumber: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 24,
-    fontWeight: '900',
+    lineHeight: 29,
     color: '#FFFFFF',
     marginBottom: 3,
     letterSpacing: 0.5,
@@ -1583,16 +1609,17 @@ const styles = StyleSheet.create({
     color: '#F59E0B',
   },
   statsScopeFootnote: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
     textAlign: 'center',
     marginTop: 8,
   },
   statLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
-    fontWeight: '700',
+    lineHeight: 13.5,
     color: '#CBD5E1',
     letterSpacing: 0.8,
     textAlign: 'center',
@@ -1627,8 +1654,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   authHeaderTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#334155',
     letterSpacing: 0.7,
   },
@@ -1650,8 +1678,9 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   connectedBadge: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#15803D',
     backgroundColor: '#DCFCE7',
     borderWidth: 1.5,
@@ -1662,8 +1691,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   userEmail: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#1E293B',
     marginVertical: 8,
     textAlign: 'center',
@@ -1681,19 +1711,21 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   signOutText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#DC2626',
     letterSpacing: 0.5,
   },
   signOutBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#DC2626',
     letterSpacing: 0.4,
   },
   authSubtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
     color: '#64748B',
     marginBottom: 10,
@@ -1726,8 +1758,9 @@ const styles = StyleSheet.create({
     elevation: 0,
   },
   primaryAuthBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#FFFFFF',
     letterSpacing: 0.5,
   },
@@ -1759,13 +1792,15 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   googleGLogo: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 18,
+    lineHeight: 22,
     color: '#4285F4',
   },
   googleSignInBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#0F172A',
     letterSpacing: 0.3,
   },
@@ -1779,8 +1814,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   authErrorText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#B91C1C',
     textAlign: 'center',
   },
@@ -1802,9 +1838,10 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   saveBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 16,
+    lineHeight: 19.5,
     letterSpacing: 0.5,
   },
 });

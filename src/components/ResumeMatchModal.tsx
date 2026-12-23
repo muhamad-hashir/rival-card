@@ -10,11 +10,7 @@ import {
 } from 'react-native';
 import { StatIcon } from './ui/StatIcon';
 import { ActiveMatchSession } from '../services/multiplayerService';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 
 export interface ResumeMatchModalProps {
   visible: boolean;
@@ -129,14 +125,15 @@ const styles = StyleSheet.create({
     fontSize: 30,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 22,
+    lineHeight: 26.5,
     color: '#0F172A',
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 14,
     color: '#475569',
     textAlign: 'center',
@@ -163,9 +160,10 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   rejoinBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 16,
+    lineHeight: 19.5,
     letterSpacing: 0.5,
   },
   abandonBtn: {
@@ -179,9 +177,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   abandonBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     color: '#DC2626',
     fontSize: 15,
+    lineHeight: 18,
   },
   rejoiningNotice: {
     flexDirection: 'row',
@@ -191,8 +190,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   rejoiningText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#15803D',
     fontSize: 14,
+    lineHeight: 17,
   },
 });

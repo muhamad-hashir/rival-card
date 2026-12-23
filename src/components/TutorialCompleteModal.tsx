@@ -13,10 +13,7 @@ import { StatIcon } from './ui/StatIcon';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import type { TutorialRewardResult } from '../services/tutorialService';
-import {
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 
 export interface TutorialCompleteModalProps {
   visible: boolean;
@@ -135,14 +132,15 @@ const styles = StyleSheet.create({
     fontSize: 32,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 19,
+    lineHeight: 23,
     color: '#0F172A',
     textAlign: 'center',
     marginBottom: 8,
   },
   subtitle: {
-    ...FONT_CARTOON_SEMIBOLD,
+    ...FONT_LABEL,
     fontSize: 13,
     lineHeight: 19,
     color: '#475569',
@@ -163,8 +161,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   rewardChipText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#92400E',
   },
   rewardChipGem: {
@@ -172,8 +171,9 @@ const styles = StyleSheet.create({
     borderColor: '#0284C7',
   },
   rewardChipGemText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#075985',
   },
   doneBtn: {
@@ -188,8 +188,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   doneBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 16,
+    lineHeight: 19.5,
     color: '#FFFFFF',
   },
 });

@@ -1,7 +1,7 @@
 // src/components/TurnTimerBadge.tsx - Animated Circular / Pill Turn Countdown Timer Badge
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import { FONT_CARTOON_BOLD, FONT_CARTOON_HEAVY } from '../styles/typography';
+import { FONT_LABEL_HEAVY } from '../styles/typography';
 
 export interface TurnTimerBadgeProps {
   seconds: number;
@@ -139,13 +139,15 @@ const styles = StyleSheet.create({
     borderRadius: 1.5,
   },
   timeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 11,
+    lineHeight: 13.5,
     letterSpacing: 0.2,
   },
   timeTextCompact: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     letterSpacing: 0,
   },
 });

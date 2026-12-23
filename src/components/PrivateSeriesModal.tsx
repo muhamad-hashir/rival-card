@@ -12,11 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import type { Player, SeriesState } from '../types';
 import { StatIcon } from './ui/StatIcon';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { getAvatarConfig } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
 import { getActiveSeriesPlayers, getSeriesStandings } from '../utils/seriesEngine';
@@ -216,7 +212,7 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
                 </View>
 
                 {/* Headline & Subtitle */}
-                <Text style={[styles.headline, isLandscape && { fontSize: 17 }]}>{headline}</Text>
+                <Text style={[styles.headline, isLandscape && { fontSize: 17, lineHeight: 20.5 }]}>{headline}</Text>
                 <Text style={[styles.subtitle, isLandscape && { marginBottom: 8 }]}>{subtitle}</Text>
 
                 {/* Minimum 5.5s Room Scorecard Review Indicator */}
@@ -547,20 +543,22 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   seriesPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#92400E',
     letterSpacing: 1,
   },
   headline: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 20,
+    lineHeight: 24,
     color: '#0F172A',
     textAlign: 'center',
     marginBottom: 2,
   },
   subtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
     color: '#475569',
     textAlign: 'center',
@@ -580,8 +578,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   statsHeader: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
     letterSpacing: 0.9,
     marginBottom: 8,
@@ -614,8 +613,9 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   rankText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
   },
   leaderRankText: {
@@ -635,8 +635,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   playerRowName: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#1E293B',
   },
   leaderNameText: {
@@ -656,8 +657,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   leftRoomTag: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#DC2626',
   },
   scoreColumn: {
@@ -669,13 +671,15 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   pointsText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
   },
   roundDeltaText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#15803D',
     backgroundColor: '#DCFCE7',
     paddingHorizontal: 5,
@@ -687,8 +691,9 @@ const styles = StyleSheet.create({
     color: '#B45309',
   },
   winsText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
   },
   scorecardHoldBox: {
@@ -702,8 +707,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   scorecardHoldText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#1E40AF',
     textAlign: 'center',
     marginBottom: 6,
@@ -746,8 +752,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
   },
   primaryActionBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },
@@ -762,8 +769,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   waitingHostText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#92400E',
     textAlign: 'center',
   },
@@ -779,8 +787,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   leaveRoomBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#DC2626',
     letterSpacing: 0.4,
   },
@@ -796,8 +805,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondaryLobbyBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#334155',
     letterSpacing: 0.4,
   },

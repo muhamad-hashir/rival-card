@@ -11,11 +11,7 @@ import {
 import type { DefenseAttackType, PendingDefenseState } from '../types';
 import { StatIcon } from './ui/StatIcon';
 import { DEFENSE_REACTION_DURATION_MS } from '../gameEngine';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 
 export interface DefenseReactionModalProps {
   visible: boolean;
@@ -280,8 +276,9 @@ const styles = StyleSheet.create({
     borderColor: '#C4B5FD',
   },
   threatPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#0F172A',
     letterSpacing: 0.4,
   },
@@ -294,25 +291,27 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   timerChipText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10.5,
+    lineHeight: 12.5,
     color: '#92400E',
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#0F172A',
     marginBottom: 2,
   },
   subtitle: {
-    ...FONT_CARTOON_SEMIBOLD,
+    ...FONT_LABEL,
     fontSize: 11,
     color: '#475569',
     lineHeight: 15,
     marginBottom: 8,
   },
   attackerHighlight: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#0F172A',
   },
   progressTrack: {
@@ -345,8 +344,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   shieldBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FDE047',
     letterSpacing: 0.2,
   },
@@ -363,8 +363,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mirrorBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FFFFFF',
     letterSpacing: 0.2,
   },
@@ -382,8 +383,9 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } as any : null),
   },
   takeHitText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
   },
 });

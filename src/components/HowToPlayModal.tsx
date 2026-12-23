@@ -15,12 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { ArcadePressable } from './ui/ArcadePressable';
 import { StatIcon } from './ui/StatIcon';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -616,8 +611,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   headerTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#0F172A',
     letterSpacing: 0.8,
   },
@@ -630,8 +626,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   pagePillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#92400E',
     letterSpacing: 0.6,
   },
@@ -712,8 +709,9 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   pageOneTutorialBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
@@ -728,8 +726,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   chapterBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#92400E',
     letterSpacing: 0.5,
   },
@@ -757,36 +756,37 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   ruleTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
   },
   ruleBody: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
     color: '#475569',
     lineHeight: 17,
   },
   ruleBodySmall: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 11.5,
     color: '#475569',
     lineHeight: 16,
   },
   textHighlightGreen: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#16A34A',
   },
   textHighlightDark: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#0F172A',
   },
   textHighlightRed: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#DC2626',
   },
   textHighlightGold: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#D97706',
   },
   matchPillsRow: {
@@ -801,8 +801,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   miniBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#FFFFFF',
   },
   actionCardRow: {
@@ -833,8 +834,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   actionTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
   },
   proTipBadge: {
@@ -846,8 +848,9 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   proTipText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#92400E',
   },
   colorPillRow: {
@@ -891,8 +894,9 @@ const styles = StyleSheet.create({
     height: 22,
   },
   specialCardLabel: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#475569',
     flex: 1,
   },
@@ -906,14 +910,15 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   stackingTipTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#047857',
     letterSpacing: 0.3,
     marginBottom: 1,
   },
   stackingTipBody: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10,
     color: '#065F46',
     lineHeight: 14,
@@ -934,8 +939,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   penaltyTableTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#0F172A',
     letterSpacing: 0.6,
     marginBottom: 2,
@@ -947,8 +953,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   penaltyTableEvent: {
-    ...FONT_CARTOON_SEMIBOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#334155',
     flex: 1,
   },
@@ -977,8 +984,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   penaltyPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#0F172A',
     letterSpacing: 0.3,
   },
@@ -1003,8 +1011,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   backBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
   },
   btnDisabled: {
@@ -1047,8 +1056,9 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   nextBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },

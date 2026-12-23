@@ -19,7 +19,7 @@ import { getAvatarConfig } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
-import { FONT_CARTOON_BOLD, FONT_CARTOON_HEAVY } from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { TAUNT_EMOJIS } from '../utils/botEmotes';
 import {
   formatShopEmoteTauntText,
@@ -468,13 +468,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   toastText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
     flexShrink: 1,
   },
   toastSender: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     color: '#92400E',
     maxWidth: 180,
   },
@@ -482,13 +483,13 @@ const styles = StyleSheet.create({
     maxWidth: 135,
   },
   toastSeparator: {
+    ...FONT_LABEL,
     color: '#64748B',
-    fontWeight: '700',
     flexShrink: 0,
   },
   toastEchoEmoji: {
+    ...FONT_DISPLAY,
     color: '#0F172A',
-    fontWeight: '700',
     fontSize: 17,
     lineHeight: 23,
     minWidth: 22,
@@ -524,8 +525,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   toggleButtonText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },
@@ -590,8 +592,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   drawerTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
     letterSpacing: 0.6,
   },
@@ -606,8 +609,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   drawerCloseText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#DC2626',
   },
   unlockedEmotesSection: {
@@ -617,15 +621,17 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E2D9C8',
   },
   sectionLabel: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#64748B',
     letterSpacing: 0.6,
     marginBottom: 6,
   },
   unlockedEmotesLabel: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#64748B',
     letterSpacing: 0.6,
     marginBottom: 6,
@@ -649,8 +655,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   unlockedEmoteText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#FFFFFF',
   },
   emojiGrid: {

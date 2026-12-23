@@ -41,12 +41,7 @@ import {
   getAvatarConfig,
 } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import type { GameState } from '../types';
 
 interface MultiplayerLobbyModalProps {
@@ -370,7 +365,7 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
             {/* Header Row */}
             <View style={[styles.headerRow, isLandscape && { marginBottom: 7 }]}>
               <View style={styles.headerTitles}>
-                <Text style={[styles.title, isLandscape && { fontSize: 18 }]}>MULTIPLAYER HUB</Text>
+                <Text style={[styles.title, isLandscape && { fontSize: 18, lineHeight: 22 }]}>MULTIPLAYER HUB</Text>
                 {!isLandscape && (
                   <Text style={styles.subtitle}>Quick Match & Private Rooms</Text>
                 )}
@@ -817,14 +812,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 22,
+    lineHeight: 26.5,
     color: '#0F172A',
     letterSpacing: 0.5,
   },
   subtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#475569',
     marginTop: 2,
   },
@@ -840,9 +837,10 @@ const styles = StyleSheet.create({
     marginLeft: 12,
   },
   closeBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#0F172A',
     fontSize: 15,
+    lineHeight: 18,
   },
 
   /* Profile Chip */
@@ -874,13 +872,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   profileChipLabel: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
   },
   profileChipName: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#0F172A',
   },
   connectionBadge: {
@@ -910,9 +910,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
   },
   connectionText: {
-    ...FONT_CARTOON_SEMIBOLD,
+    ...FONT_LABEL,
     color: '#475569',
     fontSize: 11,
+    lineHeight: 13.5,
   },
 
   /* Hub Cards */
@@ -954,7 +955,7 @@ const styles = StyleSheet.create({
     borderColor: '#0369A1',
   },
   infoIconText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 11,
     color: '#0369A1',
     lineHeight: 13,
@@ -972,25 +973,28 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   quickMatchInfoTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11.5,
+    lineHeight: 14,
     color: '#0369A1',
     marginBottom: 3,
   },
   quickMatchInfoBody: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 11.5,
     lineHeight: 16,
     color: '#334155',
   },
   cardTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 18,
+    lineHeight: 22,
     color: '#0F172A',
   },
   cardSub: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
     marginTop: 2,
   },
@@ -1003,8 +1007,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   cardBadgeGreenText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#15803D',
   },
   cardBadgeBlue: {
@@ -1016,8 +1021,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   cardBadgeBlueText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#1D4ED8',
   },
 
@@ -1038,9 +1044,10 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   primaryBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 16,
+    lineHeight: 19.5,
     letterSpacing: 0.5,
   },
   secondaryBtn: {
@@ -1054,9 +1061,10 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   secondaryBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 15,
+    lineHeight: 18,
     letterSpacing: 0.5,
   },
   cancelSearchBtn: {
@@ -1070,9 +1078,10 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   cancelSearchBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     color: '#DC2626',
     fontSize: 14,
+    lineHeight: 17,
   },
   btnDisabled: {
     backgroundColor: '#94A3B8',
@@ -1089,15 +1098,17 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   searchingTimerText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#0F172A',
     marginTop: 8,
     textAlign: 'center',
   },
   searchingHintText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
     marginTop: 3,
     marginBottom: 12,
@@ -1123,11 +1134,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#2B8EEA',
   },
   segmentBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#94A3B8',
   },
   segmentBtnTextActive: {
+    ...FONT_LABEL_HEAVY,
     color: '#FFFFFF',
   },
 
@@ -1140,7 +1153,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   tabIntroText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 13,
     color: '#475569',
     textAlign: 'center',
@@ -1148,8 +1161,9 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   codeLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#475569',
     textAlign: 'center',
     marginBottom: 10,
@@ -1172,12 +1186,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   codeDigitText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 26,
+    lineHeight: 31.5,
     color: '#38BDF8',
   },
   codeEntryInput: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     borderWidth: 2,
@@ -1199,8 +1214,9 @@ const styles = StyleSheet.create({
     borderColor: '#E2D9C8',
   },
   playersListTitle: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#475569',
     marginBottom: 6,
     letterSpacing: 0.6,
@@ -1222,8 +1238,9 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   playerItemName: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
   },
   playerItemBadge: {
@@ -1241,8 +1258,9 @@ const styles = StyleSheet.create({
     borderColor: '#BBF7D0',
   },
   playerItemBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
   },
   playerHostBadgeText: {
     color: '#B45309',
@@ -1258,10 +1276,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   waitingNoticeText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     color: '#64748B',
     fontSize: 12,
-    fontStyle: 'italic',
+    lineHeight: 14.5,
   },
   joinedNotice: {
     backgroundColor: '#DCFCE7',
@@ -1273,14 +1291,16 @@ const styles = StyleSheet.create({
     borderColor: '#86EFAC',
   },
   joinedNoticeTitle: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#15803D',
     fontSize: 13,
+    lineHeight: 15.5,
   },
   joinedNoticeSub: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     color: '#166534',
     fontSize: 11,
+    lineHeight: 13.5,
     marginTop: 2,
   },
 });

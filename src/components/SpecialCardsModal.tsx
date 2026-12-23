@@ -14,12 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon } from './ui/StatIcon';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -439,8 +434,9 @@ const styles = StyleSheet.create({
     fontSize: 17,
   },
   headerTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#0F1142',
     letterSpacing: 0.5,
   },
@@ -453,8 +449,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2.5,
   },
   pagePillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#92400E',
     letterSpacing: 0.6,
   },
@@ -491,8 +488,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   portionTabText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 10.5,
+    lineHeight: 12.5,
     color: '#334155',
   },
   portionTabTextActive: {
@@ -529,8 +527,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   categoryBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#FFFFFF',
     letterSpacing: 0.5,
   },
@@ -548,8 +547,9 @@ const styles = StyleSheet.create({
     maxHeight: 220,
   },
   showcaseTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13.5,
+    lineHeight: 16.5,
     color: '#0F1142',
     letterSpacing: 0.4,
     textAlign: 'center',
@@ -564,8 +564,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   deckCountText: {
-    ...FONT_CARTOON_SEMIBOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#475569',
   },
 
@@ -581,7 +582,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   headlineText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11.5,
     lineHeight: 15,
   },
@@ -609,12 +610,13 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   detailLabel: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#0F1142',
   },
   detailDescription: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10.5,
     color: '#475569',
     lineHeight: 14.5,
@@ -642,8 +644,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   backBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
   },
   btnDisabled: {
@@ -679,8 +682,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   nextBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },

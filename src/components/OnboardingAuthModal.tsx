@@ -19,11 +19,7 @@ import { errorToastService } from '../services/errorToastService';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { networkService } from '../services/networkService';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 
 export interface OnboardingAuthModalProps {
   visible: boolean;
@@ -476,21 +472,23 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   welcomeTagText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#D97706',
     letterSpacing: 1.2,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 24,
+    lineHeight: 29,
     color: '#0F172A',
     marginBottom: 8,
     textAlign: 'center',
     letterSpacing: 0.5,
   },
   subtext: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 13,
     color: '#475569',
     textAlign: 'center',
@@ -520,8 +518,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   featureText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#334155',
   },
   guestBtn: {
@@ -541,9 +540,10 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   guestBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 15,
+    lineHeight: 18,
     letterSpacing: 0.5,
   },
   googleBtn: {
@@ -565,8 +565,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   googleGLogo: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 18,
+    lineHeight: 22,
     color: '#4285F4',
   },
   googleIconBadge: {
@@ -578,14 +579,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   googleIconText: {
+    ...FONT_LABEL_HEAVY,
     color: '#FFFFFF',
-    fontWeight: '900',
     fontSize: 12,
+    lineHeight: 14.5,
   },
   googleBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     color: '#0F172A',
     fontSize: 14,
+    lineHeight: 17,
     letterSpacing: 0.3,
   },
   emailBtn: {
@@ -610,14 +613,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   emailBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 13,
+    lineHeight: 15.5,
     letterSpacing: 0.3,
   },
   footnoteText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#94A3B8',
     textAlign: 'center',
   },
@@ -626,7 +631,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   emailFormSubtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
     color: '#475569',
     textAlign: 'center',
@@ -634,7 +639,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   emailTextInput: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     width: '100%',
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
@@ -659,19 +664,21 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   emailBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#334155',
     flex: 1,
   },
   emailEditLink: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#2563EB',
     paddingHorizontal: 6,
   },
   otpInput: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     width: '100%',
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
@@ -701,7 +708,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   otpTipText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
     color: '#92400E',
     flex: 1,
@@ -717,8 +724,9 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   errorText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#B91C1C',
     textAlign: 'center',
   },
@@ -740,8 +748,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   backBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#475569',
   },
   resendBtn: {
@@ -760,8 +769,9 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   resendBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#92400E',
   },
   resendBtnTextDisabled: {
@@ -778,8 +788,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendCodeBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },
@@ -794,8 +805,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   verifyBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },

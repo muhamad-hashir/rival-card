@@ -26,7 +26,7 @@ Quick portrait-mode mobile gameplay on Android handhelds. Built for on-the-go se
 
 ## Brand Commitments
 - Name: Rival Card
-- Identity & Voice: Energetic, playful cartoon arcade aesthetic. Bold typography (Fredoka), vibrant primary palette (Ruby Red, Electric Blue, Emerald Green, Golden Yellow, Deep Slate), chunky outlines, and expressive audio cues.
+- Identity & Voice: Energetic, playful cartoon arcade aesthetic. Bold typography (Lilita One for display, Nunito for supporting text), vibrant primary palette (Ruby Red, Electric Blue, Emerald Green, Golden Yellow, Deep Slate), chunky outlines, and expressive audio cues.
 - Sound & Feedback: Dual-channel cross-fading BGM (Menu vs Match), custom action sound effects, and tactile haptic bumps.
 
 ## Evidence on Hand

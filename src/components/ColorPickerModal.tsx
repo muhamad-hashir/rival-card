@@ -9,10 +9,7 @@ import {
 } from 'react-native';
 import type { StandardColor } from '../types';
 import type { HandColorCounts } from '../utils/boardLayout';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-} from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { soundService } from '../services/soundService';
 import { hapticsService } from '../services/hapticsService';
 import { StatIcon } from './ui/StatIcon';
@@ -157,8 +154,9 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   badgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#1E163D',
     backgroundColor: '#FEF6E9',
     paddingHorizontal: 8,
@@ -168,8 +166,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 16,
+    lineHeight: 19.5,
     color: '#FEF6E9',
     letterSpacing: 0.6,
   },
@@ -211,9 +210,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   colorLabel: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 12,
+    lineHeight: 14.5,
     letterSpacing: 0.7,
     textShadowColor: 'rgba(0, 0, 0, 0.4)',
     textShadowOffset: { width: 0, height: 1 },
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(254, 246, 233, 0.4)',
   },
   countBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
     lineHeight: 12,
   },

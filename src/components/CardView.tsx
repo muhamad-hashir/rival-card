@@ -12,7 +12,7 @@ import { ArcadePressable } from './ui/ArcadePressable';
 import { COLOR_HEX } from '../types';
 import type { Card } from '../types';
 import { hapticsService } from '../services/hapticsService';
-import { FONT_CARTOON_HEAVY } from '../styles/typography';
+import { FONT_DISPLAY } from '../styles/typography';
 
 const CARD_BACK_IMAGE = require('../../assets/store/card_backs/classic_back.png');
 
@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '180deg' }],
   },
   cornerText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     textShadowColor: 'rgba(0, 0, 0, 0.75)',
     textShadowOffset: { width: 0.5, height: 1 },
@@ -571,7 +571,7 @@ const styles = StyleSheet.create({
     borderRightWidth: 0,
   },
   centerValueText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     transform: [{ rotate: '18deg' }],
     textAlign: 'center',
     textShadowColor: 'rgba(0, 0, 0, 0.18)',
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
     margin: 0.5,
   },
   wildCenterText: {
-    fontWeight: '900',
+    ...FONT_DISPLAY,
     color: '#1E293B',
     textAlign: 'center',
   },

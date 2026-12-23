@@ -23,12 +23,7 @@ import {
   playerProfileService,
   PlayerProfile,
 } from '../services/playerProfileService';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { audioService } from '../services/audioService';
@@ -734,8 +729,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   headerTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 16,
+    lineHeight: 19.5,
     color: '#0F172A',
     letterSpacing: 0.8,
   },
@@ -761,8 +757,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   toastText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FACC15',
   },
   scrollContent: {
@@ -809,8 +806,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   sectionBadge: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#92400E',
     letterSpacing: 0.5,
   },
@@ -834,14 +832,15 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   settingLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
     marginBottom: 2,
   },
   settingSubtext: {
-    ...FONT_CARTOON_REGULAR,
-    fontSize: 11,
+    ...FONT_BODY,
+    fontSize: 10.5,
     color: '#64748B',
     lineHeight: 15,
   },
@@ -854,8 +853,9 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   presetControlLabel: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
     letterSpacing: 0.8,
     marginBottom: 6,
@@ -885,14 +885,15 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   segmentBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10.5,
+    lineHeight: 12.5,
     color: '#64748B',
     letterSpacing: 0.3,
   },
   segmentBtnTextActive: {
+    ...FONT_LABEL_HEAVY,
     color: '#FFFFFF',
-    fontWeight: '900',
   },
   toggleTrack: {
     width: 52,
@@ -950,23 +951,27 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   accountName: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
   },
   guestBadgeText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
   },
   connectedBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10.5,
+    lineHeight: 12.5,
     color: '#059669',
   },
   accountIdText: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#475569',
     marginTop: 2,
   },
@@ -979,8 +984,9 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   copyChipText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#475569',
   },
   accountActionRow: {
@@ -997,8 +1003,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   signOutBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#0369A1',
     letterSpacing: 0.3,
   },
@@ -1012,8 +1019,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   deleteAccountBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#DC2626',
     letterSpacing: 0.3,
   },
@@ -1044,14 +1052,15 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   confirmationTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#0F172A',
     marginBottom: 6,
     letterSpacing: 0.5,
   },
   confirmationBody: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
     color: '#475569',
     textAlign: 'center',
@@ -1075,8 +1084,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   confirmCancelText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
   },
   confirmActionBtn: {
@@ -1096,14 +1106,16 @@ const styles = StyleSheet.create({
     borderColor: '#B91C1C',
   },
   confirmActionText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
   versionFooterText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#64748B',
     textAlign: 'center',
     marginTop: 10,

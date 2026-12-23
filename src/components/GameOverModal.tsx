@@ -19,15 +19,18 @@ import { deferAfterPress } from '../utils/uiSchedule';
 import { getTimeoutTieBreakerNote } from '../gameEngine';
 import { isSeriesNaturallyCompleted } from '../utils/seriesEngine';
 import type { SetupPreset } from '../screens/HomeScreen';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { getAvatarConfig, AwardRewardsResult } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
 import { ModalConfettiBurst } from './ModalConfettiBurst';
+import {
+  CountUpText,
+  LevelBarFill,
+  LevelCountUp,
+  LevelUpPop,
+  useRewardCountUp,
+} from './MatchRewardCountUp';
+import { getLevelBeforeReward, getLevelUpProgress } from '../utils/rewardCountUp';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -168,6 +171,14 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     return () => clearInterval(timer);
   }, [visible, isOnlineRoom, step]);
 
+  // Display only: ends at once when a rewarded ad starts, so ads never wait on it
+  const countUp = useRewardCountUp(
+    visible,
+    visible && step === 2,
+    matchRewards !== null,
+    isWatchingAd || claimedBonus !== null
+  );
+
   if (!winner) return null;
 
   // Determine whether a human player won the match
@@ -230,13 +241,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     (matchRewards?.bonusCoins ?? 0) + (claimedBonus?.result?.bonusCoins ?? 0);
   const totalLevelUpBonusGems =
     (matchRewards?.bonusGems ?? 0) + (claimedBonus?.result?.bonusGems ?? 0);
-  const progressPct = Math.min(
-    100,
-    Math.max(
-      0,
-      Math.round((displayCurrentXp / (displayXpToNextLevel || 100)) * 100)
-    )
-  );
+  const levelResult = {
+    earnedXp,
+    newLevel: displayLevel,
+    currentXp: displayCurrentXp,
+    xpToNextLevel: displayXpToNextLevel,
+  };
+  const levelBefore = getLevelBeforeReward(levelResult);
 
   const isScorecardHoldLocked = Boolean(isOnlineRoom && step === 1 && scorecardHoldRemainingMs > 0);
   const scorecardHoldSeconds = formatScorecardHoldSeconds(scorecardHoldRemainingMs);
@@ -392,7 +403,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   </View>
 
                   {/* Main Headline */}
-                  <Text style={[styles.headline, isLandscape && { fontSize: 18 }]}>
+                  <Text style={[styles.headline, isLandscape && { fontSize: 18, lineHeight: 22 }]}>
                     {isLocalWinner ? 'You Won!' : `${winner.name} Won!`}
                   </Text>
 
@@ -557,7 +568,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   </View>
 
                   {/* Screen 2 Header */}
-                  <Text style={[styles.headline, isLandscape && { fontSize: 18 }]}>MATCH REWARDS</Text>
+                  <Text style={[styles.headline, isLandscape && { fontSize: 18, lineHeight: 22 }]}>MATCH REWARDS</Text>
                   <Text style={[styles.subtitle, isLandscape && { marginBottom: 6 }]}>
                     {isLocalWinner
                       ? 'Victory rewards added to your profile!'
@@ -569,9 +580,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     {/* XP Summary Badge */}
                     <View style={[styles.rewardSummaryBadgeXp, isLandscape && { paddingVertical: 7 }]}>
                       <CurrencyIcon type="xp" size={isLandscape ? 24 : 32} />
-                      <Text style={[styles.rewardSummaryValue, isLandscape && { fontSize: 14 }]}>
-                        +{earnedXp} XP
-                      </Text>
+                      <CountUpText
+                        countUp={countUp}
+                        value={earnedXp}
+                        unit="XP"
+                        style={[styles.rewardSummaryValue, isLandscape && { fontSize: 14, lineHeight: 17 }]}
+                      />
                       <Text style={styles.rewardSummaryLabel}>XP EARNED</Text>
                     </View>
 
@@ -580,9 +594,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                       <Text style={{ fontSize: isLandscape ? 20 : 26, lineHeight: isLandscape ? 24 : 30 }}>
                         🪙
                       </Text>
-                      <Text style={[styles.rewardSummaryValue, isLandscape && { fontSize: 14 }]}>
-                        +{earnedCoins} Coins
-                      </Text>
+                      <CountUpText
+                        countUp={countUp}
+                        value={earnedCoins}
+                        unit="Coins"
+                        style={[styles.rewardSummaryValue, isLandscape && { fontSize: 14, lineHeight: 17 }]}
+                      />
                       <Text style={styles.rewardSummaryLabel}>COINS EARNED</Text>
                     </View>
                   </View>
@@ -591,28 +608,38 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <View style={isLandscape ? styles.landscapeRightPane : styles.stepBodyPane}>
                   {/* Level Progress Bar Card */}
                   <View style={[styles.levelProgressCard, isLandscape && { padding: 8, marginBottom: 6 }]}>
-                    <View style={styles.levelProgressHeader}>
-                      <Text style={styles.levelProgressLevelText}>Level {displayLevel}</Text>
-                      <Text style={styles.levelProgressXpText}>
-                        {displayCurrentXp} / {displayXpToNextLevel} XP
-                      </Text>
-                    </View>
-                    <View style={styles.levelProgressBarTrack}>
-                      <View
-                        style={[
-                          styles.levelProgressBarFill,
-                          { width: `${progressPct}%` },
-                        ]}
-                      />
-                    </View>
-                    <Text style={styles.levelProgressFootnote}>
-                      {progressPct}% towards Level {displayLevel + 1}
-                    </Text>
+                    <LevelCountUp countUp={countUp} before={levelBefore} result={levelResult}>
+                      {(frame) => (
+                        <>
+                          <View style={styles.levelProgressHeader}>
+                            <Text style={styles.levelProgressLevelText}>Level {frame.level}</Text>
+                            <Text style={styles.levelProgressXpText}>
+                              {frame.currentXp} / {frame.xpToNextLevel} XP
+                            </Text>
+                          </View>
+                          <View style={styles.levelProgressBarTrack}>
+                            <LevelBarFill
+                              countUp={countUp}
+                              before={levelBefore}
+                              result={levelResult}
+                              style={styles.levelProgressBarFill}
+                            />
+                          </View>
+                          <Text style={styles.levelProgressFootnote}>
+                            {Math.round(frame.pct)}% towards Level {frame.level + 1}
+                          </Text>
+                        </>
+                      )}
+                    </LevelCountUp>
                   </View>
 
                   {/* Celebratory Level Up Card (if leveled up) */}
                   {didLevelUp && (
-                    <View style={[styles.levelUpCard, isLandscape && { padding: 7, marginBottom: 6 }]}>
+                    <LevelUpPop
+                      countUp={countUp}
+                      popAt={getLevelUpProgress(levelResult)}
+                      style={[styles.levelUpCard, isLandscape && { padding: 7, marginBottom: 6 }]}
+                    >
                       <View style={styles.levelUpCardHeader}>
                         <Text style={styles.levelUpTitle}>LEVEL UP!</Text>
                       </View>
@@ -624,7 +651,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                           Bonus: +{totalLevelUpBonusCoins} Coins • +{totalLevelUpBonusGems} Gems
                         </Text>
                       </View>
-                    </View>
+                    </LevelUpPop>
                   )}
 
                   {/* Winners-Only 2x Match Rewards Ad Bonus (max 5/day) */}
@@ -651,14 +678,14 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         {isWatchingAd ? (
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <ActivityIndicator size="small" color="#FFFFFF" />
-                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12, lineHeight: 14.5 }]}>
                               Loading ad...
                             </Text>
                           </View>
                         ) : adRewardClaimed ? (
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
-                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12, lineHeight: 14.5 }]}>
                               {`2x Claimed! (+${doubleRewardPreview.bonusCoins} Coins${
                                 doubleRewardPreview.bonusXp > 0
                                   ? `, +${doubleRewardPreview.bonusXp} XP`
@@ -669,7 +696,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         ) : adCooldown.canWatch ? (
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <Ionicons name="play-circle" size={17} color="#FFFFFF" />
-                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12, lineHeight: 14.5 }]}>
                               {`Watch Ad • 2x Rewards (+${doubleRewardPreview.bonusCoins} Coins${
                                 doubleRewardPreview.bonusXp > 0
                                   ? `, +${doubleRewardPreview.bonusXp} XP`
@@ -680,7 +707,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         ) : (
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <Ionicons name="time-outline" size={16} color="#FFFFFF" />
-                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12 }]}>
+                            <Text style={[styles.rewardedAdBtnText, isLandscape && { fontSize: 12, lineHeight: 14.5 }]}>
                               No more ads available for today
                             </Text>
                           </View>
@@ -800,7 +827,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         isLandscape && { flex: 1.3, paddingVertical: 9, marginBottom: 0 },
                       ]}
                     >
-                      <Text style={[styles.playAgainBtnText, isLandscape && { fontSize: 14 }]}>
+                      <Text style={[styles.playAgainBtnText, isLandscape && { fontSize: 14, lineHeight: 17 }]}>
                         Play Again
                       </Text>
                     </ArcadePressable>
@@ -813,7 +840,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         isLandscape && { flex: 1, paddingVertical: 9, marginBottom: 0 },
                       ]}
                     >
-                      <Text style={[styles.homeBtnText, isLandscape && { fontSize: 14 }]}>Home</Text>
+                      <Text style={[styles.homeBtnText, isLandscape && { fontSize: 14, lineHeight: 17 }]}>Home</Text>
                     </ArcadePressable>
                   </View>
 
@@ -960,8 +987,9 @@ const styles = StyleSheet.create({
     borderColor: '#F59E0B',
   },
   bannerTagText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     letterSpacing: 1.2,
   },
   bannerTagTextVictory: {
@@ -983,8 +1011,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   stepPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#92400E',
     letterSpacing: 1,
   },
@@ -1004,14 +1033,15 @@ const styles = StyleSheet.create({
     fontSize: 32,
   },
   headline: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 20,
+    lineHeight: 24,
     color: '#0F172A',
     marginBottom: 2,
     textAlign: 'center',
   },
   subtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12,
     color: '#475569',
     textAlign: 'center',
@@ -1031,8 +1061,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   statsHeader: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
     letterSpacing: 0.8,
     marginBottom: 6,
@@ -1078,8 +1109,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rankText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#64748B',
   },
   winnerRankText: {
@@ -1090,8 +1122,9 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   playerRowName: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#334155',
   },
   playerNameStack: {
@@ -1108,8 +1141,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   leftRoomBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#DC2626',
   },
   winnerRowName: {
@@ -1128,19 +1162,22 @@ const styles = StyleSheet.create({
     borderColor: '#86EFAC',
   },
   winnerBadgeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#15803D',
     letterSpacing: 0.5,
   },
   playerRowCount: {
-    ...FONT_CARTOON_SEMIBOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#475569',
   },
   tieBreakerMeta: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#92400E',
     marginTop: 2,
     textAlign: 'right',
@@ -1177,8 +1214,9 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   scorecardHoldText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#1E40AF',
     textAlign: 'center',
     marginBottom: 6,
@@ -1196,9 +1234,10 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   continueBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 15,
+    lineHeight: 18,
     letterSpacing: 0.5,
   },
   rewardsSummaryRow: {
@@ -1236,14 +1275,16 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   rewardSummaryValue: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 17,
+    lineHeight: 20.5,
     color: '#0F172A',
     marginBottom: 2,
   },
   rewardSummaryLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#64748B',
     letterSpacing: 0.6,
   },
@@ -1263,13 +1304,15 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   levelProgressLevelText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
   },
   levelProgressXpText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#64748B',
   },
   levelProgressBarTrack: {
@@ -1286,8 +1329,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   levelProgressFootnote: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#64748B',
     textAlign: 'center',
   },
@@ -1317,14 +1361,16 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   levelUpTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 16,
+    lineHeight: 19.5,
     color: '#B45309',
     letterSpacing: 0.6,
   },
   levelUpSubtitle: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#0F172A',
     marginBottom: 6,
   },
@@ -1337,8 +1383,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   levelUpBonusText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#15803D',
   },
   rewardedAdContainer: {
@@ -1371,14 +1418,16 @@ const styles = StyleSheet.create({
     borderColor: '#64748B',
   },
   rewardedAdBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 13.5,
+    lineHeight: 16.5,
     letterSpacing: 0.3,
   },
   rewardedAdFeedback: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#92400E',
     marginTop: 5,
     textAlign: 'center',
@@ -1400,9 +1449,10 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   playAgainBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 16,
+    lineHeight: 19.5,
     letterSpacing: 0.5,
   },
   switchModeBtn: {
@@ -1423,8 +1473,9 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   switchModeBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#92400E',
     letterSpacing: 0.4,
   },
@@ -1439,8 +1490,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   botSelectorLabel: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 10,
+    lineHeight: 12,
     color: '#8A715D',
     letterSpacing: 0.8,
     marginBottom: 6,
@@ -1466,8 +1518,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 3,
   },
   botSelectorBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#475569',
     textAlign: 'center',
   },
@@ -1487,9 +1540,10 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   homeBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#334155',
     fontSize: 15,
+    lineHeight: 18,
     letterSpacing: 0.4,
   },
   viewStandingsLink: {
@@ -1499,8 +1553,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   viewStandingsLinkText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#64748B',
   },
 });

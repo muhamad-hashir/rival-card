@@ -15,11 +15,7 @@ import {
   TUTORIAL_REWARD_COINS,
   TUTORIAL_REWARD_GEMS,
 } from '../services/tutorialService';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_SEMIBOLD,
-} from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 
 export interface TutorialWelcomeModalProps {
   visible: boolean;
@@ -143,8 +139,9 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   closeBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
+    lineHeight: 18,
     color: '#B91C1C',
   },
   iconCircle: {
@@ -162,14 +159,15 @@ const styles = StyleSheet.create({
     fontSize: 30,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 22,
+    lineHeight: 26.5,
     color: '#0F172A',
     textAlign: 'center',
     marginBottom: 8,
   },
   subtitle: {
-    ...FONT_CARTOON_SEMIBOLD,
+    ...FONT_LABEL,
     fontSize: 13.5,
     lineHeight: 19,
     color: '#475569',
@@ -188,15 +186,17 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   rewardBannerLabel: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10.5,
+    lineHeight: 12.5,
     letterSpacing: 0.9,
     color: '#B45309',
     marginBottom: 3,
   },
   rewardBannerValue: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 16,
+    lineHeight: 19.5,
     color: '#78350F',
   },
   playBtn: {
@@ -211,8 +211,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   playBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 17,
+    lineHeight: 20.5,
     color: '#FFFFFF',
     letterSpacing: 0.4,
   },

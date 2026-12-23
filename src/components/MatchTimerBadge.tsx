@@ -2,7 +2,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { formatMatchTimer } from '../gameEngine';
-import { FONT_CARTOON_HEAVY } from '../styles/typography';
+import { FONT_LABEL_HEAVY } from '../styles/typography';
 
 export interface MatchTimerBadgeProps {
   remainingMs: number;
@@ -92,8 +92,9 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   timeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 12,
+    lineHeight: 14.5,
     letterSpacing: 0.5,
     fontVariant: ['tabular-nums'],
   },

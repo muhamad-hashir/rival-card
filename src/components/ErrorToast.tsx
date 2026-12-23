@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { errorToastService, ToastPayload } from '../services/errorToastService';
-import { FONT_CARTOON_BOLD, FONT_CARTOON_HEAVY } from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 
 export const ErrorToast: React.FC = () => {
@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   messageText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 13,
     lineHeight: 18,
   },
@@ -212,8 +212,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.05)',
   },
   dismissText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
   },
   warningDismissText: {
     color: '#92400E',
@@ -240,9 +241,10 @@ const styles = StyleSheet.create({
     borderColor: '#991B1B',
   },
   actionBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 13,
+    lineHeight: 15.5,
     letterSpacing: 0.4,
   },
 });

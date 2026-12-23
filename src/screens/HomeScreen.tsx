@@ -45,7 +45,7 @@ import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { networkService } from '../services/networkService';
 import { audioService } from '../services/audioService';
-import { FONT_CARTOON_BOLD, FONT_CARTOON_HEAVY } from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL_HEAVY } from '../styles/typography';
 import type { GameState } from '../types';
 
 const RIVAL_LOGO = require('../../assets/logo.png');
@@ -425,7 +425,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           testID: 'how-to-play-trigger',
           accessibilityLabel: 'How to Play',
           label: 'HOW TO PLAY',
-          fontSize: isNarrowWidth ? 9 : 10,
+          fontSize: isNarrowWidth ? 8.5 : screenWidth < 390 ? 9 : 9.5,
+          letterSpacing: 0,
           lineHeight: isNarrowWidth ? 12 : 13,
           icon: ICON_HOWTOPLAY,
           faceColor: '#FFB731',
@@ -437,7 +438,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           testID: 'store-trigger',
           accessibilityLabel: 'Store',
           label: 'STORE',
-          fontSize: isNarrowWidth ? 10 : 11.5,
+          fontSize: isNarrowWidth ? 11 : 12.5,
+          letterSpacing: 0.2,
           lineHeight: isNarrowWidth ? 12 : 14,
           icon: ICON_STORE,
           faceColor: '#FC856D',
@@ -449,7 +451,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           testID: 'settings-trigger',
           accessibilityLabel: 'Settings',
           label: 'SETTINGS',
-          fontSize: isNarrowWidth ? 9.5 : 10.5,
+          fontSize: isNarrowWidth ? 10 : 11.5,
+          letterSpacing: 0.2,
           lineHeight: isNarrowWidth ? 11.5 : 13,
           icon: ICON_SETTINGS,
           faceColor: '#6572E2',
@@ -457,7 +460,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onPress: handlePressSettings,
         },
       ] as const,
-    [isNarrowWidth, handlePressHowToPlay, handlePressShop, handlePressSettings]
+    [isNarrowWidth, screenWidth, handlePressHowToPlay, handlePressShop, handlePressSettings]
   );
 
   return (
@@ -679,7 +682,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       numberOfLines={1}
                       style={[
                         styles.pillLabelText,
-                        { fontSize: isNarrowWidth ? 19 : screenWidth < 390 ? 21 : 22.5 },
+                        { fontSize: isNarrowWidth ? 20.5 : screenWidth < 390 ? 23 : 24.5 },
                       ]}
                     >
                       {mode.label}
@@ -732,7 +735,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     numberOfLines={1}
                     style={[
                       styles.utilLabelText,
-                      { fontSize: btn.fontSize, lineHeight: btn.lineHeight, flexShrink: 1 },
+                      {
+                        fontSize: btn.fontSize,
+                        lineHeight: btn.lineHeight,
+                        letterSpacing: btn.letterSpacing,
+                        flexShrink: 1,
+                      },
                     ]}
                   >
                     {btn.label}
@@ -1050,8 +1058,9 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '45deg' }],
   },
   specialCardsText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FFFFFF',
     letterSpacing: 0.3,
     textShadowColor: '#2E1065',
@@ -1104,8 +1113,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   profileNickname: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: OUTLINE_NAVY,
     flexShrink: 1,
   },
@@ -1125,8 +1135,9 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   levelText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: OUTLINE_NAVY,
     marginRight: 6,
   },
@@ -1175,8 +1186,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   coinText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 12.5,
+    lineHeight: 15,
     color: '#78350F',
     fontVariant: ['tabular-nums'],
   },
@@ -1202,8 +1214,9 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   gemText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 12.5,
+    lineHeight: 15,
     color: '#0369A1',
     fontVariant: ['tabular-nums'],
   },
@@ -1277,7 +1290,7 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   pillLabelText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     letterSpacing: 0.6,
     textAlign: 'center',
@@ -1327,7 +1340,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   utilLabelText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     textAlign: 'center',
     letterSpacing: 0.2,

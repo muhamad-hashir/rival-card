@@ -15,11 +15,7 @@ import { SetupPreset } from '../screens/HomeScreen';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { deferAfterPress } from '../utils/uiSchedule';
-import {
-  FONT_CARTOON_BOLD,
-  FONT_CARTOON_HEAVY,
-  FONT_CARTOON_REGULAR,
-} from '../styles/typography';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 
 interface BotOption {
   preset: SetupPreset;
@@ -135,7 +131,7 @@ export const ModesModal: React.FC<ModesModalProps> = ({
 
           {/* Modal Header */}
           <View style={[styles.header, isCompactHeight && { marginBottom: 8 }]}>
-            <Text style={[styles.title, isCompactHeight && { fontSize: 20 }]}>PLAY VS BOTS</Text>
+            <Text style={[styles.title, isCompactHeight && { fontSize: 20, lineHeight: 24 }]}>PLAY VS BOTS</Text>
             <Text style={styles.subtitle}>
               Pick your challenge level to battle against AI Rivals!
             </Text>
@@ -315,7 +311,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   closeBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 15,
     color: '#FFFFFF',
     lineHeight: 17,
@@ -326,8 +322,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   title: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 24,
+    lineHeight: 29,
     color: '#D97706', // Thick cartoon text in vibrant golden yellow/orange
     letterSpacing: 1.2,
     textAlign: 'center',
@@ -336,7 +333,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
   },
   subtitle: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 12.5,
     color: '#475569', // Readable dark slate
     textAlign: 'center',
@@ -400,8 +397,9 @@ const styles = StyleSheet.create({
     borderColor: '#059669',
   },
   cardBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     letterSpacing: 0.6,
   },
   cardBadgeTextUnselected: {
@@ -434,8 +432,9 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   cardTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     marginBottom: 2,
     textAlign: 'center',
   },
@@ -446,8 +445,9 @@ const styles = StyleSheet.create({
     color: '#065F46', // Bold emerald text
   },
   cardSubtitle: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11,
+    lineHeight: 13.5,
     color: '#64748B',
     marginBottom: 2,
     textAlign: 'center',
@@ -456,7 +456,7 @@ const styles = StyleSheet.create({
     color: '#059669',
   },
   cardTagline: {
-    ...FONT_CARTOON_REGULAR,
+    ...FONT_BODY,
     fontSize: 9.5,
     color: '#94A3B8',
     textAlign: 'center',
@@ -473,8 +473,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   selectedPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
+    lineHeight: 10.5,
     color: '#FFFFFF',
     letterSpacing: 0.5,
   },
@@ -495,8 +496,9 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   startMatchBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 17,
+    lineHeight: 20.5,
     color: '#FFFFFF',
     letterSpacing: 1,
   },
@@ -507,8 +509,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   returnHomeText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12.5,
+    lineHeight: 15,
     color: '#475569',
   },
 });

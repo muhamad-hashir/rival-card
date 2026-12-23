@@ -75,6 +75,8 @@ import { TauntBar } from '../components/TauntBar';
 import { TurnTimerBadge } from '../components/TurnTimerBadge';
 import { MatchTimerBadge } from '../components/MatchTimerBadge';
 import { FlyingCard, FlyingCardData } from '../components/FlyingCard';
+import { DiscardPile } from '../components/DiscardPile';
+import type { DragRelease } from '../utils/playedCardFlight';
 import { ArcadePressable } from '../components/ui/ArcadePressable';
 import { deferAfterPress } from '../utils/uiSchedule';
 import { hapticsService } from '../services/hapticsService';
@@ -105,7 +107,7 @@ import {
 } from '../services/multiplayerService';
 import { COLOR_HEX } from '../types';
 import type { Card, CardValue, GameMode, GameState, Player, StandardColor } from '../types';
-import { FONT_CARTOON_BOLD, FONT_CARTOON_HEAVY } from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import {
   countHandColors,
   getCardOverlapMargin,
@@ -687,8 +689,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     localOnlinePlayerId || multiplayerService.getMyPlayer()?.id || playerProfile?.id || null;
   const currentPlayer = gameState.players[gameState.currentTurnIndex];
   const discardLen = gameState.discardPile.length;
-  const cardMinus2 = discardLen >= 3 ? gameState.discardPile[discardLen - 3] : null;
-  const cardMinus1 = discardLen >= 2 ? gameState.discardPile[discardLen - 2] : null;
   const topDiscardCard = gameState.discardPile[discardLen - 1];
 
   // Hand representation:
@@ -3230,7 +3230,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   const handleCardPressRef = useRef(handleCardPress);
   handleCardPressRef.current = handleCardPress;
-  const stableOnPlayCard = useCallback((card: Card) => {
+  // Visual only: where a dragged card was let go, so its flight to the pile starts there
+  const dragReleaseRef = useRef<DragRelease | null>(null);
+  const stableOnPlayCard = useCallback((card: Card, release?: { x: number; y: number }) => {
+    dragReleaseRef.current = release ? { cardId: card.id, ...release, at: Date.now() } : null;
     handleCardPressRef.current(card);
   }, []);
 
@@ -4162,55 +4165,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
             {/* Discard Pile: Dead center with clean border/elevation */}
             <View style={styles.discardContainer}>
-              {topDiscardCard ? (
-                <View style={styles.discardStackContainer}>
-                  {cardMinus2 && (
-                    <View
-                      key={`d2_${cardMinus2.id}`}
-                      style={[styles.discardLayerCard, styles.discardLayerMinus2]}
-                    >
-                      <CardView
-                        card={cardMinus2}
-                        size="large"
-                        disabled
-                        isPlayable={false}
-                        style={{ opacity: 1 }}
-                      />
-                    </View>
-                  )}
-                  {cardMinus1 && (
-                    <View
-                      key={`d1_${cardMinus1.id}`}
-                      style={[styles.discardLayerCard, styles.discardLayerMinus1]}
-                    >
-                      <CardView
-                        card={cardMinus1}
-                        size="large"
-                        disabled
-                        isPlayable={false}
-                        style={{ opacity: 1 }}
-                      />
-                    </View>
-                  )}
-                  <View
-                    key={`top_${topDiscardCard.id}`}
-                    style={[styles.discardLayerCard, styles.discardLayerTop]}
-                  >
-                    <CardView
-                      card={topDiscardCard}
-                      size="large"
-                      disabled
-                      isPlayable={false}
-                      activeColor={gameState.activeColor}
-                      style={{ opacity: 1 }}
-                    />
-                  </View>
-                </View>
-              ) : (
-                <View style={styles.emptyDiscard}>
-                  <Text style={styles.emptyDiscardText}>Empty</Text>
-                </View>
-              )}
+              <DiscardPile
+                discardPile={gameState.discardPile}
+                activeColor={gameState.activeColor}
+                players={gameState.players}
+                isDealing={isDealing}
+                isGameOver={gameState.isGameOver}
+                bottomPlayerId={myPlayer.id}
+                leftPlayerId={opponentLeft?.id ?? null}
+                rightPlayerId={opponentRight?.id ?? null}
+                dragReleaseRef={dragReleaseRef}
+              />
             </View>
           </View>
 
@@ -4778,9 +4743,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   leaveHeaderText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     color: '#F8FAFC',
     fontSize: 12,
+    lineHeight: 14.5,
     letterSpacing: 0.4,
   },
   exitTutorialBtn: {
@@ -4793,9 +4759,10 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   exitTutorialBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 11.5,
+    lineHeight: 14,
     letterSpacing: 0.3,
   },
   tutorialCoachOverlay: {
@@ -4834,8 +4801,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   tutorialStepPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#0F172A',
     letterSpacing: 0.5,
   },
@@ -4848,8 +4816,9 @@ const styles = StyleSheet.create({
     borderColor: '#818CF8',
   },
   tutorialBotPillText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#E0E7FF',
     letterSpacing: 0.5,
   },
@@ -4857,13 +4826,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#38BDF8',
   },
   tutorialCoachTitle: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12.5,
     lineHeight: 15.5,
     color: '#FDE68A',
   },
   tutorialCoachText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 11.5,
     lineHeight: 15.5,
     color: '#F8FAFC',
@@ -4884,8 +4853,9 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   tutorialContinueBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 11.5,
+    lineHeight: 14,
     color: '#0F172A',
     letterSpacing: 0.3,
   },
@@ -4914,9 +4884,10 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   reconnectingBannerText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     color: '#92400E',
     fontSize: 13,
+    lineHeight: 15.5,
     letterSpacing: 0.3,
   },
   quickBannerOverlay: {
@@ -4948,9 +4919,10 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
   },
   quickBannerText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 14,
+    lineHeight: 17,
     letterSpacing: 0.4,
   },
   defenseWaitOverlay: {
@@ -4975,8 +4947,9 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   defenseWaitText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FEF3C7',
     letterSpacing: 0.3,
   },
@@ -5014,8 +4987,9 @@ const styles = StyleSheet.create({
     marginRight: 5,
   },
   onlineRoomText: {
+    ...FONT_LABEL,
     fontSize: 10,
-    fontWeight: '800',
+    lineHeight: 12,
     color: '#A7F3D0',
   },
   seriesRoundBadge: {
@@ -5030,8 +5004,9 @@ const styles = StyleSheet.create({
     borderColor: '#E2D9C8',
   },
   seriesRoundBadgeText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#92400E',
     letterSpacing: 0.4,
   },
@@ -5077,8 +5052,9 @@ const styles = StyleSheet.create({
     marginRight: 7,
   },
   turnText: {
+    ...FONT_LABEL,
     fontSize: 12,
-    fontWeight: '800',
+    lineHeight: 14.5,
     color: '#F8FAFC',
   },
   activeColorContainer: {
@@ -5086,8 +5062,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   activeColorLabel: {
+    ...FONT_LABEL,
     fontSize: 9,
-    fontWeight: '800',
+    lineHeight: 11,
     color: '#94A3B8',
     marginRight: 6,
     letterSpacing: 0.5,
@@ -5103,9 +5080,10 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   activeColorText: {
+    ...FONT_LABEL_HEAVY,
     color: '#FFFFFF',
     fontSize: 10,
-    fontWeight: '900',
+    lineHeight: 12,
     letterSpacing: 0.8,
   },
   opponentsSection: {
@@ -5181,8 +5159,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   opponentName: {
+    ...FONT_LABEL_HEAVY,
     fontSize: 11,
-    fontWeight: '700',
+    lineHeight: 13.5,
     color: '#F8FAFC',
     maxWidth: 92,
   },
@@ -5199,8 +5178,9 @@ const styles = StyleSheet.create({
     borderColor: '#F87171',
   },
   opponentCountBadgeText: {
+    ...FONT_LABEL_HEAVY,
     fontSize: 9,
-    fontWeight: '900',
+    lineHeight: 11,
     color: '#F8FAFC',
   },
   mutedBadge: {
@@ -5242,13 +5222,15 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   opponentOverflowPillText: {
+    ...FONT_LABEL_HEAVY,
     color: '#FFFFFF',
     fontSize: 9,
-    fontWeight: '900',
+    lineHeight: 11,
   },
   opponentEmptyText: {
+    ...FONT_LABEL,
     fontSize: 9,
-    fontWeight: '700',
+    lineHeight: 11,
     color: '#34D399',
     paddingVertical: 8,
   },
@@ -5259,8 +5241,9 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   rivalDeclaredText: {
+    ...FONT_LABEL_HEAVY,
     fontSize: 8,
-    fontWeight: '900',
+    lineHeight: 9.5,
     color: '#B45309',
   },
   catchRivalBtn: {
@@ -5272,9 +5255,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   catchRivalText: {
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 9,
-    fontWeight: '900',
+    lineHeight: 11,
     letterSpacing: 0.5,
   },
   arenaSection: {
@@ -5327,8 +5311,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   sideOpponentName: {
+    ...FONT_LABEL_HEAVY,
     fontSize: 10,
-    fontWeight: '700',
+    lineHeight: 12,
     color: '#F8FAFC',
     maxWidth: 78,
     textAlign: 'center',
@@ -5354,9 +5339,10 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   sideOverflowPillText: {
+    ...FONT_LABEL_HEAVY,
     color: '#FFFFFF',
     fontSize: 9,
-    fontWeight: '900',
+    lineHeight: 11,
   },
   centerTableArena: {
     position: 'absolute',
@@ -5520,64 +5506,16 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   drawDeckCount: {
+    ...FONT_LABEL_HEAVY,
     color: '#F8FAFC',
     fontSize: 9,
-    fontWeight: '900',
+    lineHeight: 11,
   },
   discardContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
     overflow: 'visible',
-  },
-  discardStackContainer: {
-    width: 78,
-    height: 114,
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'visible',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.45,
-    shadowRadius: 7,
-    elevation: 8,
-  },
-  discardLayerCard: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 78,
-    height: 114,
-  },
-  discardLayerMinus2: {
-    zIndex: 1,
-    opacity: 0.88,
-    transform: [{ rotate: '-7deg' }, { translateX: -5 }, { translateY: 2 }],
-  },
-  discardLayerMinus1: {
-    zIndex: 2,
-    opacity: 0.95,
-    transform: [{ rotate: '5deg' }, { translateX: 5 }, { translateY: -3 }],
-  },
-  discardLayerTop: {
-    zIndex: 3,
-    transform: [{ rotate: '-1deg' }],
-  },
-  emptyDiscard: {
-    width: 78,
-    height: 114,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    borderStyle: 'dashed',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  emptyDiscardText: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '600',
   },
   playerSection: {
     backgroundColor: 'transparent',
@@ -5638,8 +5576,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#10B981',
   },
   miniTurnText: {
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
-    fontWeight: '900',
+    lineHeight: 10.5,
     color: '#34D399',
     letterSpacing: 0.4,
   },
@@ -5653,8 +5592,9 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   botTakeoverText: {
+    ...FONT_LABEL_HEAVY,
     fontSize: 8.5,
-    fontWeight: '900',
+    lineHeight: 10.5,
     color: '#FCD34D',
     letterSpacing: 0.5,
   },
@@ -5679,8 +5619,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   playerBottomName: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FFFFFF',
     maxWidth: 80,
   },
@@ -5699,8 +5640,9 @@ const styles = StyleSheet.create({
     fontSize: 9,
   },
   playerCoinText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_LABEL_HEAVY,
     fontSize: 9.5,
+    lineHeight: 11.5,
     color: '#92400E',
   },
   playerCardCountRow: {
@@ -5709,8 +5651,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   playerCardCountText: {
+    ...FONT_LABEL,
     fontSize: 10,
-    fontWeight: '700',
+    lineHeight: 12,
     color: '#94A3B8',
   },
   playerBottomRightControls: {
@@ -5766,8 +5709,9 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   rivalBuzzerText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#FFFFFF',
     letterSpacing: 0.6,
   },
@@ -5788,8 +5732,9 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   passTurnBtnText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 10,
+    lineHeight: 12,
     color: '#FFFFFF',
   },
   handTrayWrapper: {
@@ -5838,9 +5783,10 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   catchRivalFloatingBtnText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     color: '#FFFFFF',
     fontSize: 16,
+    lineHeight: 19.5,
     letterSpacing: 1,
   },
   pairPlayPillContainer: {
@@ -5871,8 +5817,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   pairPlayConfirmText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#FFFFFF',
   },
   pairPlaySingleBtn: {
@@ -5886,8 +5833,9 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   pairPlaySingleText: {
-    ...FONT_CARTOON_BOLD,
+    ...FONT_DISPLAY,
     fontSize: 12,
+    lineHeight: 14.5,
     color: '#334155',
   },
   pairPlayDismissBtn: {
@@ -5895,8 +5843,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   pairPlayDismissText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 14,
+    lineHeight: 17,
     color: '#94A3B8',
   },
   floatingStackBadgeContainer: {
@@ -5927,8 +5876,9 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   floatingStackText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#FFFFFF',
     letterSpacing: 0.8,
     textShadowColor: '#7F1D1D',
@@ -5961,8 +5911,9 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   takePenaltyText: {
-    ...FONT_CARTOON_HEAVY,
+    ...FONT_DISPLAY,
     fontSize: 13,
+    lineHeight: 15.5,
     color: '#FFFFFF',
     letterSpacing: 0.8,
     textShadowColor: '#7F1D1D',

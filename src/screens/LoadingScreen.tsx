@@ -5,7 +5,6 @@ import {
   Animated,
   Easing,
   Image,
-  Platform,
   StyleSheet,
   Text,
   TextStyle,
@@ -16,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { CardView } from '../components/CardView';
 import type { Card } from '../types';
+import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 
 const SCENIC_BG = require('../../assets/background1.png');
 const RIVAL_LOGO = require('../../assets/logo.png');
@@ -125,16 +125,6 @@ const OUTLINE_OFFSETS: readonly { dx: number; dy: number }[] = [
   { dx: -1.5, dy: 1.5 },
   { dx: 1.5, dy: 1.5 },
 ];
-
-const CARTOON_FONT = Platform.select({
-  web: '"Fredoka_700Bold", "Fredoka", system-ui, -apple-system, sans-serif',
-  default: 'Fredoka_700Bold',
-});
-
-const CARTOON_SEMIBOLD = Platform.select({
-  web: '"Fredoka_600SemiBold", "Fredoka", system-ui, -apple-system, sans-serif',
-  default: 'Fredoka_600SemiBold',
-});
 
 const OutlinedLabel: React.FC<{
   text: string;
@@ -725,9 +715,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   statusText: {
-    fontFamily: CARTOON_FONT,
-    fontWeight: '900',
+    ...FONT_DISPLAY,
     fontSize: 17.5,
+    lineHeight: 21,
     color: '#FFFFFF',
     letterSpacing: 1.1,
     textAlign: 'center',
@@ -743,16 +733,14 @@ const styles = StyleSheet.create({
     maxWidth: 336,
   },
   tipText: {
-    fontFamily: CARTOON_SEMIBOLD,
-    fontWeight: '600',
+    ...FONT_LABEL,
     fontSize: 11.5,
     lineHeight: 15,
     color: '#F8FAFC',
     textAlign: 'center',
   },
   tipPrefix: {
-    fontFamily: CARTOON_FONT,
-    fontWeight: '800',
+    ...FONT_LABEL_HEAVY,
     color: '#FBBF24',
   },
 });
