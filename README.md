@@ -43,7 +43,7 @@
 
 ### 4. 15-Second Turn Timer & 2.5s "CATCH RIVAL!" Penalty
 - **15s Turn Clock (`TurnTimerBadge`)**: Players have **15 seconds** per turn before AFK auto-play (or auto-draw/pass) keeps the match moving.
-- **RIVAL! Callout**: When holding **2 cards** on your turn, tap **RIVAL!** before dropping to **1 card** (re-armed each time your hand returns to 2 cards). Forget to call it and opponents get a **2.5-second window** to tap **CATCH!** for a **+2 card penalty** (bots react in `1.2s–2.2s`). *Rival Swap drops to 1 card automatically self-declare RIVAL!*
+- **RIVAL! Callout**: When holding **2 cards** on your turn, tap **RIVAL!** before dropping to **1 card** (re-armed each time your hand returns to 2 cards). Forget to call it and opponents get a **2.5-second window** to tap **CATCH!** for a **+2 card penalty** (bots react in `1.2s–2.2s`). *Rival Swap drops to 1 card automatically self-declare RIVAL!, and so do identical pairs that leave you with 1 card.*
 
 ---
 

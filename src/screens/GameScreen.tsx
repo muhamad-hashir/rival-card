@@ -160,6 +160,7 @@ import {
   getRemainingScorecardHoldMs,
   shouldDelayFinalCardReveal,
 } from '../utils/matchEndPacing';
+import { getPairAutoRivalPlayerId } from '../utils/pairRivalCue';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SCENIC_BACKGROUND = require('../../assets/background1.png');
@@ -776,6 +777,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     myPlayer.id,
     playOpponentRivalCue,
   ]);
+
+  // Visual only: flash "RIVAL!" when a pair play auto-declared it. Runs after the state is committed.
+  const prevPairCueStateRef = useRef<GameState>(gameState);
+  useEffect(() => {
+    const prev = prevPairCueStateRef.current;
+    prevPairCueStateRef.current = gameState;
+    if (!isTutorial && getPairAutoRivalPlayerId(prev, gameState)) {
+      showQuickBanner('RIVAL!', 1800);
+    }
+  }, [gameState, isTutorial, showQuickBanner]);
 
   // Record match result in persistent player profile (STRICTLY public human-vs-human multiplayer)
   // and award match rewards (XP, Coins, Level Up)

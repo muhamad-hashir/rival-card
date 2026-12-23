@@ -256,7 +256,7 @@ describe('Identical Card Combo Play (Pair Stacking)', () => {
     assert.strictEqual(nextState.players[0].hand.length, 0);
   });
 
-  test('playPairCards leaves player vulnerable to CATCH RIVAL when transitioning to 1 card without declaration', () => {
+  test('playPairCards auto-declares RIVAL when the pair leaves 1 card, so the player cannot be caught', () => {
     let state = createGame(
       [
         { id: 'p1', name: 'P1', isBot: false },
@@ -282,11 +282,11 @@ describe('Identical Card Combo Play (Pair Stacking)', () => {
 
     const nextState = playPairCards(state, 'p1', c1.id, c2.id);
     assert.strictEqual(nextState.players[0].hand.length, 1);
-    assert.strictEqual(nextState.players[0].hasDeclaredRival, false);
+    assert.strictEqual(nextState.players[0].hasDeclaredRival, true);
 
-    // Opponent can catch P1
+    // Opponent cannot catch P1
     const caughtState = catchRival(nextState, 'p2', 'p1');
-    assert.strictEqual(caughtState.players[0].hand.length, 3);
+    assert.strictEqual(caughtState.players[0].hand.length, 1);
   });
 });
 

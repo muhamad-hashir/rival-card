@@ -483,7 +483,7 @@ const PageThreeWildsAndRival: React.FC<{ isLandscape: boolean }> = ({ isLandscap
             <Text style={styles.ruleTitle}>The 'RIVAL!' Call & +2 Catch</Text>
           </View>
           <Text style={styles.ruleBodySmall}>
-            Tap <Text style={styles.textHighlightGreen}>'RIVAL!'</Text> when playing down to 1 card! If you forget, opponents have <Text style={styles.textHighlightDark}>2.5s</Text> to catch you for <Text style={styles.textHighlightRed}>+2 cards</Text>.
+            Tap <Text style={styles.textHighlightGreen}>'RIVAL!'</Text> when playing down to 1 card! If you forget, opponents have <Text style={styles.textHighlightDark}>2.5s</Text> to catch you for <Text style={styles.textHighlightRed}>+2 cards</Text>. A pair that leaves you with 1 card calls it for you!
           </Text>
         </View>
 

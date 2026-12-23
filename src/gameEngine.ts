@@ -2001,10 +2001,13 @@ export function playPairCards(
   // Remove both cards from hand
   const newHand = currentPlayer.hand.filter((c) => c.id !== cardId1 && c.id !== cardId2);
 
-  // RIVAL! declaration check
+  // RIVAL! declaration check: a pair goes straight from 3 cards to 1, skipping the 2-card moment when
+  // RIVAL! can be pressed, so it is declared automatically. Rival Swap sets both flags itself below.
   let hasDeclaredRival = currentPlayer.hasDeclaredRival;
   if (newHand.length !== 1) {
     hasDeclaredRival = false;
+  } else if (card1.value !== 'rival_swap') {
+    hasDeclaredRival = true;
   }
 
   const updatedCurrentPlayer: Player = {
