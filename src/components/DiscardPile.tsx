@@ -1,7 +1,8 @@
 // src/components/DiscardPile.tsx - Discard pile that shows each played card flying in
 //
 // Display only: it reads game state that is already saved and has no way to call back into the
-// game. If a flight is interrupted, the pile simply shows the real top card.
+// game. If a flight is interrupted, the pile simply shows the real top card. Landing effects (shake,
+// stamp, colour pulse, vibration) start only once a saved card has landed.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
@@ -9,11 +10,16 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { CardView } from './CardView';
+import { ColorPulse, SkipStamp } from './PileEffects';
+import { hapticsService } from '../services/hapticsService';
+import { COLOR_HEX } from '../types';
 import type { Card, Player, StandardColor } from '../types';
 import { FONT_LABEL } from '../styles/typography';
+import { getPileEffects, PILE_SHAKE_OFFSETS, PILE_SHAKE_STEP_MS } from '../utils/pileEffects';
 import {
   advancePileView,
   getFlightStart,
@@ -76,6 +82,8 @@ export interface DiscardPileProps {
   players: Player[];
   isDealing: boolean;
   isGameOver: boolean;
+  /** True while a wild card's colour is still being chosen; the colour pulse waits for it. */
+  isColorPending: boolean;
   bottomPlayerId: string;
   leftPlayerId: string | null;
   rightPlayerId: string | null;
@@ -88,6 +96,7 @@ export const DiscardPile: React.FC<DiscardPileProps> = React.memo(({
   players,
   isDealing,
   isGameOver,
+  isColorPending,
   bottomPlayerId,
   leftPlayerId,
   rightPlayerId,
@@ -123,18 +132,46 @@ export const DiscardPile: React.FC<DiscardPileProps> = React.memo(({
     setView(view);
   }
 
+  // The last card that landed from a flight. `count` restarts effects for every landing.
+  const [landing, setLanding] = useState<{ card: Card; count: number } | null>(null);
+  const airborneRef = useRef<PlayedCardFlight | null>(null);
+
   const handleLanded = useCallback((flightId: string) => {
+    const landed = airborneRef.current;
+    if (landed?.id !== flightId) return;
+    airborneRef.current = null;
+    void hapticsService.cardSnap();
+    setLanding((previous) => ({
+      card: landed.cards[landed.cards.length - 1],
+      count: (previous?.count ?? 0) + 1,
+    }));
     setView((current) =>
       current.flight?.id === flightId ? settledPileView(current.input) : current
     );
   }, []);
 
-  const flightId = view.flight?.id ?? null;
+  const flight = view.flight;
+  const flightId = flight?.id ?? null;
   useEffect(() => {
+    airborneRef.current = flight;
     if (!flightId) return;
     const failsafe = setTimeout(() => handleLanded(flightId), PLAYED_CARD_FLIGHT_FAILSAFE_MS);
     return () => clearTimeout(failsafe);
+    // Keyed by id: a flight never changes once it has started
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flightId, handleLanded]);
+
+  const shakeX = useSharedValue(0);
+  useEffect(() => {
+    if (!landing || !getPileEffects(landing.card).shake) return;
+    const step = (x: number) => withTiming(x, { duration: PILE_SHAKE_STEP_MS });
+    const [first, ...rest] = PILE_SHAKE_OFFSETS;
+    shakeX.value = withSequence(step(first), ...rest.map(step));
+    return () => {
+      shakeX.value = 0;
+    };
+  }, [landing, shakeX]);
+  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shakeX.value }] }));
 
   const topId = discardPile[discardPile.length - 1]?.id;
   useEffect(() => {
@@ -160,29 +197,39 @@ export const DiscardPile: React.FC<DiscardPileProps> = React.memo(({
     );
   }
 
+  // Effects belong to the card on top; the next play clears them straight away
+  const activeEffects =
+    landing && !flight && !isDealing && landing.card.id === topId ? getPileEffects(landing.card) : null;
+
   return (
     <View ref={pileRef} collapsable={false} style={styles.stackContainer}>
-      {view.layers.map((card, index) => {
-        const depth = layerCount - 1 - index;
-        return (
-          <View
-            key={card.id}
-            style={[
-              styles.layerCard,
-              depth === 0 ? styles.layerTop : depth === 1 ? styles.layerMinus1 : styles.layerMinus2,
-            ]}
-          >
-            <CardView
-              card={card}
-              size="large"
-              disabled
-              isPlayable={false}
-              activeColor={depth === 0 ? view.layersColor : undefined}
-              style={OPAQUE}
-            />
-          </View>
-        );
-      })}
+      {activeEffects?.colorPulse && !isColorPending && (
+        <ColorPulse key={`pulse_${landing?.count}`} color={COLOR_HEX[activeColor]} />
+      )}
+      <Animated.View style={[styles.layerCard, styles.settledLayers, shakeStyle]}>
+        {view.layers.map((card, index) => {
+          const depth = layerCount - 1 - index;
+          return (
+            <View
+              key={card.id}
+              style={[
+                styles.layerCard,
+                depth === 0 ? styles.layerTop : depth === 1 ? styles.layerMinus1 : styles.layerMinus2,
+              ]}
+            >
+              <CardView
+                card={card}
+                size="large"
+                disabled
+                isPlayable={false}
+                activeColor={depth === 0 ? view.layersColor : undefined}
+                style={OPAQUE}
+              />
+            </View>
+          );
+        })}
+      </Animated.View>
+      {activeEffects?.skipStamp && <SkipStamp key={`skip_${landing?.count}`} />}
       {view.flight && (
         <FlyingPlayedCard
           key={`flight_${view.flight.id}`}
@@ -248,6 +295,9 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 11,
     lineHeight: 13.5,
+  },
+  settledLayers: {
+    zIndex: 1,
   },
   flyingLayer: {
     zIndex: 10,

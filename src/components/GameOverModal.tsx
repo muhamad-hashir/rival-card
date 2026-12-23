@@ -86,6 +86,10 @@ export function getOrdinalRank(index: number): string {
   return `${index + 1}TH`;
 }
 
+const vibrateOnLevelUp = () => {
+  void hapticsService.cardSnap();
+};
+
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   visible,
   winner,
@@ -638,6 +642,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     <LevelUpPop
                       countUp={countUp}
                       popAt={getLevelUpProgress(levelResult)}
+                      onPop={vibrateOnLevelUp}
                       style={[styles.levelUpCard, isLandscape && { padding: 7, marginBottom: 6 }]}
                     >
                       <View style={styles.levelUpCardHeader}>

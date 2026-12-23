@@ -96,9 +96,17 @@ describe('Played card flight', () => {
   });
 
   test('the pile has no access to turns, saving, rewards or ads', () => {
-    for (const file of ['src/components/DiscardPile.tsx', 'src/utils/playedCardFlight.ts']) {
+    for (const file of [
+      'src/components/DiscardPile.tsx',
+      'src/components/PileEffects.tsx',
+      'src/utils/playedCardFlight.ts',
+      'src/utils/pileEffects.ts',
+    ]) {
       const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
-      const imports = source.match(/from '[^']+'/g)?.join(' ') ?? '';
+      // Vibration is the one service the pile may use
+      const imports = (source.match(/from '[^']+'/g) ?? [])
+        .filter((line) => !line.endsWith("/services/hapticsService'"))
+        .join(' ');
       assert.ok(!/services|gameEngine|supabase/i.test(imports), `${file} must stay display-only`);
     }
   });

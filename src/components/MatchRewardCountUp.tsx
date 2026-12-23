@@ -127,15 +127,18 @@ export const LevelBarFill: React.FC<{
 export const LevelUpPop: React.FC<{
   countUp: RewardCountUp;
   popAt: number;
+  /** Called as the card pops in; never called when the count-up was cut short. */
+  onPop: () => void;
   style: StyleProp<ViewStyle>;
   children: React.ReactNode;
-}> = ({ countUp, popAt, style, children }) => {
+}> = ({ countUp, popAt, onPop, style, children }) => {
   const { animate, progress } = countUp;
   const scale = useSharedValue(0);
   useAnimatedReaction(
     () => progress.value >= popAt,
     (hasReached, hadReached) => {
-      if (hasReached && !hadReached) {
+      if (animate && hasReached && !hadReached) {
+        runOnJS(onPop)();
         scale.value = withSequence(
           withTiming(LEVEL_UP_POP_SCALE, { duration: LEVEL_UP_POP_MS * 0.55, easing: Easing.out(Easing.quad) }),
           withTiming(1, { duration: LEVEL_UP_POP_MS * 0.45, easing: Easing.inOut(Easing.quad) })

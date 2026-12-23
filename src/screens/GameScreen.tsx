@@ -4171,6 +4171,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 players={gameState.players}
                 isDealing={isDealing}
                 isGameOver={gameState.isGameOver}
+                isColorPending={gameState.pendingColorChoice}
                 bottomPlayerId={myPlayer.id}
                 leftPlayerId={opponentLeft?.id ?? null}
                 rightPlayerId={opponentRight?.id ?? null}

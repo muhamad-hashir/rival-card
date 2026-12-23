@@ -1,5 +1,5 @@
 // src/components/FlyingCard.tsx - Animated Flying Card for Dealing & Draws using Reanimated
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Image, StyleSheet } from 'react-native';
 import Animated, {
   Easing,
@@ -8,6 +8,12 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import {
+  FLYING_CARD_FAILSAFE_EXTRA_MS,
+  FLYING_CARD_HEIGHT,
+  FLYING_CARD_WIDTH,
+  getFlyingCardFrame,
+} from '../utils/flyingCardMotion';
 
 const CARD_BACK_IMAGE = require('../../assets/store/card_backs/classic_back.png');
 
@@ -27,7 +33,7 @@ interface FlyingCardProps extends FlyingCardData {
   onComplete: (id: string) => void;
 }
 
-export const FlyingCard: React.FC<FlyingCardProps> = ({
+export const FlyingCard: React.FC<FlyingCardProps> = React.memo(({
   id,
   startX,
   startY,
@@ -39,8 +45,14 @@ export const FlyingCard: React.FC<FlyingCardProps> = ({
   onComplete,
 }) => {
   const progress = useSharedValue(0);
+  const hasLandedRef = useRef(false);
 
   useEffect(() => {
+    const land = () => {
+      if (hasLandedRef.current) return;
+      hasLandedRef.current = true;
+      onComplete(id);
+    };
     progress.value = withTiming(
       1,
       {
@@ -49,39 +61,37 @@ export const FlyingCard: React.FC<FlyingCardProps> = ({
       },
       (finished) => {
         if (finished) {
-          runOnJS(onComplete)(id);
+          runOnJS(land)();
         }
       }
     );
-  }, [duration, id, onComplete]);
+    const failsafe = setTimeout(land, duration + FLYING_CARD_FAILSAFE_EXTRA_MS);
+    return () => clearTimeout(failsafe);
+  }, [duration, id, onComplete, progress]);
 
+  // Transform and opacity only: no layout work per frame, so dealing stays smooth on slow phones
   const animatedStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    const x = startX + (targetX - startX) * p;
-    // Add subtle arc in the fly motion
-    const arc = -35 * Math.sin(p * Math.PI);
-    const y = startY + (targetY - startY) * p + arc;
-    const scale = 1 + (targetScale - 1) * p;
-    const rotate = `${((p * 24) - 12).toFixed(1)}deg`;
-    const opacity = p < 0.05 ? p * 20 : p > 0.95 ? (1 - p) * 20 : 1;
-
+    const frame = getFlyingCardFrame({ startX, startY, targetX, targetY, targetScale }, progress.value);
     return {
-      position: 'absolute',
-      left: x - 42,
-      top: y - 61,
-      width: 84,
-      height: 122,
+      opacity: frame.opacity,
       transform: [
-        { scale },
-        { rotateZ: rotate },
+        { translateX: frame.translateX },
+        { translateY: frame.translateY },
+        { scale: frame.scale },
+        { rotateZ: `${frame.rotation}deg` },
       ],
-      opacity,
-      zIndex: 9999,
     };
   });
 
   return (
-    <Animated.View pointerEvents="none" style={[styles.flyingCard, animatedStyle]}>
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.flyingCard,
+        { left: startX - FLYING_CARD_WIDTH / 2, top: startY - FLYING_CARD_HEIGHT / 2 },
+        animatedStyle,
+      ]}
+    >
       <Image
         source={cardBackImage || CARD_BACK_IMAGE}
         style={styles.cardBackImage}
@@ -89,10 +99,14 @@ export const FlyingCard: React.FC<FlyingCardProps> = ({
       />
     </Animated.View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   flyingCard: {
+    position: 'absolute',
+    width: FLYING_CARD_WIDTH,
+    height: FLYING_CARD_HEIGHT,
+    zIndex: 9999,
     borderRadius: 12,
     borderWidth: 2,
     borderColor: 'rgba(255, 255, 255, 0.6)',
