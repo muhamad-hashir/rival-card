@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon } from './ui/StatIcon';
+import { PopInView } from './ui/PopInView';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -50,7 +51,7 @@ export const TutorialWelcomeModal: React.FC<TutorialWelcomeModalProps> = ({
       navigationBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View style={styles.card}>
+        <PopInView style={styles.card}>
           {/* Dismiss Cross Button */}
           <TouchableOpacity
             onPress={handleDismiss}
@@ -93,7 +94,7 @@ export const TutorialWelcomeModal: React.FC<TutorialWelcomeModalProps> = ({
               <Text style={styles.playBtnText}>Play Tutorial</Text>
             </View>
           </TouchableOpacity>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

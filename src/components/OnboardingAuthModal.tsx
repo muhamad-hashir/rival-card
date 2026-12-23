@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon } from './ui/StatIcon';
+import { PopInView } from './ui/PopInView';
 import { applyImmersiveNavigationBar, scheduleImmersiveNavigationBar } from '../utils/immersiveMode';
 import { StatusBar } from 'expo-status-bar';
 import { authService, sendEmailOtp, verifyEmailOtp } from '../services/authService';
@@ -197,7 +198,7 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
     >
       <StatusBar hidden={true} />
       <View style={styles.backdrop}>
-        <View style={styles.dialogCard}>
+        <PopInView style={styles.dialogCard}>
           {/* Top Mascot Emblem */}
           <View style={styles.mascotCircle}>
             <StatIcon name="energy" size={32} framed={false} />
@@ -419,7 +420,7 @@ export const OnboardingAuthModal: React.FC<OnboardingAuthModalProps> = ({
               </View>
             </View>
           )}
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

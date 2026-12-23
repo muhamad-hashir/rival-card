@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CurrencyIcon } from './ui/CurrencyIcon';
 import { StatIcon } from './ui/StatIcon';
+import { PopInView } from './ui/PopInView';
 import { applyImmersiveNavigationBar, scheduleImmersiveNavigationBar } from '../utils/immersiveMode';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -356,7 +357,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     >
       <StatusBar hidden={true} />
       <View style={styles.backdrop}>
-        <View style={styles.dialogCard}>
+        <PopInView style={styles.dialogCard}>
           {/* Header: Title and Close button */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleRow}>
@@ -839,7 +840,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </View>
             );
           })()}
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

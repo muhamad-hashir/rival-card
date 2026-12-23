@@ -41,6 +41,7 @@ import {
   getAvatarConfig,
 } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
+import { PopInView } from './ui/PopInView';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import type { GameState } from '../types';
 
@@ -337,14 +338,14 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   return (
     <Modal
       transparent
-      animationType="slide"
+      animationType="fade"
       visible={visible}
       onRequestClose={handleClose}
       statusBarTranslucent
       navigationBarTranslucent
     >
       <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
-        <View
+        <PopInView
           style={[
             styles.card,
             {
@@ -760,7 +761,7 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
             </View>
             </View>
           </ScrollView>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

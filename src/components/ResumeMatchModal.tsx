@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { StatIcon } from './ui/StatIcon';
+import { PopInView } from './ui/PopInView';
 import { ActiveMatchSession } from '../services/multiplayerService';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 
@@ -41,7 +42,7 @@ export const ResumeMatchModal: React.FC<ResumeMatchModalProps> = ({
       navigationBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View style={styles.dialogCard}>
+        <PopInView style={styles.dialogCard}>
           {/* Top Emblem Icon */}
           <View style={styles.emblemCircle}>
             <StatIcon name="energy" size={26} framed={false} />
@@ -81,7 +82,7 @@ export const ResumeMatchModal: React.FC<ResumeMatchModalProps> = ({
               </TouchableOpacity>
             </View>
           )}
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { ModalConfettiBurst } from './ModalConfettiBurst';
 import { StatIcon } from './ui/StatIcon';
+import { PopInView } from './ui/PopInView';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import type { TutorialRewardResult } from '../services/tutorialService';
@@ -44,7 +45,7 @@ export const TutorialCompleteModal: React.FC<TutorialCompleteModalProps> = ({
       navigationBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View style={styles.card}>
+        <PopInView style={styles.card}>
           <ModalConfettiBurst active={visible} />
 
           <View style={styles.trophyCircle}>
@@ -90,7 +91,7 @@ export const TutorialCompleteModal: React.FC<TutorialCompleteModalProps> = ({
               <Ionicons name="play" size={16} color="#FFFFFF" />
             </View>
           </TouchableOpacity>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

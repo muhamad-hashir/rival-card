@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ArcadePressable } from './ui/ArcadePressable';
+import { PopInView } from './ui/PopInView';
 import { StatIcon, StatIconName } from './ui/StatIcon';
 import { SetupPreset } from '../screens/HomeScreen';
 import { hapticsService } from '../services/hapticsService';
@@ -110,7 +111,7 @@ export const ModesModal: React.FC<ModesModalProps> = ({
       navigationBarTranslucent
     >
       <View style={[styles.backdrop, isCompactHeight && { padding: 10 }]}>
-        <View
+        <PopInView
           style={[
             styles.cardContainer,
             isLandscape && { maxWidth: Math.min(screenWidth - 40, 500) },
@@ -259,7 +260,7 @@ export const ModesModal: React.FC<ModesModalProps> = ({
               </View>
             </TouchableOpacity>
           )}
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

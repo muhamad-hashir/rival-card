@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ArcadePressable } from './ui/ArcadePressable';
+import { PopInView } from './ui/PopInView';
 import { StatIcon } from './ui/StatIcon';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
@@ -139,7 +140,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
       navigationBarTranslucent
     >
       <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
-        <View
+        <PopInView
           style={[
             styles.bookCard,
             {
@@ -286,7 +287,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
               )}
             </ArcadePressable>
           </View>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

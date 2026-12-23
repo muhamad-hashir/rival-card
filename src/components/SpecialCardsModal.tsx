@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatIcon } from './ui/StatIcon';
+import { PopInView } from './ui/PopInView';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
@@ -130,7 +131,7 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
       navigationBarTranslucent
     >
       <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
-        <View
+        <PopInView
           style={[
             styles.catalogCard,
             {
@@ -388,7 +389,7 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

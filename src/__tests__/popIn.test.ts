@@ -30,4 +30,33 @@ describe('Popups open with a small bounce', () => {
       assert.ok(modal.includes('animationType="fade"'), name);
     }
   });
+
+  test('the remaining popups bounce the whole card, buttons included, inside a Modal that fades', () => {
+    const names = [
+      'ProfileModal',
+      'ModesModal',
+      'HowToPlayModal',
+      'SpecialCardsModal',
+      'LeaveConfirmationModal',
+      'PrivateSeriesModal',
+      'MultiplayerLobbyModal',
+      'OnboardingAuthModal',
+      'ResumeMatchModal',
+      'TutorialWelcomeModal',
+      'TutorialCompleteModal',
+    ];
+    for (const name of names) {
+      const modal = read(`src/components/${name}.tsx`);
+      assert.equal(modal.split('<PopInView').length - 1, 1, name);
+      assert.match(modal, /<\/PopInView>\s*<\/View>\s*<\/Modal>/, name);
+      assert.ok(modal.includes('animationType="fade"'), name);
+      assert.ok(!modal.includes('animationType="slide"'), name);
+    }
+  });
+
+  test('the defense timer and the privacy mask open without a bounce', () => {
+    for (const name of ['DefenseReactionModal', 'PrivacyMaskModal']) {
+      assert.ok(!read(`src/components/${name}.tsx`).includes('PopInView'), name);
+    }
+  });
 });

@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { PopInView } from './ui/PopInView';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
@@ -61,7 +62,7 @@ export const LeaveConfirmationModal: React.FC<LeaveConfirmationModalProps> = ({
       navigationBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View style={styles.dialogCard}>
+        <PopInView style={styles.dialogCard}>
           {/* Compact Horizontal Header Row (Emblem + Title) so everything fits one screen */}
           <View style={styles.headerRow}>
             <View
@@ -145,7 +146,7 @@ export const LeaveConfirmationModal: React.FC<LeaveConfirmationModalProps> = ({
               </Pressable>
             </Animated.View>
           </View>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

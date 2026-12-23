@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import type { Player, SeriesState } from '../types';
 import { StatIcon } from './ui/StatIcon';
+import { PopInView } from './ui/PopInView';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { getAvatarConfig } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
@@ -155,13 +156,13 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
   return (
     <Modal
       transparent
-      animationType="slide"
+      animationType="fade"
       visible={visible}
       statusBarTranslucent
       navigationBarTranslucent
     >
       <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
-        <View
+        <PopInView
           style={[
             styles.dialogCard,
             {
@@ -444,7 +445,7 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
               </View>
             </View>
           </ScrollView>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );
