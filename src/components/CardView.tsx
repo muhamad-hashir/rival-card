@@ -349,7 +349,7 @@ function getCornerDisplayLabel(value: string): string {
     case 'draw2':
       return '+2';
     case 'wild':
-      return 'W';
+      return ''; // Center color wheel already identifies the card
     case 'wild_draw4':
       return '+4';
     case 'mute':

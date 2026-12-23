@@ -71,6 +71,20 @@ export function getShopItemImageSource(itemId: string): any {
   return STORE_ITEM_IMAGES[itemId] ?? null;
 }
 
+/**
+ * Edge-to-edge, large-logo variants of the paid card backs. The detailed store art becomes
+ * unreadable at in-match card sizes (34-84dp), so matches use these and the Shop keeps the originals.
+ */
+const IN_MATCH_CARD_BACK_IMAGES: Readonly<Record<string, any>> = {
+  card_back_crimson: safePngRequire(() => require('../../assets/store/card_backs/in_match/crimson_flame.png')),
+  card_back_golden: safePngRequire(() => require('../../assets/store/card_backs/in_match/golden_rim.png')),
+  card_back_cyber: safePngRequire(() => require('../../assets/store/card_backs/in_match/cyber_neon.png')),
+};
+
+export function getInMatchCardBackSource(itemId: string): any {
+  return IN_MATCH_CARD_BACK_IMAGES[itemId] ?? getShopItemImageSource(itemId);
+}
+
 export interface CategoryMeta {
   key: ShopCategory;
   label: string;

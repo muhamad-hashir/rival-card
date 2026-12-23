@@ -92,7 +92,7 @@ import {
   getQuickMatchBotThinkingDelayMs,
   selectNextQuickMatchBot,
 } from '../constants/quickMatchBots';
-import { getShopItemImageSource, shopService, ShopItem } from '../services/shopService';
+import { getInMatchCardBackSource, shopService, ShopItem } from '../services/shopService';
 import { settingsService, UserSettings, DEFAULT_SETTINGS } from '../services/settingsService';
 import {
   multiplayerService,
@@ -438,8 +438,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   // Equipped Card Back from Shop
   const [equippedCardBack, setEquippedCardBack] = useState<ShopItem | null>(null);
   const equippedCardBackImage =
+    (equippedCardBack?.id ? getInMatchCardBackSource(equippedCardBack.id) : null) ||
     equippedCardBack?.image ||
-    (equippedCardBack?.id ? getShopItemImageSource(equippedCardBack.id) : null) ||
     CARD_BACK_IMAGE;
 
   // User Settings (audio, haptics, fastBots, autoPass)

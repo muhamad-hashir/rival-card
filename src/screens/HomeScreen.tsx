@@ -11,6 +11,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ArcadePressable } from '../components/ui/ArcadePressable';
 import { deferAfterPress } from '../utils/uiSchedule';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -49,9 +50,6 @@ import type { GameState } from '../types';
 
 const RIVAL_LOGO = require('../../assets/logo.png');
 const BG_PATTERN = require('../../assets/home/bg-pattern.png');
-const ICON_CPU = require('../../assets/home/icon-cpu.png');
-const ICON_PASSPLAY = require('../../assets/home/icon-passplay.png');
-const ICON_ONLINE = require('../../assets/home/icon-online.png');
 const ICON_HOWTOPLAY = require('../../assets/home/icon-howtoplay.png');
 const ICON_STORE = require('../../assets/home/icon-store.png');
 const ICON_SETTINGS = require('../../assets/home/icon-settings.png');
@@ -389,7 +387,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           key: 'vs_cpu',
           label: 'PLAY WITH BOT',
           accessibilityLabel: 'Play with Bot',
-          icon: ICON_CPU,
+          icon: 'robot',
+          iconColor: '#C81E32',
           faceColor: '#F6364D',
           lipColor: '#D62738',
           onPress: handlePressVsBot,
@@ -398,7 +397,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           key: 'pass_play',
           label: 'PASS & PLAY',
           accessibilityLabel: 'Pass and Play',
-          icon: ICON_PASSPLAY,
+          icon: 'account-switch',
+          iconColor: '#0F6FB0',
           faceColor: '#2CAEF9',
           lipColor: '#1889CD',
           onPress: handlePressPassAndPlay,
@@ -407,7 +407,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           key: 'online',
           label: 'PLAY ONLINE',
           accessibilityLabel: 'Play Online',
-          icon: ICON_ONLINE,
+          icon: 'earth',
+          iconColor: '#1E8A42',
           faceColor: '#4ACF72',
           lipColor: '#32B45A',
           onPress: handlePressOnlineMultiplayer,
@@ -661,11 +662,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   ]}
                 >
                   <View style={styles.pillTopSheen} pointerEvents="none" />
-                  <View style={styles.pillIconBox}>
-                    <Image
-                      source={mode.icon}
-                      style={{ width: pillIconSize, height: pillIconSize }}
-                      resizeMode="contain"
+                  <View
+                    style={[
+                      styles.pillIconBadge,
+                      { width: pillIconSize, height: pillIconSize },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name={mode.icon}
+                      size={Math.round(pillIconSize * 0.62)}
+                      color={mode.iconColor}
                     />
                   </View>
                   <View style={styles.pillLabelCenter}>
@@ -1255,8 +1261,11 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
-  pillIconBox: {
-    width: 48,
+  pillIconBadge: {
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2.5,
+    borderColor: OUTLINE_NAVY,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,

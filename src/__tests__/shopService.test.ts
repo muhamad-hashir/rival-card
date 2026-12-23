@@ -38,6 +38,19 @@ describe('Streamlined Shop Catalog, Card Backs, Emotes & Currency Packs', () => 
     );
   });
 
+  test('Paid card backs have readable in-match PNG variants at every density and GameScreen uses them', () => {
+    const shopSource = fs.readFileSync(path.resolve(process.cwd(), 'src/services/shopService.ts'), 'utf8');
+    for (const name of ['crimson_flame', 'golden_rim', 'cyber_neon']) {
+      const relBase = `assets/store/card_backs/in_match/${name}`;
+      assert.ok(shopSource.includes(`../../${relBase}.png`), `shopService.ts must require ${relBase}.png`);
+      for (const suffix of ['', '@2x', '@3x', '@4x']) {
+        assert.ok(fs.existsSync(path.resolve(process.cwd(), `${relBase}${suffix}.png`)), `${relBase}${suffix}.png`);
+      }
+    }
+    const gameSource = fs.readFileSync(path.resolve(process.cwd(), 'src/screens/GameScreen.tsx'), 'utf8');
+    assert.ok(gameSource.includes('getInMatchCardBackSource(equippedCardBack.id)'));
+  });
+
   test('All 4 Card Back PNGs exist on disk and are statically required in shopService.ts', () => {
     const cardBacks = shopService.getItemsByCategory('card_backs');
     assert.strictEqual(cardBacks.length, 4);
