@@ -76,6 +76,7 @@ import { TurnTimerBadge } from '../components/TurnTimerBadge';
 import { MatchTimerBadge } from '../components/MatchTimerBadge';
 import { FlyingCard, FlyingCardData } from '../components/FlyingCard';
 import { DiscardPile } from '../components/DiscardPile';
+import { PulseWhileActive } from '../components/PulseWhileActive';
 import type { DragRelease } from '../utils/playedCardFlight';
 import { ArcadePressable } from '../components/ui/ArcadePressable';
 import { deferAfterPress } from '../utils/uiSchedule';
@@ -111,7 +112,11 @@ import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography
 import {
   countHandColors,
   getCardOverlapMargin,
+  getHandSlotX,
+  getHandSpanWidth,
+  HAND_CARD_TOP,
   HAND_HORIZONTAL_PADDING,
+  HAND_TRAY_HEIGHT,
 } from '../utils/boardLayout';
 import {
   applySeriesPlayerDeparture,
@@ -4212,6 +4217,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 isDealing,
                 gameState.isGameOver
               );
+          const handOverlapMargin = !isTutorial
+            ? getCardOverlapMargin(visiblePlayerHand.length, windowWidth)
+            : visiblePlayerHand.length <= 5
+            ? -8
+            : -20;
           const isTutorialRivalHighlight = Boolean(
             isTutorial && tutorialGuide?.targetControl === 'call_rival' && canCallRival
           );
@@ -4307,7 +4317,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   style={styles.handScrollView}
-                  contentContainerStyle={styles.handScrollList}
+                  contentContainerStyle={[
+                    styles.handScrollList,
+                    visiblePlayerHand.length > 0 && {
+                      minHeight: HAND_TRAY_HEIGHT,
+                      minWidth:
+                        getHandSpanWidth(visiblePlayerHand.length, handOverlapMargin) +
+                        HAND_HORIZONTAL_PADDING * 2,
+                    },
+                  ]}
                 >
                   {visiblePlayerHand.map((item, index) => {
                     const isTutorialCardHighlighted = Boolean(
@@ -4327,14 +4345,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       !isDealing &&
                       !isTutorialBlocked &&
                       isValidMove(item, topDiscardCard, gameState.activeColor, gameState.pendingDrawCount || 0);
-                    const overlapMargin =
-                      index === 0
-                        ? 0
-                        : isTutorial
-                        ? visiblePlayerHand.length <= 5
-                          ? -8
-                          : -20
-                        : getCardOverlapMargin(visiblePlayerHand.length, windowWidth);
                     const isPairSelected = Boolean(
                       pendingPairPlay &&
                         (item.id === pendingPairPlay.card1.id || item.id === pendingPairPlay.card2.id)
@@ -4350,7 +4360,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         isTutorialHighlighted={isTutorialCardHighlighted}
                         invalidShakeNonce={invalidCardShake?.cardId === item.id ? invalidCardShake.nonce : 0}
                         zIndex={index + 1}
-                        overlapMargin={overlapMargin}
+                        slotX={getHandSlotX(index, visiblePlayerHand.length, handOverlapMargin)}
+                        handSize={myPlayer.hand.length}
                         onPlay={stableOnPlayCard}
                       />
                     );
@@ -4377,28 +4388,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 )}
 
                 {/* Large 3D Circular CALL RIVAL! Buzzer Button */}
-                <ArcadePressable
-                  pressScale={0.92}
-                  onPress={handleDeclareRival}
-                  disabled={!canCallRival}
-                  testID="rival-call-button"
-                  style={[
-                    styles.rivalBuzzerBtn,
-                    canCallRival && styles.rivalBuzzerActive,
-                    isTutorialRivalHighlight && styles.rivalBuzzerTutorialHighlight,
-                    !canCallRival && styles.rivalBuzzerDisabled,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Call Rival"
-                  accessibilityState={{ disabled: !canCallRival }}
-                >
-                  <View style={styles.rivalBuzzerInner}>
-                    <StatIcon name="energy" size={18} framed={false} color="#FFFFFF" />
-                    <Text style={styles.rivalBuzzerText}>
-                      {rivalCountdown !== null ? `${rivalCountdown}s` : 'RIVAL!'}
-                    </Text>
-                  </View>
-                </ArcadePressable>
+                <PulseWhileActive active={canCallRival}>
+                  <ArcadePressable
+                    pressScale={0.92}
+                    onPress={handleDeclareRival}
+                    disabled={!canCallRival}
+                    testID="rival-call-button"
+                    style={[
+                      styles.rivalBuzzerBtn,
+                      canCallRival && styles.rivalBuzzerActive,
+                      isTutorialRivalHighlight && styles.rivalBuzzerTutorialHighlight,
+                      !canCallRival && styles.rivalBuzzerDisabled,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Call Rival"
+                    accessibilityState={{ disabled: !canCallRival }}
+                  >
+                    <View style={styles.rivalBuzzerInner}>
+                      <StatIcon name="energy" size={18} framed={false} color="#FFFFFF" />
+                      <Text style={styles.rivalBuzzerText}>
+                        {rivalCountdown !== null ? `${rivalCountdown}s` : 'RIVAL!'}
+                      </Text>
+                    </View>
+                  </ArcadePressable>
+                </PulseWhileActive>
               </View>
             </View>
           );
@@ -5753,7 +5766,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: HAND_HORIZONTAL_PADDING,
-    paddingTop: 18,
+    paddingTop: HAND_CARD_TOP,
     paddingBottom: 2,
   },
   catchRivalFloatingContainer: {

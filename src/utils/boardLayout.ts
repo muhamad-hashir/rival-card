@@ -3,6 +3,10 @@ import type { Card, StandardColor } from '../types';
 
 export const HAND_CARD_WIDTH = 62;
 export const HAND_HORIZONTAL_PADDING = 96;
+/** Room above the hand cards for the lift when one is pressed or selected. */
+export const HAND_CARD_TOP = 18;
+/** Cards are positioned by transform, so the tray needs its height spelled out. */
+export const HAND_TRAY_HEIGHT = 112;
 
 export type HandColorCounts = Record<StandardColor, number>;
 
@@ -56,4 +60,11 @@ export function getHandSpanWidth(cardCount: number, overlapMargin: number): numb
   if (cardCount <= 0) return 0;
   if (cardCount === 1) return HAND_CARD_WIDTH;
   return HAND_CARD_WIDTH + (cardCount - 1) * (HAND_CARD_WIDTH + overlapMargin);
+}
+
+/**
+ * Horizontal offset of a hand card's centre from the centre of the hand tray.
+ */
+export function getHandSlotX(index: number, cardCount: number, overlapMargin: number): number {
+  return (index - (cardCount - 1) / 2) * (HAND_CARD_WIDTH + overlapMargin);
 }

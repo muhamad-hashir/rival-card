@@ -1,9 +1,10 @@
 // src/components/DraggableCard.tsx - Gesture-enabled Draggable Card with UNO Mobile Lift & Overlap
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -14,7 +15,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { CardView } from './CardView';
 import { hapticsService } from '../services/hapticsService';
+import { HAND_CARD_TOP, HAND_CARD_WIDTH } from '../utils/boardLayout';
 import type { Card } from '../types';
+
+const CLOSE_GAP_MS = 240;
 
 interface DraggableCardProps {
   card: Card;
@@ -24,7 +28,10 @@ interface DraggableCardProps {
   isTutorialHighlighted?: boolean;
   invalidShakeNonce?: number;
   zIndex?: number;
-  overlapMargin?: number;
+  /** Offset of this card's slot from the centre of the hand. */
+  slotX: number;
+  /** Cards really in the hand. When it drops, a card was played and the rest close the gap. */
+  handSize: number;
   /** `release` is set for drags: the offset from the hand slot where the card was let go. */
   onPlay: (card: Card, release?: { x: number; y: number }) => void;
   onTap?: (card: Card) => void;
@@ -38,10 +45,14 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
   isTutorialHighlighted = false,
   invalidShakeNonce = 0,
   zIndex = 1,
-  overlapMargin = 0,
+  slotX,
+  handSize,
   onPlay,
   onTap,
 }) => {
+  // Slot position is separate from the drag offset, so a card can be dragged while it slides
+  const slideX = useSharedValue(slotX);
+  const previousHandSizeRef = useRef(handSize);
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const liftY = useSharedValue(0);
@@ -49,6 +60,14 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
   const isPressed = useSharedValue(false);
   const scale = useSharedValue(1);
   const tutorialPulse = useSharedValue(1);
+
+  useLayoutEffect(() => {
+    const wasCardPlayed = handSize < previousHandSizeRef.current;
+    previousHandSizeRef.current = handSize;
+    slideX.value = wasCardPlayed
+      ? withTiming(slotX, { duration: CLOSE_GAP_MS, easing: Easing.out(Easing.cubic) })
+      : slotX;
+  }, [slotX, handSize, slideX]);
 
   useEffect(() => {
     if (isTutorialHighlighted) {
@@ -180,7 +199,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
 
     return {
       transform: [
-        { translateX: translateX.value },
+        { translateX: slideX.value + translateX.value },
         { translateY: currentY },
         { rotateZ },
         { scale: scale.value * tutorialPulse.value },
@@ -195,7 +214,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
         style={[
           styles.cardContainer,
           isTutorialHighlighted && styles.tutorialGlowContainer,
-          { marginLeft: overlapMargin, zIndex },
+          { zIndex },
           animatedStyle,
         ]}
       >
@@ -212,7 +231,13 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
 });
 
 const styles = StyleSheet.create({
+  // Every card shares one anchor in the middle of the tray; only the transform places it
   cardContainer: {
+    position: 'absolute',
+    top: HAND_CARD_TOP,
+    left: '50%',
+    marginLeft: -HAND_CARD_WIDTH / 2,
+    width: HAND_CARD_WIDTH,
     paddingTop: 2,
     paddingBottom: 0,
   },
