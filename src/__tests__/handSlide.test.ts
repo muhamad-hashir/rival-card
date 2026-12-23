@@ -34,4 +34,25 @@ describe('Hand cards slide together', () => {
     const gestures = source.slice(source.indexOf('Gesture.Pan()'), source.indexOf('Gesture.Race('));
     assert.ok(!gestures.includes('slideX'));
   });
+
+  test('shared anchors are centred by the parent, never by a percentage', () => {
+    // Native resolves `left: '50%'` against the width inside the parent's padding, browsers do not
+    const styleBlock = (file: string, name: string) => {
+      const source = read(file);
+      const start = source.indexOf(`  ${name}: {`);
+      assert.ok(start > 0, `${name} exists`);
+      return source.slice(start, source.indexOf('\n  },', start));
+    };
+    for (const block of [
+      styleBlock('src/components/DraggableCard.tsx', 'cardContainer'),
+      styleBlock('src/components/DiscardPile.tsx', 'aboveDeckAnchor'),
+    ]) {
+      assert.ok(block.includes("position: 'absolute'"));
+      assert.ok(!/\b(left|right|start|end|margin\w*):/.test(block));
+      assert.ok(!block.includes('%'));
+    }
+    assert.ok(styleBlock('src/screens/GameScreen.tsx', 'handScrollList').includes("justifyContent: 'center'"));
+    const arena = styleBlock('src/screens/GameScreen.tsx', 'arenaSection');
+    assert.ok(arena.includes("justifyContent: 'center'") && arena.includes("alignItems: 'center'"));
+  });
 });

@@ -14,6 +14,7 @@ import type { GameMode, Player, SeriesState, TimeoutStandingBreakdown } from '..
 import { Ionicons } from '@expo/vector-icons';
 import { ArcadePressable } from './ui/ArcadePressable';
 import { CurrencyIcon } from './ui/CurrencyIcon';
+import { PopInView } from './ui/PopInView';
 import { StatIcon } from './ui/StatIcon';
 import { deferAfterPress } from '../utils/uiSchedule';
 import { getTimeoutTieBreakerNote } from '../gameEngine';
@@ -328,13 +329,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   return (
     <Modal
       transparent
-      animationType="slide"
+      animationType="fade"
       visible={visible}
       statusBarTranslucent
       navigationBarTranslucent
     >
       <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
-        <View
+        <PopInView
           style={[
             styles.dialogCard,
             {
@@ -867,7 +868,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               </View>
             )}
           </ScrollView>
-        </View>
+        </PopInView>
         {isHumanWinner && (
           <ModalConfettiBurst active={visible && isHumanWinner && step === 1} />
         )}

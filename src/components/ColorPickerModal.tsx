@@ -12,6 +12,7 @@ import type { HandColorCounts } from '../utils/boardLayout';
 import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { soundService } from '../services/soundService';
 import { hapticsService } from '../services/hapticsService';
+import { PopInView } from './ui/PopInView';
 import { StatIcon } from './ui/StatIcon';
 
 export interface ColorPickerModalProps {
@@ -57,7 +58,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
     >
       {/* Lightly dimmed upper-table backdrop leaving bottom player hand clearly visible */}
       <View style={styles.backdrop} testID="color-picker-backdrop">
-        <View style={styles.dialogCard} testID="color-picker-panel">
+        <PopInView style={styles.dialogCard} testID="color-picker-panel">
           <View style={styles.header}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <StatIcon name="energy" size={12} framed={false} />
@@ -114,7 +115,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
               );
             })}
           </View>
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

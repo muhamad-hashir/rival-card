@@ -5,7 +5,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGame, isValidMove, playCard, playerDrawCard, playerPassTurn, resolvePendingDraw } from '../gameEngine';
 import type { Card, GameState, Player } from '../types';
-import { advancePileView, getFlightStart, settledPileView } from '../utils/playedCardFlight';
+import {
+  advancePileView,
+  getFlightPath,
+  getFlightStart,
+  getPlayedCardFrame,
+  LANDING_BOUNCE,
+  PILE_TOP_ROTATION,
+  PLAYED_CARD_FLIGHT_MS,
+  settledPileView,
+} from '../utils/playedCardFlight';
 import type { PileInput } from '../utils/playedCardFlight';
 
 const card = (id: string, color: Card['color'] = 'red', value: Card['value'] = '5'): Card =>
@@ -61,6 +70,50 @@ describe('Played card flight', () => {
     const dragged = getFlightStart(flight!, win, { x: 400, y: 180 }, release, 1050);
     assert.deepEqual([dragged.x - slot.x, dragged.y - slot.y], [30, -80]);
     assert.deepEqual(getFlightStart(flight!, win, { x: 400, y: 180 }, release, 9000), slot);
+  });
+
+  test('flights are curved, lifted and end exactly on the pile, with a different feel per seat', () => {
+    const starts = {
+      bottom: { x: -40, y: 160, scale: 0.8, rotation: 0 },
+      top: { x: 0, y: -120, scale: 0.6, rotation: 14 },
+      left: { x: -357, y: 0, scale: 0.6, rotation: -18 },
+      right: { x: 357, y: 0, scale: 0.6, rotation: 18 },
+    } as const;
+    const middles = new Set<string>();
+    for (const seat of ['bottom', 'top', 'left', 'right'] as const) {
+      const start = starts[seat];
+      const path = getFlightPath(seat, start);
+      const first = getPlayedCardFrame(path, 0);
+      assert.deepEqual(
+        [first.translateX, first.translateY, first.scale, first.rotation, first.shadowOpacity],
+        [start.x, start.y, start.scale, start.rotation, 0]
+      );
+      const last = getPlayedCardFrame(path, 1);
+      assert.ok(Math.abs(last.translateX) + Math.abs(last.translateY) === 0);
+      assert.deepEqual([last.scale, last.rotation, last.shadowOpacity], [1, PILE_TOP_ROTATION, 0]);
+
+      let biggest = 0;
+      let darkest = 0;
+      let widest = 0;
+      for (let i = 0; i <= 50; i++) {
+        const frame = getPlayedCardFrame(path, i / 50);
+        biggest = Math.max(biggest, frame.scale);
+        darkest = Math.max(darkest, frame.shadowOpacity);
+        const offLine = Math.abs(frame.translateX * start.y - frame.translateY * start.x) / Math.hypot(start.x, start.y);
+        widest = Math.max(widest, offLine);
+      }
+      assert.ok(biggest > 1.05 && biggest < 1.2, `${seat} lifts slightly: ${biggest}`);
+      assert.ok(darkest > 0.95);
+      assert.ok(widest > 12 && widest <= 40.001, `${seat} arc: ${widest}`);
+      middles.add(`${Math.sign(Math.round(path.arcX))},${Math.sign(Math.round(path.arcY))},${path.twist}`);
+    }
+    assert.equal(middles.size, 4);
+  });
+
+  test('flight and landing bounce together stay within 0.4 seconds', () => {
+    const bounceMs = LANDING_BOUNCE.reduce((total, step) => total + step.ms, 0);
+    assert.ok(PLAYED_CARD_FLIGHT_MS + bounceMs >= 300 && PLAYED_CARD_FLIGHT_MS + bounceMs <= 400);
+    assert.equal(LANDING_BOUNCE[LANDING_BOUNCE.length - 1].scale, 1);
   });
 
   test('stays in sync through 40 full games with no flight ever finishing', () => {

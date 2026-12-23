@@ -13,6 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { PopInView } from './ui/PopInView';
 import { StatIcon } from './ui/StatIcon';
 import {
   UserSettings,
@@ -264,7 +265,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       navigationBarTranslucent
     >
       <View style={[styles.backdrop, isLandscape && { padding: 10 }]}>
-        <View
+        <PopInView
           style={[
             styles.modalCard,
             {
@@ -632,7 +633,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </View>
             </View>
           )}
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

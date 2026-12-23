@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ArcadePressable, ArcadePressableProps } from './ui/ArcadePressable';
+import { PopInView } from './ui/PopInView';
 import { StatIcon } from './ui/StatIcon';
 import {
   ShopCategory,
@@ -477,7 +478,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       navigationBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View style={styles.shopCard}>
+        <PopInView style={styles.shopCard}>
           {/* Header Row */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleRow}>
@@ -1192,7 +1193,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               </View>
             </View>
           )}
-        </View>
+        </PopInView>
       </View>
     </Modal>
   );

@@ -5,7 +5,15 @@
 import type { Card, Player, StandardColor } from '../types';
 import { getCardOverlapMargin, HAND_CARD_WIDTH } from './boardLayout';
 
-export const PLAYED_CARD_FLIGHT_MS = 300;
+export const PLAYED_CARD_FLIGHT_MS = 290;
+/** Tiny squash and rebound of the landed card: scale and duration of each step. */
+export const LANDING_BOUNCE = [
+  { scale: 0.95, ms: 45 },
+  { scale: 1.02, ms: 35 },
+  { scale: 1, ms: 30 },
+] as const;
+/** Resting angle of the top card, which every flight ends on. */
+export const PILE_TOP_ROTATION = -1;
 /** The pile shows the real top card after this long even if the animation never reports back. */
 export const PLAYED_CARD_FLIGHT_FAILSAFE_MS = PLAYED_CARD_FLIGHT_MS + 250;
 
@@ -149,4 +157,51 @@ export function getFlightStart(
   }
   const x = flight.seat === 'left' ? 65 : window.width - 65;
   return { x: x - center.x, y: 0, scale: 0.6, rotation: flight.seat === 'left' ? -18 : 18 };
+}
+
+/** Which side of the straight line a flight bulges to, and how it twists on the way. */
+const SEAT_CHARACTER: Record<FlightSeat, { sideX: number; sideY: number; twist: number }> = {
+  // The draw deck sits left of the pile, so vertical flights bulge right to stay in view
+  bottom: { sideX: 1, sideY: 0, twist: 7 },
+  top: { sideX: 1, sideY: 0, twist: -9 },
+  left: { sideX: 0, sideY: -1, twist: 10 },
+  right: { sideX: 0, sideY: 1, twist: -10 },
+};
+
+export interface FlightPath extends FlightStart {
+  /** Offset of the arc from the straight line, at its widest point. */
+  arcX: number;
+  arcY: number;
+  twist: number;
+}
+
+/** Adds the curve and twist that belong to the seat the card comes from. */
+export function getFlightPath(seat: FlightSeat, start: FlightStart): FlightPath {
+  const { sideX, sideY, twist } = SEAT_CHARACTER[seat];
+  const distance = Math.max(1, Math.hypot(start.x, start.y));
+  // Perpendicular to the flight, flipped if needed to point to the seat's side
+  const perpX = start.y / distance;
+  const perpY = -start.x / distance;
+  const direction = perpX * sideX + perpY * sideY < 0 ? -1 : 1;
+  const bulge = Math.min(40, distance * 0.18) * direction;
+  return { ...start, arcX: perpX * bulge, arcY: perpY * bulge, twist };
+}
+
+/** Transform and shadow of a flying card at `time` (0 to 1). Ends exactly on the settled pile. */
+export function getPlayedCardFrame(path: FlightPath, time: number) {
+  'worklet';
+  const travel = 1 - Math.pow(1 - time, 1.8);
+  const remaining = 1 - travel;
+  // Height above the table: 0 when leaving and landing, 1 at mid-flight
+  const lift = time >= 1 ? 0 : Math.sin(travel * Math.PI);
+  const size = path.scale + (1 - path.scale) * Math.min(1, travel * 1.8);
+  return {
+    translateX: path.x * remaining + path.arcX * lift,
+    translateY: path.y * remaining + path.arcY * lift,
+    rotation: path.rotation * remaining + PILE_TOP_ROTATION * travel + path.twist * lift,
+    scale: size + 0.13 * lift,
+    shadowOpacity: lift,
+    shadowOffset: 3 + 13 * lift,
+    shadowScale: 0.96 + 0.08 * lift,
+  };
 }

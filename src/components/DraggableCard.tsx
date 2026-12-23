@@ -231,12 +231,12 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
 });
 
 const styles = StyleSheet.create({
-  // Every card shares one anchor in the middle of the tray; only the transform places it
+  // Every card shares one anchor in the middle of the tray; only the transform places it.
+  // The tray's `justifyContent: 'center'` centres it. Do not use `left: '50%'`: native resolves
+  // that against the width inside the tray's padding, which put the hand 96 units off-centre.
   cardContainer: {
     position: 'absolute',
     top: HAND_CARD_TOP,
-    left: '50%',
-    marginLeft: -HAND_CARD_WIDTH / 2,
     width: HAND_CARD_WIDTH,
     paddingTop: 2,
     paddingBottom: 0,

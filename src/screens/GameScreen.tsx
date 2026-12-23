@@ -4169,20 +4169,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </View>
 
             {/* Discard Pile: Dead center with clean border/elevation */}
-            <View style={styles.discardContainer}>
-              <DiscardPile
-                discardPile={gameState.discardPile}
-                activeColor={gameState.activeColor}
-                players={gameState.players}
-                isDealing={isDealing}
-                isGameOver={gameState.isGameOver}
-                isColorPending={gameState.pendingColorChoice}
-                bottomPlayerId={myPlayer.id}
-                leftPlayerId={opponentLeft?.id ?? null}
-                rightPlayerId={opponentRight?.id ?? null}
-                dragReleaseRef={dragReleaseRef}
-              />
-            </View>
+            <DiscardPile
+              discardPile={gameState.discardPile}
+              activeColor={gameState.activeColor}
+              players={gameState.players}
+              isDealing={isDealing}
+              isGameOver={gameState.isGameOver}
+              isColorPending={gameState.pendingColorChoice}
+              bottomPlayerId={myPlayer.id}
+              leftPlayerId={opponentLeft?.id ?? null}
+              rightPlayerId={opponentRight?.id ?? null}
+              dragReleaseRef={dragReleaseRef}
+            />
           </View>
 
           {/* Opponent 3 (Right Edge, Diagonal Fan) */}
@@ -5524,12 +5522,6 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontSize: 9,
     lineHeight: 11,
-  },
-  discardContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 10,
-    overflow: 'visible',
   },
   playerSection: {
     backgroundColor: 'transparent',
