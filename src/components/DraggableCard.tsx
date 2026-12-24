@@ -1,12 +1,13 @@
 // src/components/DraggableCard.tsx - Gesture-enabled Draggable Card with UNO Mobile Lift & Overlap
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import { StyleSheet } from 'react-native';
+import { Image, StyleSheet } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   Easing,
   runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -16,8 +17,17 @@ import Animated, {
 import { CardView } from './CardView';
 import { hapticsService } from '../services/hapticsService';
 import { HAND_CARD_TOP, HAND_CARD_WIDTH } from '../utils/boardLayout';
+import {
+  getBottomAnchorOffset,
+  getHandCardOpacity,
+  getHandLifts,
+  PLAYABLE_RAISE,
+  TURN_FADE_MS,
+  TURN_GLOW_MARGIN,
+} from '../utils/turnHighlight';
 import type { Card } from '../types';
 
+const TURN_GLOW_IMAGE = require('../../assets/effects/turn_glow.png');
 const CLOSE_GAP_MS = 240;
 
 interface DraggableCardProps {
@@ -32,6 +42,10 @@ interface DraggableCardProps {
   slotX: number;
   /** Cards really in the hand. When it drops, a card was played and the rest close the gap. */
   handSize: number;
+  /** Look only: my turn, so this card grows from its bottom edge, and glows when it can be played. */
+  isMyTurn?: boolean;
+  /** Size of the hand cards on my turn; 1 when a long hand has no room to grow. */
+  turnScale?: number;
   /** `release` is set for drags: the offset from the hand slot where the card was let go. */
   onPlay: (card: Card, release?: { x: number; y: number }) => void;
   onTap?: (card: Card) => void;
@@ -47,9 +61,30 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
   zIndex = 1,
   slotX,
   handSize,
+  isMyTurn = false,
+  turnScale = 1,
   onPlay,
   onTap,
 }) => {
+  const reduceMotion = useReducedMotion();
+  // The tutorial's highlighted card keeps its own pulse and lift
+  const isRaisedForTurn = isMyTurn && !isTutorialHighlighted;
+  const isGlowing = isRaisedForTurn && isPlayable && !disabled && !isSelected;
+  const lifts = getHandLifts(isRaisedForTurn, turnScale);
+  const growthTarget = isRaisedForTurn ? turnScale : 1;
+  const opacityTarget = getHandCardOpacity({ isMyTurn, isPlayable, isDisabled: disabled, isSelected });
+  const growth = useSharedValue(growthTarget);
+  const faceOpacity = useSharedValue(opacityTarget);
+  const glowOpacity = useSharedValue(isGlowing ? 1 : 0);
+
+  useEffect(() => {
+    const go = (value: number) =>
+      reduceMotion ? value : withTiming(value, { duration: TURN_FADE_MS, easing: Easing.out(Easing.quad) });
+    growth.value = go(growthTarget);
+    faceOpacity.value = go(opacityTarget);
+    glowOpacity.value = go(isGlowing ? 1 : 0);
+  }, [growthTarget, opacityTarget, isGlowing, reduceMotion, growth, faceOpacity, glowOpacity]);
+
   // Slot position is separate from the drag offset, so a card can be dragged while it slides
   const slideX = useSharedValue(slotX);
   const previousHandSizeRef = useRef(handSize);
@@ -87,13 +122,13 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
 
   useEffect(() => {
     if (isSelected) {
-      liftY.value = withSpring(-14, { damping: 15, stiffness: 220 });
+      liftY.value = withSpring(-lifts.selected, { damping: 15, stiffness: 220 });
     } else if (isTutorialHighlighted) {
       liftY.value = withSpring(-10, { damping: 15, stiffness: 220 });
     } else if (!isPressed.value && !isDragging.value) {
       liftY.value = withSpring(0, { damping: 15, stiffness: 220 });
     }
-  }, [isSelected, isTutorialHighlighted]);
+  }, [isSelected, isTutorialHighlighted, lifts.selected]);
 
   useEffect(() => {
     if (!invalidShakeNonce) return;
@@ -123,12 +158,14 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
     }
   };
 
+  const pressLift = lifts.press;
+
   // Pan gesture for dragging card upwards onto discard arena
   const panGesture = Gesture.Pan()
     .enabled(!disabled)
     .onBegin(() => {
       isPressed.value = true;
-      liftY.value = withSpring(-16, { damping: 15, stiffness: 220 });
+      liftY.value = withSpring(-pressLift, { damping: 15, stiffness: 220 });
       scale.value = withSpring(1.06, { damping: 15 });
       runOnJS(handleDragStartHaptic)();
     })
@@ -169,7 +206,7 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
     .enabled(!disabled)
     .onBegin(() => {
       isPressed.value = true;
-      liftY.value = withSpring(-16, { damping: 15, stiffness: 220 });
+      liftY.value = withSpring(-pressLift, { damping: 15, stiffness: 220 });
     })
     .onEnd(() => {
       isPressed.value = false;
@@ -200,13 +237,16 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
     return {
       transform: [
         { translateX: slideX.value + translateX.value },
-        { translateY: currentY },
+        { translateY: currentY + getBottomAnchorOffset(growth.value) },
         { rotateZ },
-        { scale: scale.value * tutorialPulse.value },
+        // The larger one wins, so a dragged card does not grow twice
+        { scale: Math.max(growth.value, scale.value * tutorialPulse.value) },
       ],
       zIndex: isElevated ? 999 : zIndex,
     };
   });
+  const faceStyle = useAnimatedStyle(() => ({ opacity: faceOpacity.value }));
+  const glowStyle = useAnimatedStyle(() => ({ opacity: glowOpacity.value }));
 
   return (
     <GestureDetector gesture={composedGesture}>
@@ -218,13 +258,19 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
           animatedStyle,
         ]}
       >
-        <CardView
-          card={card}
-          size="medium"
-          isPlayable={isPlayable}
-          isSelected={isSelected}
-          disabled={disabled}
-        />
+        <Animated.View pointerEvents="none" style={[styles.glow, glowStyle]}>
+          <Image source={TURN_GLOW_IMAGE} fadeDuration={0} style={styles.glowImage} />
+        </Animated.View>
+        <Animated.View style={faceStyle}>
+          <CardView
+            card={card}
+            size="medium"
+            isPlayable={isPlayable}
+            isSelected={isSelected}
+            disabled={disabled}
+            style={isGlowing ? styles.glowingFace : styles.face}
+          />
+        </Animated.View>
       </Animated.View>
     </GestureDetector>
   );
@@ -240,6 +286,24 @@ const styles = StyleSheet.create({
     width: HAND_CARD_WIDTH,
     paddingTop: 2,
     paddingBottom: 0,
+  },
+  // `faceOpacity` does the dimming, so it can fade
+  face: {
+    opacity: 1,
+  },
+  glowingFace: {
+    opacity: 1,
+    borderColor: '#FFFFFF',
+  },
+  // Exactly around a playable card, which sits a little higher than the others
+  glow: {
+    position: 'absolute',
+    top: 2 - PLAYABLE_RAISE - TURN_GLOW_MARGIN,
+    left: -TURN_GLOW_MARGIN,
+  },
+  glowImage: {
+    width: HAND_CARD_WIDTH + 2 * TURN_GLOW_MARGIN,
+    height: 90 + 2 * TURN_GLOW_MARGIN,
   },
   tutorialGlowContainer: {
     borderRadius: 14,

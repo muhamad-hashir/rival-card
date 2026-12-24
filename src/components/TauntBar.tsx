@@ -21,6 +21,7 @@ import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { TAUNT_EMOJIS } from '../utils/botEmotes';
+import { getTauntRowSize, MAX_VISIBLE_TAUNTS, type TauntRowSize } from '../utils/tauntStack';
 import {
   formatShopEmoteTauntText,
   getUnlockedShopEmotes,
@@ -31,12 +32,14 @@ import type { Player } from '../types';
 
 export { TAUNT_EMOJIS };
 
-export const TAUNT_TOAST_TOP_OFFSET = 38;
+export const TAUNT_TOAST_TOP_OFFSET = getTauntRowSize(1).top;
 
 interface TauntToastBannerProps {
   activeTaunt: TauntMessage | null;
   inline?: boolean;
   stacked?: boolean;
+  /** Size of this floor when several emotes are stacked. */
+  row?: TauntRowSize;
   players?: readonly Pick<Player, 'id' | 'avatarId'>[];
 }
 
@@ -48,8 +51,10 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = React.memo(({
   activeTaunt,
   inline = false,
   stacked = false,
+  row,
   players,
 }) => {
+  const slim = row && row.height !== null ? row : null;
   const [slideAnim] = useState(() => new Animated.Value(-8));
   const [opacityAnim] = useState(() => new Animated.Value(0));
 
@@ -108,6 +113,7 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = React.memo(({
       style={[
         styles.floatingToast,
         stacked && styles.floatingToastCompact,
+        slim && [styles.floatingToastSlim, { height: slim.height }],
         {
           transform: [{ translateY: slideAnim }],
           opacity: opacityAnim,
@@ -116,10 +122,10 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = React.memo(({
     >
       <AvatarIcon
         avatarId={activeTaunt.senderAvatarId || matchedPlayer?.avatarId}
-        size={stacked ? 24 : 30}
+        size={slim ? slim.avatar : stacked ? 24 : 30}
       />
       <Text
-        style={[styles.toastText, styles.toastSender, stacked && styles.toastSenderCompact]}
+        style={[styles.toastText, styles.toastSender, stacked && styles.toastSenderCompact, slim && { fontSize: slim.nameSize, lineHeight: slim.nameSize + 3 }]}
         numberOfLines={1}
         ellipsizeMode="tail"
         allowFontScaling={false}
@@ -130,7 +136,7 @@ export const TauntToastBanner: React.FC<TauntToastBannerProps> = React.memo(({
         •
       </Text>
       <Text
-        style={[styles.toastEchoEmoji, stacked && styles.toastEchoEmojiCompact]}
+        style={[styles.toastEchoEmoji, stacked && styles.toastEchoEmojiCompact, slim && { fontSize: slim.emojiSize, lineHeight: slim.emojiSize + 4 }]}
         allowFontScaling={false}
       >
         {resolvedEmoji}
@@ -265,20 +271,22 @@ export const TauntBar: React.FC<TauntBarProps> = React.memo(({
 
   const visibleTaunts =
     taunts && taunts.length > 0
-      ? taunts.slice(-2)
+      ? taunts.slice(-MAX_VISIBLE_TAUNTS)
       : activeTaunt
       ? [activeTaunt]
       : [];
+  const row = getTauntRowSize(visibleTaunts.length);
 
   return (
     <View style={styles.container}>
       {!hideToast && visibleTaunts.length > 0 && (
-        <View style={styles.inlineToastAnchor} pointerEvents="none">
+        <View style={[styles.inlineToastAnchor, { top: row.top, gap: row.gap }]} pointerEvents="none">
           {visibleTaunts.map((taunt) => (
             <TauntToastBanner
               key={taunt.id}
               activeTaunt={taunt}
               stacked
+              row={row}
               players={players}
             />
           ))}
@@ -451,6 +459,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     gap: 5,
+  },
+  floatingToastSlim: {
+    paddingVertical: 0,
+    borderWidth: 1.5,
   },
   toastEmojiBubble: {
     width: 26,

@@ -66,6 +66,7 @@ import { PrivateSeriesModal } from '../components/PrivateSeriesModal';
 import { LeaveConfirmationModal } from '../components/LeaveConfirmationModal';
 import { MultiplayerLobbyModal } from '../components/MultiplayerLobbyModal';
 import { ErrorToast } from '../components/ErrorToast';
+import { DirectionArrows } from '../components/DirectionArrows';
 import { SnowfallOverlay } from '../components/SnowfallOverlay';
 import { errorToastService } from '../services/errorToastService';
 import { ModesModal } from '../components/ModesModal';
@@ -73,6 +74,7 @@ import { SettingsModal } from '../components/SettingsModal';
 import { HowToPlayModal } from '../components/HowToPlayModal';
 import { TutorialCompleteModal } from '../components/TutorialCompleteModal';
 import { TauntBar } from '../components/TauntBar';
+import { TurnGlow } from '../components/TurnGlow';
 import { TurnTimerBadge } from '../components/TurnTimerBadge';
 import { MatchTimerBadge } from '../components/MatchTimerBadge';
 import { FlyingCard, FlyingCardData } from '../components/FlyingCard';
@@ -162,6 +164,13 @@ import {
   shouldDelayFinalCardReveal,
 } from '../utils/matchEndPacing';
 import { getPairAutoRivalPlayerId } from '../utils/pairRivalCue';
+import {
+  getTurnHandScale,
+  getTurnTap,
+  isTurnHighlighted,
+  NAME_BADGE_RIGHT_FALLBACK,
+} from '../utils/turnHighlight';
+import { addTauntToStack } from '../utils/tauntStack';
 import { SCENE_BACKGROUND } from '../constants/sceneBackground';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -384,19 +393,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           : 'Player',
     };
     setTauntQueue((prev) => {
-      const combined = [...prev.filter((item) => item.id !== normalizedTaunt.id), normalizedTaunt];
-      if (combined.length > 2) {
-        const dropped = combined.slice(0, combined.length - 2);
-        dropped.forEach((oldItem) => {
-          const existingTimer = timers.get(oldItem.id);
-          if (existingTimer) {
-            clearTimeout(existingTimer);
-            timers.delete(oldItem.id);
-          }
-        });
-        return combined.slice(-2);
-      }
-      return combined;
+      const next = addTauntToStack(prev, normalizedTaunt);
+      prev.forEach((oldItem) => {
+        if (next.includes(oldItem)) return;
+        const existingTimer = timers.get(oldItem.id);
+        if (existingTimer) {
+          clearTimeout(existingTimer);
+          timers.delete(oldItem.id);
+        }
+      });
+      return next;
     });
     const prevTimer = timers.get(normalizedTaunt.id);
     if (prevTimer) {
@@ -419,30 +425,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [departedRoomPlayerIds, setDepartedRoomPlayerIds] = useState<string[]>([]);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [matchRewards, setMatchRewards] = useState<AwardRewardsResult | null>(null);
-  const directionPulseAnim = useRef(new Animated.Value(1)).current;
-  const directionFlipAnim = useRef(new Animated.Value(gameState.direction === -1 ? -1 : 1)).current;
-  const prevDirectionRef = useRef(gameState.direction);
 
-  useEffect(() => {
-    if (prevDirectionRef.current !== gameState.direction) {
-      prevDirectionRef.current = gameState.direction;
-      directionPulseAnim.setValue(1.16);
-      Animated.parallel([
-        Animated.spring(directionPulseAnim, {
-          toValue: 1,
-          friction: 6,
-          tension: 140,
-          useNativeDriver: true,
-        }),
-        Animated.spring(directionFlipAnim, {
-          toValue: gameState.direction === -1 ? -1 : 1,
-          friction: 7,
-          tension: 120,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [gameState.direction, directionPulseAnim, directionFlipAnim]);
 
   // Equipped Card Back from Shop
   const [equippedCardBack, setEquippedCardBack] = useState<ShopItem | null>(null);
@@ -746,6 +729,29 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     !isReconnecting &&
     !gameState.pendingDefense;
   const tutorialGuide = isTutorial ? getTutorialStepGuide(gameState) : null;
+
+  // Visual only: hand and panel highlight on the local player's turn, plus one light tap when it starts
+  const isMyTurnShown = isTurnHighlighted({
+    isHumanTurn,
+    isDealing,
+    isDrawing: isHumanDrawing,
+    isChoosingColor: isColorPickerOpen || Boolean(gameState.pendingColorChoice),
+  });
+  const turnKey = `${gameState.turnCount}:${gameState.currentTurnIndex}`;
+  const isPrivacyScreenUp = gameState.privacyMask.isActive;
+  const lastTappedTurnRef = useRef<string | null>(null);
+  useEffect(() => {
+    const { shouldTap, lastTurnKey } = getTurnTap({
+      turnKey,
+      lastTurnKey: lastTappedTurnRef.current,
+      isHighlighted: isMyTurnShown,
+      isPrivacyScreenUp,
+    });
+    lastTappedTurnRef.current = lastTurnKey;
+    if (shouldTap) void hapticsService.cardSnap();
+  }, [turnKey, isMyTurnShown, isPrivacyScreenUp]);
+  // Right edge of the name badge at its widest so far, so the hand does not change size mid-turn
+  const [nameBadgeRight, setNameBadgeRight] = useState(0);
 
   // Play audible Rival callout SFX when any opponent (remote player or AI bot) calls RIVAL!, deduplicated cleanly
   const playOpponentRivalCue = useCallback(
@@ -3879,6 +3885,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         resizeMode="cover"
       >
         <View style={styles.scenicOverlay}>
+          <DirectionArrows
+            direction={gameState.direction}
+            hasSideSeats={!isTwoPlayer}
+            isTutorial={isTutorial}
+            paused={gameState.isGameOver}
+          />
           <SnowfallOverlay scene="game" paused={gameState.isGameOver} />
           <View style={styles.container}>
             {/* ================================================================= */}
@@ -4062,7 +4074,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </View>
           )}
 
-          {/* Center Table Arena: Discard Pile dead center, Draw Deck top-left, Circular flow arrows */}
+          {/* Center Table Arena: Discard Pile dead center, Draw Deck top-left */}
           <View style={[styles.centerTableArena, styles.tableFeltMat]}>
             {/* Floating Cartoon Stack Indicator Badge (+2 / +4 Stacking Rule) */}
             {(gameState.pendingDrawCount || 0) > 0 && (
@@ -4075,52 +4087,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </View>
               </View>
             )}
-
-            {/* Minimalist Orbiting Turn Direction Ring & Curved Tangent Arrows */}
-            <Animated.View
-              style={[
-                styles.turnDirectionRingContainer,
-                {
-                  transform: [
-                    { scaleX: directionFlipAnim },
-                    { scale: directionPulseAnim },
-                  ],
-                },
-              ]}
-              pointerEvents="none"
-            >
-              <View
-                style={[
-                  styles.turnDirectionRing,
-                  gameState.direction === -1 && styles.turnDirectionRingReversed,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.orbitChevronTop,
-                    gameState.direction === -1 && styles.orbitChevronReversed,
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.orbitChevronRight,
-                    gameState.direction === -1 && styles.orbitChevronReversed,
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.orbitChevronBottom,
-                    gameState.direction === -1 && styles.orbitChevronReversed,
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.orbitChevronLeft,
-                    gameState.direction === -1 && styles.orbitChevronReversed,
-                  ]}
-                />
-              </View>
-            </Animated.View>
 
             {/* Draw Deck: Positioned top-left of discard pile with counter badge */}
             <View style={styles.drawDeckAbsoluteAnchor}>
@@ -4233,6 +4199,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             : visiblePlayerHand.length <= 5
             ? -8
             : -20;
+          const turnHandScale = getTurnHandScale(
+            windowWidth,
+            windowHeight,
+            getHandSpanWidth(visiblePlayerHand.length, handOverlapMargin),
+            nameBadgeRight || NAME_BADGE_RIGHT_FALLBACK
+          );
           const isTutorialRivalHighlight = Boolean(
             isTutorial && tutorialGuide?.targetControl === 'call_rival' && canCallRival
           );
@@ -4245,7 +4217,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   styles.playerBottomLeftBadge,
                   isMyTurn && !gameState.isGameOver && !isDealing && styles.playerBottomLeftBadgeActive,
                 ]}
+                onLayout={(event) => {
+                  const { x, width } = event.nativeEvent.layout;
+                  setNameBadgeRight((right) => Math.max(right, Math.ceil(x + width)));
+                }}
               >
+                <TurnGlow active={isMyTurnShown} parentBorder={2.5} parentRadius={18} />
                 <AvatarIcon avatarId={myPlayer.avatarId} size={42} />
                 <View style={styles.playerInfoColumn}>
                   <View style={styles.playerNameCoinsRow}>
@@ -4373,6 +4350,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         zIndex={index + 1}
                         slotX={getHandSlotX(index, visiblePlayerHand.length, handOverlapMargin)}
                         handSize={myPlayer.hand.length}
+                        isMyTurn={isMyTurnShown}
+                        turnScale={turnHandScale}
                         onPlay={stableOnPlayCard}
                       />
                     );
@@ -5387,81 +5366,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.15)',
     backgroundColor: 'rgba(15, 23, 42, 0.35)',
     overflow: 'visible',
-  },
-  turnDirectionRingContainer: {
-    position: 'absolute',
-    width: 224,
-    height: 156,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 2,
-  },
-  turnDirectionRing: {
-    width: 208,
-    height: 144,
-    borderRadius: 72,
-    borderWidth: 1.25,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    borderStyle: 'dashed',
-    position: 'relative',
-  },
-  turnDirectionRingReversed: {
-    borderColor: 'rgba(251, 191, 36, 0.42)',
-  },
-  orbitChevronReversed: {
-    borderColor: '#FBBF24',
-  },
-  orbitChevronTop: {
-    position: 'absolute',
-    top: -5,
-    left: '50%',
-    marginLeft: -4,
-    width: 8,
-    height: 8,
-    borderTopWidth: 2,
-    borderRightWidth: 2,
-    borderRadius: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
-    transform: [{ rotate: '45deg' }],
-  },
-  orbitChevronRight: {
-    position: 'absolute',
-    right: -5,
-    top: '50%',
-    marginTop: -4,
-    width: 8,
-    height: 8,
-    borderTopWidth: 2,
-    borderRightWidth: 2,
-    borderRadius: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
-    transform: [{ rotate: '135deg' }],
-  },
-  orbitChevronBottom: {
-    position: 'absolute',
-    bottom: -5,
-    left: '50%',
-    marginLeft: -4,
-    width: 8,
-    height: 8,
-    borderTopWidth: 2,
-    borderRightWidth: 2,
-    borderRadius: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
-    transform: [{ rotate: '225deg' }],
-  },
-  orbitChevronLeft: {
-    position: 'absolute',
-    left: -5,
-    top: '50%',
-    marginTop: -4,
-    width: 8,
-    height: 8,
-    borderTopWidth: 2,
-    borderRightWidth: 2,
-    borderRadius: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
-    transform: [{ rotate: '315deg' }],
   },
   drawDeckAbsoluteAnchor: {
     position: 'absolute',
