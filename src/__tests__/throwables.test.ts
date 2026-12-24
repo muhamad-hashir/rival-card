@@ -4,13 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  BIG_HEART_MS,
   BOT_REVENGE,
+  GIFT_PIECES,
   MAX_FLIGHTS,
   RECEIVE_LIMITS,
   THROW_ITEMS,
   THROW_LIMITS,
   THROW_TIMING,
   THROW_TRAY,
+  type ThrowItemId,
 } from '../constants/throwables';
 import { MultiplayerService } from '../services/multiplayerService';
 import { DEFAULT_SETTINGS, settingsService, SETTINGS_STORAGE_KEY } from '../services/settingsService';
@@ -25,16 +28,23 @@ import {
   getFlightPath,
   getFrostBox,
   getFuseBox,
+  getGiftBox,
+  getGiftPieces,
   getHammerPose,
+  getMsUntil,
+  getPieceFrame,
   getSplatBox,
   getStarsBox,
   getThrowFrame,
   getRestBox,
+  getThrowGroup,
   getThrowItem,
   getTopTrayBox,
   getTrayLayout,
   parseThrowMessage,
+  pickBotReply,
   ThrowStore,
+  TrayTapGuard,
   type Throw,
   type ThrowContext,
   type ThrowMessage,
@@ -154,6 +164,7 @@ describe('Table throwables', () => {
   test('uses the agreed limits', () => {
     assert.deepEqual({ ...THROW_LIMITS }, { cooldownMs: 8000, maxPerMatch: 10, maxPerTarget: 5 });
     assert.equal(BOT_REVENGE.chance, 0.25);
+    assert.deepEqual([BOT_REVENGE.maxPerMatch, BOT_REVENGE.cooldownMs], [2, 30_000]);
   });
 
   test('nobody throws at themselves or at a player who is not at the table', () => {
@@ -272,12 +283,13 @@ describe('Table throwables', () => {
     assert.ok(delay > BOT_REVENGE.delayMinMs && delay <= BOT_REVENGE.delayMaxMs);
   });
 
-  test('only the bot that was hit throws back, once, and its egg does not start a fight', () => {
+  test('only the bot that was hit throws back, once, and its throw does not start a fight', () => {
     const { store, hits, wait } = createTable(0);
     store.throwAt('bot2', 'egg');
     wait(flightMs);
     wait(BOT_REVENGE.delayMinMs);
-    wait(flightMs);
+    // The lowest roll also makes it a friendly answer
+    wait(getThrowItem('roses').flight.ms);
     assert.deepEqual(hits.map(({ from, to }) => [from, to]), [['p1', 'bot2'], ['bot2', 'p1']]);
     wait(60_000);
     assert.equal(hits.length, 2);
@@ -444,7 +456,9 @@ describe('Table throwables', () => {
   });
 
   test('every item is complete: sounds that do not clip, a haptic, pictures and fair limits', () => {
-    assert.deepEqual(THROW_ITEMS.map(({ id }) => id), ['egg', 'tomato', 'chappal', 'bomb', 'ice', 'hammer']);
+    assert.deepEqual(THROW_ITEMS.map(({ id }) => id), [
+      'egg', 'tomato', 'chappal', 'bomb', 'ice', 'hammer', 'roses', 'chai', 'hearts',
+    ]);
     const art = read('src/components/throwableArt.ts');
     const script = read('scripts/make-throwable-art.py');
     for (const { id } of THROW_ITEMS) {
@@ -473,7 +487,7 @@ describe('Table throwables', () => {
     assert.equal(new Set(THROW_ITEMS.map(({ sound }) => sound)).size, THROW_ITEMS.length);
     assert.equal(new Set(THROW_ITEMS.map(({ haptic }) => haptic)).size, THROW_ITEMS.length);
     // Making them at app start would slow it down
-    assert.doesNotMatch(read('src/services/soundService.ts'), /soundCache\.set\('(squish|slap|fuse|boom|freeze|whoosh|bonk)'/);
+    assert.doesNotMatch(read('src/services/soundService.ts'), /soundCache\.set\('(squish|slap|fuse|boom|freeze|whoosh|bonk|rustle|clink|pops)'/);
   });
 
   test('muted sounds are neither made nor played', () => {
@@ -534,7 +548,7 @@ describe('Table throwables', () => {
       return store.throwAt(seat, id);
     };
     assert.deepEqual(['bot1', 'bot2', 'bot3', 'bot1'].map((seat) => throwOne('ice', seat)), [true, true, true, false]);
-    assert.equal(store.hasItemLeft('ice'), false);
+    assert.equal(store.hasItemLeft('ice', 'bot3'), false);
     assert.deepEqual(Array.from({ length: 5 }, () => throwOne('hammer', 'bot2')), [true, true, true, true, false]);
   });
 
@@ -564,7 +578,7 @@ describe('Table throwables', () => {
     assert.equal(store.getSplats('me').length, 0);
   });
 
-  test('all items share cooldown and limits, and bombs have their own limit on top', () => {
+  test('all pranks share one limit, and bombs have their own limit on top', () => {
     const { store, wait } = createTable();
     const seats = ['bot1', 'bot2', 'bot3'];
     for (const seat of seats) {
@@ -572,26 +586,190 @@ describe('Table throwables', () => {
       assert.equal(store.throwAt(seat, 'egg'), false, 'one cooldown for all');
       wait(THROW_LIMITS.cooldownMs);
     }
-    assert.equal(store.hasItemLeft('bomb'), false);
+    assert.equal(store.hasItemLeft('bomb', 'bot3'), false);
     assert.equal(store.throwAt('bot1', 'bomb'), false);
     for (let i = 3; i < THROW_LIMITS.maxPerMatch; i++) {
       const item = (['egg', 'tomato', 'chappal'] as const)[i % 3];
       assert.equal(store.throwAt(seats[i % 3], item), true, `${i}`);
       wait(THROW_LIMITS.cooldownMs);
     }
-    for (const { id } of THROW_ITEMS) assert.equal(store.throwAt('bot2', id), false);
+    for (const { id } of THROW_ITEMS) {
+      const isPrank = getThrowGroup(id) === 'prank';
+      assert.equal(store.hasItemLeft(id, 'bot3'), !isPrank, id);
+      if (isPrank) assert.equal(store.throwAt('bot3', id), false);
+    }
     store.resetMatch();
     assert.equal(store.throwAt('bot1', 'bomb'), true, 'a new match starts fresh');
   });
 
-  test('a bot throws back any item', () => {
-    THROW_ITEMS.forEach(({ id }, index) => {
-      const rolls = [0, 0, (index + 0.5) / THROW_ITEMS.length];
-      const { store, hits, wait } = createTable(0, {}, { rng: () => rolls.shift() ?? 0.99 });
-      store.throwAt('bot1', 'egg');
-      for (const ms of [flightMs, BOT_REVENGE.delayMaxMs, 5000]) wait(ms);
-      assert.deepEqual(hits.map(({ from, item }) => [from, item]), [['p1', 'egg'], ['bot1', id]]);
-    });
+  test('used-up slots look grey: not by the opacity of the slot, which its press animation overrides', () => {
+    assert.match(read('src/components/ui/ArcadePressable.tsx'), /style=\{\[style, animatedStyle\]\}/);
+    const tray = read('src/components/AvatarThrowTarget.tsx');
+    assert.match(tray, /!isLeft && styles\.cellUsedUp/);
+    assert.match(tray, /!isLeft && styles\.itemUsedUp/);
+    assert.match(tray, /\n  cellUsedUp: \{\n    backgroundColor: '#\w{6}',\n    borderColor: '#\w{6}',\n  \}/);
+  });
+
+  test('friendly items have their own 10 per match and 5 per player, but share the cooldown', () => {
+    const { store, wait } = createTable();
+    const send = (seat: string, item: ThrowItemId) => {
+      const isThrown = store.throwAt(seat, item);
+      if (isThrown) {
+        for (const other of ['egg', 'roses'] as const) assert.equal(store.throwAt('bot3', other), false, 'one cooldown');
+        wait(THROW_LIMITS.cooldownMs);
+      }
+      return isThrown;
+    };
+    const gifts = ['roses', 'chai', 'hearts'] as const;
+    for (let i = 0; i < 5; i++) assert.equal(send('bot1', gifts[i % 3]), true);
+    for (const id of gifts) assert.deepEqual([store.hasItemLeft(id, 'bot1'), send('bot1', id)], [false, false]);
+    // Pranks at the same player are untouched, so the "+" stays
+    assert.equal(store.canThrowAt('bot1'), true);
+    for (let i = 0; i < 5; i++) assert.equal(send('bot1', 'egg'), true);
+    assert.equal(store.canThrowAt('bot1'), false, 'both groups are used up here');
+    assert.equal(store.canThrowAt('bot2'), true);
+
+    for (let i = 0; i < 5; i++) assert.equal(send('bot2', gifts[i % 3]), true);
+    for (const id of gifts) assert.equal(send('bot3', id), false, '10 in this match');
+    assert.equal(send('bot3', 'tomato'), true);
+    store.resetMatch();
+    assert.equal(send('bot1', 'roses'), true);
+  });
+
+  test('a bot answers a gift with a gift, and a prank mostly with a prank', () => {
+    const items = THROW_ITEMS.map(({ id }) => id);
+    const friendly = items.filter((id) => getThrowGroup(id) === 'friendly');
+    const pranks = items.filter((id) => getThrowGroup(id) === 'prank');
+    assert.deepEqual([friendly, pranks.length], [['roses', 'chai', 'hearts'], 6]);
+    const answers = (hit: ThrowItemId, kind: number, count: number) =>
+      Array.from({ length: count }, (_, i) => {
+        const pick = (i + 0.5) / count;
+        const rolls = getThrowGroup(hit) === 'friendly' ? [pick] : [kind, pick];
+        return pickBotReply(hit, () => rolls.shift()!);
+      });
+    for (const hit of friendly) assert.deepEqual(answers(hit, 0, 3), friendly);
+    assert.deepEqual(answers('egg', BOT_REVENGE.friendlyChance - 0.01, 3), friendly);
+    assert.deepEqual(answers('egg', BOT_REVENGE.friendlyChance, 6), pranks);
+    assert.ok(BOT_REVENGE.friendlyChance > 0 && BOT_REVENGE.friendlyChance <= 0.2, 'rarely');
+
+    // On the table: same chance and limits as before, and the answer starts nothing new
+    const { store, hits, wait } = createTable(0);
+    store.throwAt('bot1', 'hearts');
+    wait(getThrowItem('hearts').flight.ms);
+    wait(BOT_REVENGE.delayMinMs);
+    wait(getThrowItem('roses').flight.ms);
+    wait(60_000);
+    assert.deepEqual(hits.map(({ from, item }) => [from, item]), [['p1', 'hearts'], ['bot1', 'roses']]);
+    const quiet = createTable(BOT_REVENGE.chance);
+    quiet.store.throwAt('bot1', 'hearts');
+    quiet.wait(60_000);
+    assert.equal(quiet.hits.length, 1);
+  });
+
+  test('flight and effect make up for a slow start, so nothing vanishes in between', () => {
+    const { store, wait, now } = createTable();
+    wait(5000);
+    store.throwAt('bot1', 'roses');
+    const [item] = store.getFlights();
+    const landsAt = item.startedAtMs + item.flightMs;
+    assert.equal(item.startedAtMs, now());
+    for (const late of [0, 40, 200]) assert.equal(now() + late + getMsUntil(item, item.flightMs, now() + late), landsAt);
+    assert.equal(getMsUntil(item, item.flightMs, landsAt + 50), 0, 'too late: at once');
+    assert.equal(getMsUntil(item, item.flightMs, now() - 9999), item.flightMs, 'a clock that was set back');
+  });
+
+  test('bots never throw first', () => {
+    const { hits, wait } = createTable(0);
+    wait(600_000);
+    assert.equal(hits.length, 0);
+  });
+
+  test('gifts clear by themselves in 2 seconds, and the big heart leaves the face within half a second', () => {
+    for (const id of ['roses', 'chai', 'hearts'] as const) {
+      for (const reduceMotion of [false, true]) {
+        const { store, hits, wait } = createTable(0.99, { reduceMotion });
+        const { flight, effect } = getThrowItem(id);
+        store.throwAt('bot1', id);
+        assert.equal(store.getFlights().length, reduceMotion ? 0 : 1);
+        wait(reduceMotion ? 0 : flight.ms);
+        assert.deepEqual([hits.length, store.getSplats('bot1').length], [1, 1], id);
+        assert.ok(effect.ms <= 2000 && stillMs <= 2000);
+        wait(2000);
+        assert.equal(store.getSplats('bot1').length, 0, `${id} is gone`);
+      }
+    }
+    assert.ok(BIG_HEART_MS <= 500);
+    const effects = read('src/components/ThrowEffects.tsx');
+    assert.match(effects, /const heartEnd = BIG_HEART_MS \/ item\.effectMs;/);
+    assert.match(effects, /const own = Math\.min\(1, p \/ heartEnd\);\s+return \{\s+opacity: interpolate\(own, \[[^\]]*, 1\], \[0, 1, 1, 0\]\)/);
+    // The still picture lasts longer, so there the heart sits on the edge like the others
+    const { size } = getThrowItem('hearts');
+    for (const avatar of [32, 34, 42]) {
+      const still = getGiftBox('beat', avatar, size, true);
+      assert.ok(still.left < 0 && still.left + still.width < avatar / 2, `${avatar}`);
+    }
+  });
+
+  test('gifts and everything floating around them stay clear of name, card count and timer', () => {
+    for (const { effect, size: itemSize, id } of THROW_ITEMS.map((item) => getThrowItem(item.id))) {
+      if (effect.kind !== 'gift') continue;
+      for (const [place, size] of [['side', 32], ['top', 34], ['me', 42]] as const) {
+        const room = getSplatBox(place, size);
+        for (const isStill of [false, true]) {
+          const rest = getGiftBox(effect.motion, size, itemSize, isStill);
+          assert.ok(rest.left >= room.left && rest.left + rest.width <= size, `${id} ${place}`);
+          assert.ok(rest.top + rest.height <= size - 1, `${id} ${place}`);
+          for (const piece of getGiftPieces(effect.motion, place, size, itemSize, isStill)) {
+            assert.ok(piece.startAt >= 0 && piece.startAt + piece.lasts <= 1, `${id} ends in time`);
+            for (let step = 0; step <= 50; step++) {
+              const { x, y, opacity } = getPieceFrame(piece, step / 50);
+              const where = `${id} ${place} ${step}`;
+              assert.ok(x - piece.width / 2 >= room.left && x + piece.width / 2 <= room.left + room.width, where);
+              assert.ok(y - piece.height / 2 >= room.top && y + piece.height / 2 <= size - 1, where);
+              assert.ok(opacity >= 0 && opacity <= 1, where);
+            }
+            assert.deepEqual([getPieceFrame(piece, 0).opacity, getPieceFrame(piece, 1).opacity], [0, 0]);
+          }
+        }
+      }
+    }
+    const count = (motion: 'sway' | 'tip' | 'beat') => getGiftPieces(motion, 'side', 32, { width: 70, height: 70 }).length;
+    assert.deepEqual([count('sway'), count('tip'), count('beat')], [GIFT_PIECES.petals, GIFT_PIECES.steam, GIFT_PIECES.hearts]);
+  });
+
+  test('scrolling the tray never throws: the tray has to be still before the finger goes down', () => {
+    const { trayStillMs, trayGuardMs } = THROW_TIMING;
+    assert.equal(trayStillMs, 200);
+    const tap = (guard: TrayTapGuard, down: number, up: number) => {
+      guard.touched(down);
+      return guard.mayThrow(up);
+    };
+    const guard = new TrayTapGuard(0);
+    assert.equal(tap(guard, 50, trayGuardMs - 1), false, 'second half of a double tap on "+"');
+    assert.equal(tap(guard, 1000, 1050), true);
+
+    // Still gliding when the finger stops it. Holding on longer does not make it a throw
+    guard.scrolled(2000);
+    assert.equal(tap(guard, 2010, 2060), false);
+    guard.scrolled(3000);
+    assert.equal(tap(guard, 3010, 3900), false);
+    guard.scrolled(4000);
+    assert.equal(tap(guard, 4000 + trayStillMs - 1, 4300), false);
+    assert.equal(tap(guard, 4000 + trayStillMs, 4300), true);
+
+    // The touch itself moved the tray
+    guard.touched(6000);
+    guard.scrolled(6050);
+    assert.equal(guard.mayThrow(6400), false);
+    // A screen reader presses without a touch
+    assert.equal(guard.mayThrow(6500), true);
+    guard.scrolled(7000);
+    assert.equal(guard.mayThrow(7100), false);
+
+    const tray = read('src/components/AvatarThrowTarget.tsx');
+    assert.match(tray, /if \(guard\.mayThrow\(Date\.now\(\)\)\) store\.throwAt/);
+    assert.equal(tray.match(/store\.throwAt\(/g)?.length, 1, 'no way around it');
+    assert.match(tray, /canScroll && !isAtStart &&[\s\S]*?chevron-up[\s\S]*?canScroll && !isAtEnd &&[\s\S]*?chevron-down/);
   });
 
   test('tray slots are always 44 large; with too little height the tray gets lower and scrolls', () => {
@@ -863,6 +1041,17 @@ describe('Table throwables in online rooms', () => {
     store.receive(incoming(now(), { item: 'chappal' }));
     wait(5000);
     assert.equal(hits.length, allowed + 1);
+  });
+
+  test('gifts from others are counted apart from their pranks', () => {
+    const { store, hits, wait, now } = createTable(0, ROOM);
+    for (const item of ['egg', 'roses']) {
+      for (let i = 0; i < 20; i++) {
+        store.receive(incoming(now(), { item, to: ['me', 'sara', 'omar'][i % 3] }));
+        wait(RECEIVE_LIMITS.minGapMs);
+      }
+      assert.equal(hits.filter((hit) => hit.item === item).length, RECEIVE_LIMITS.maxPerMatch, item);
+    }
   });
 
   test('receiving limits never cut off a player who follows the normal rules', () => {

@@ -1,12 +1,15 @@
 // src/utils/throwables.ts - Rules and timing of table throwables (no drawing and no game state in here)
 import {
   BOT_REVENGE,
+  GIFT_PIECES,
   MAX_FLIGHTS,
   RECEIVE_LIMITS,
   THROW_ITEMS,
   THROW_LIMITS,
   THROW_TIMING,
   THROW_TRAY,
+  type GiftMotion,
+  type ThrowGroup,
   type ThrowItemConfig,
   type ThrowItemId,
 } from '../constants/throwables';
@@ -18,6 +21,7 @@ export interface Throw {
   item: ThrowItemId;
   from: string;
   to: string;
+  startedAtMs: number;
   /** 0 when reduce motion is on: the splat shows at once. */
   flightMs: number;
   /** After landing, before the effect. 0 for most items. */
@@ -60,6 +64,15 @@ export function getThrowItem(id: ThrowItemId): ThrowItemConfig {
   return THROW_ITEMS.find((item) => item.id === id)!;
 }
 
+/**
+ * How long until a moment of a throw, counted from its start. Animations begin a little late, when they have been
+ * drawn. This makes up for it, so an item does not vanish between its flight and its effect.
+ */
+export const getMsUntil = ({ startedAtMs }: Throw, momentMs: number, nowMs = Date.now()): number =>
+  Math.min(momentMs, Math.max(0, startedAtMs + momentMs - nowMs));
+
+export const getThrowGroup = (id: ThrowItemId): ThrowGroup => getThrowItem(id).group ?? 'prank';
+
 const isShortText = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 100;
 
@@ -73,6 +86,18 @@ export function parseThrowMessage(payload: unknown): ThrowMessage | null {
   return { v, id, item: known.id, from, to, ts };
 }
 
+/** Throws of this match for each group, by the player they went to. */
+type ThrowCounts = Record<ThrowGroup, Record<string, number>>;
+
+function isUsedUp(
+  perTarget: Record<string, number>,
+  playerId: string,
+  limits: { maxPerMatch: number; maxPerTarget: number }
+): boolean {
+  const total = Object.values(perTarget).reduce((sum, count) => sum + count, 0);
+  return total >= limits.maxPerMatch || (perTarget[playerId] ?? 0) >= limits.maxPerTarget;
+}
+
 /** Checks incoming throws per sender: no duplicates, nothing late, no flooding. */
 export class ThrowReceiver {
   private seenIds: string[] = [];
@@ -81,8 +106,7 @@ export class ThrowReceiver {
     {
       fastestMs: number;
       lastAtMs: number;
-      count: number;
-      perTarget: Record<string, number>;
+      perGroup: ThrowCounts;
       perItem: Record<string, number>;
     }
   >();
@@ -96,22 +120,20 @@ export class ThrowReceiver {
     const sender = this.senders.get(from) ?? {
       fastestMs: travelMs,
       lastAtMs: -Infinity,
-      count: 0,
-      perTarget: {},
+      perGroup: { prank: {}, friendly: {} },
       perItem: {},
     };
     this.senders.set(from, sender);
     sender.fastestMs = Math.min(sender.fastestMs, travelMs);
     if (travelMs - sender.fastestMs > RECEIVE_LIMITS.maxLateMs) return false;
 
-    const toTarget = sender.perTarget[to] ?? 0;
+    const perTarget = sender.perGroup[getThrowGroup(item)];
     if (nowMs - sender.lastAtMs < RECEIVE_LIMITS.minGapMs) return false;
-    if (sender.count >= RECEIVE_LIMITS.maxPerMatch || toTarget >= RECEIVE_LIMITS.maxPerTarget) return false;
+    if (isUsedUp(perTarget, to, RECEIVE_LIMITS)) return false;
     const ofItem = sender.perItem[item] ?? 0;
     if (ofItem >= (getThrowItem(item).maxPerMatch ?? Infinity) + RECEIVE_LIMITS.extraPerItem) return false;
     sender.lastAtMs = nowMs;
-    sender.count += 1;
-    sender.perTarget[to] = toTarget + 1;
+    perTarget[to] = (perTarget[to] ?? 0) + 1;
     sender.perItem[item] = ofItem + 1;
     return true;
   }
@@ -148,6 +170,38 @@ export function getBotRevengeDelayMs(
   if (record && nowMs - record.lastAtMs < BOT_REVENGE.cooldownMs) return null;
   if (rng() >= BOT_REVENGE.chance) return null;
   return BOT_REVENGE.delayMinMs + rng() * (BOT_REVENGE.delayMaxMs - BOT_REVENGE.delayMinMs);
+}
+
+/** What a bot throws back: something friendly for something friendly, and now and then for a prank too. */
+export function pickBotReply(hit: ThrowItemId, rng: () => number): ThrowItemId {
+  const isFriendly = getThrowGroup(hit) === 'friendly' || rng() < BOT_REVENGE.friendlyChance;
+  const choices = THROW_ITEMS.filter(({ id }) => (getThrowGroup(id) === 'friendly') === isFriendly);
+  return choices[Math.floor(rng() * choices.length)].id;
+}
+
+/** Tells a real tap in the tray from a touch that stops or starts scrolling. One for each time the tray opens. */
+export class TrayTapGuard {
+  private movedAtMs = -Infinity;
+  private touchedAtMs: number | null = null;
+
+  constructor(private readonly openedAtMs: number) {}
+
+  scrolled(nowMs: number): void {
+    this.movedAtMs = nowMs;
+  }
+
+  /** A finger goes down. What counts is whether the tray was still at that moment, not when the finger lifts. */
+  touched(nowMs: number): void {
+    this.touchedAtMs = nowMs;
+  }
+
+  /** Asked when a slot is pressed. Screen readers press without a touch. */
+  mayThrow(nowMs: number): boolean {
+    const touchedAtMs = this.touchedAtMs ?? nowMs;
+    this.touchedAtMs = null;
+    if (nowMs - this.openedAtMs < THROW_TIMING.trayGuardMs) return false;
+    return touchedAtMs - this.movedAtMs >= THROW_TIMING.trayStillMs;
+  }
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -196,7 +250,7 @@ export class ThrowStore {
   private outsideTapTimer: Timer | undefined;
   private receiver = new ThrowReceiver();
   private isCoolingDown = false;
-  private thrownAt: Record<string, number> = {};
+  private thrownAt: ThrowCounts = { prank: {}, friendly: {} };
   private thrownItems: Partial<Record<ThrowItemId, number>> = {};
   private revenge: Record<string, BotRevengeRecord> = {};
   private nextId = 1;
@@ -232,13 +286,13 @@ export class ThrowStore {
     const { isAllowed, myId, seats } = this.context;
     if (!isAllowed || this.isCoolingDown || playerId === myId) return false;
     if (!seats.some((seat) => seat.id === playerId)) return false;
-    const total = Object.values(this.thrownAt).reduce((sum, count) => sum + count, 0);
-    return total < THROW_LIMITS.maxPerMatch && (this.thrownAt[playerId] ?? 0) < THROW_LIMITS.maxPerTarget;
+    return Object.values(this.thrownAt).some((perTarget) => !isUsedUp(perTarget, playerId, THROW_LIMITS));
   };
 
-  /** False when an item with its own limit is used up for this match. */
-  hasItemLeft = (item: ThrowItemId): boolean =>
-    (this.thrownItems[item] ?? 0) < (getThrowItem(item).maxPerMatch ?? Infinity);
+  /** False when this item, or its whole group, is used up for this match or this player. */
+  hasItemLeft = (item: ThrowItemId, playerId: string): boolean =>
+    (this.thrownItems[item] ?? 0) < (getThrowItem(item).maxPerMatch ?? Infinity) &&
+    !isUsedUp(this.thrownAt[getThrowGroup(item)], playerId, THROW_LIMITS);
 
   setContext(context: ThrowContext): void {
     this.context = context;
@@ -306,11 +360,12 @@ export class ThrowStore {
 
   /** The local player throws. Returns false when a limit says no. */
   throwAt(playerId: string, item: ThrowItemId): boolean {
-    if (!this.canThrowAt(playerId) || !this.hasItemLeft(item)) return false;
+    if (!this.canThrowAt(playerId) || !this.hasItemLeft(item, playerId)) return false;
     this.closeMenu();
     const { myId, isOnline } = this.context;
     this.start(myId, playerId, item);
-    this.thrownAt[playerId] = (this.thrownAt[playerId] ?? 0) + 1;
+    const perTarget = this.thrownAt[getThrowGroup(item)];
+    perTarget[playerId] = (perTarget[playerId] ?? 0) + 1;
     this.thrownItems[item] = (this.thrownItems[item] ?? 0) + 1;
     this.isCoolingDown = true;
     this.cooldownTimer = setTimeout(() => {
@@ -342,7 +397,7 @@ export class ThrowStore {
     this.clearTable();
     clearTimeout(this.cooldownTimer);
     this.isCoolingDown = false;
-    this.thrownAt = {};
+    this.thrownAt = { prank: {}, friendly: {} };
     this.thrownItems = {};
     this.revenge = {};
     this.receiver.resetMatch();
@@ -357,6 +412,7 @@ export class ThrowStore {
       item: itemId,
       from,
       to,
+      startedAtMs: this.now(),
       flightMs: reduceMotion ? 0 : flight.ms,
       fuseMs: reduceMotion ? 0 : (fuse?.ms ?? 0),
       effectMs: reduceMotion ? THROW_TIMING.stillMs : effect.ms,
@@ -404,8 +460,8 @@ export class ThrowStore {
       // The toggle may have been switched off, or the bot may have left, during the wait
       const isSeated = this.context.seats.some((seat) => seat.id === bot.id);
       const hasRoom = this.flights.length < MAX_FLIGHTS;
-      const { id } = THROW_ITEMS[Math.floor(this.rng() * THROW_ITEMS.length)];
-      if (this.context.showIncoming && isSeated && hasRoom) this.start(bot.id, hit.from, id);
+      if (!this.context.showIncoming || !isSeated || !hasRoom) return;
+      this.start(bot.id, hit.from, pickBotReply(hit.item, this.rng));
     });
   }
 
@@ -539,9 +595,106 @@ export function getHammerPose(place: SeatPlace, avatarSize: number, size: ThrowI
   return { box: { left: at.x - pivot.x, top: at.y - pivot.y, width, height }, pivot, back: -8, hit: at.hit };
 }
 
-/** Where an item with a fuse waits at the avatar. */
-export function getRestBox(item: ThrowItemConfig, place: SeatPlace, avatarSize: number) {
-  return item.effect.kind === 'bonk' ? getHammerPose(place, avatarSize, item.size).box : getFuseBox(avatarSize, item.size);
+/**
+ * Where a friendly item sits. The heart is right on the avatar, but only for a moment. The others stay, so they
+ * sit on its left edge, and so does the still picture of the heart.
+ */
+export function getGiftBox(motion: GiftMotion, avatarSize: number, size: ThrowItemConfig['size'], isStill = false) {
+  if (motion !== 'beat' || isStill) {
+    const box = getFuseBox(avatarSize, size);
+    // Room to tip over
+    return { ...box, top: box.top - 1 };
+  }
+  const width = avatarSize * 0.84;
+  const height = (width * size.height) / size.width;
+  return { left: (avatarSize - width) / 2, top: (avatarSize - height) / 2 - 0.5, width, height };
+}
+
+/** Where an item that does not vanish into the avatar comes to rest. */
+export function getRestBox({ effect, fuse, size }: ThrowItemConfig, place: SeatPlace, avatarSize: number) {
+  if (effect.kind === 'bonk') return getHammerPose(place, avatarSize, size).box;
+  if (effect.kind === 'gift') return getGiftBox(effect.motion, avatarSize, size);
+  return fuse ? getFuseBox(avatarSize, size) : null;
+}
+
+/** One small picture that floats around a friendly item. All positions are middles, from the avatar's corner. */
+export interface GiftPiece {
+  width: number;
+  height: number;
+  /** Starts here and drifts to `x` early on its way. */
+  fromX: number;
+  x: number;
+  fromY: number;
+  toY: number;
+  sway: number;
+  minX: number;
+  maxX: number;
+  /** Shares of the whole effect. */
+  startAt: number;
+  lasts: number;
+  turn: number;
+  spin: number;
+  /** Where it stops in the still picture for reduce motion. */
+  stillAt: number;
+}
+
+/** Side to side as shares of the room, both edges first. With fewer pieces the front of the list is used. */
+const PIECE_SPOTS = [0.1, 0.88, 0.32, 0.68, 0.14, 0.84];
+const PETAL_TURNS = [40, -30, 70, 15, -60];
+const HEART_SIZES = [12, 13, 10, 12, 11, 10];
+/** The still picture needs no more to be understood. */
+const MAX_STILL_PIECES = 4;
+
+/** The pieces stay inside the splat box, so they never reach the name, the card count or the timer. */
+export function getGiftPieces(
+  motion: GiftMotion,
+  place: SeatPlace,
+  avatarSize: number,
+  size: ThrowItemConfig['size'],
+  isStill = false
+): GiftPiece[] {
+  const room = getSplatBox(place, avatarSize);
+  const wanted = { sway: GIFT_PIECES.petals, tip: GIFT_PIECES.steam, beat: GIFT_PIECES.hearts }[motion];
+  // Steam that does not move looks like a mistake
+  const count = !isStill ? wanted : motion === 'tip' ? 0 : Math.min(wanted, MAX_STILL_PIECES);
+  const bottom = avatarSize - 1;
+  return Array.from({ length: count }, (_, i): GiftPiece => {
+    const order = count > 1 ? i / (count - 1) : 0;
+    const width = { sway: 9, tip: 9, beat: HEART_SIZES[i % HEART_SIZES.length] }[motion];
+    const height = motion === 'tip' ? 15 : width;
+    const minX = room.left + 1 + width / 2;
+    const maxX = room.left + room.width - 1 - width / 2;
+    const top = room.top + 1 + height / 2;
+    const x = minX + PIECE_SPOTS[i % PIECE_SPOTS.length] * (maxX - minX);
+    const shared = { width, height, minX, maxX, stillAt: 0.25 + 0.5 * order };
+    if (motion === 'sway') {
+      const turn = PETAL_TURNS[i % PETAL_TURNS.length];
+      const fall = { fromY: top, toY: bottom - 2 - height / 2, startAt: 0.32 * order, lasts: 0.58 };
+      return { ...shared, ...fall, fromX: x, x, sway: 2.2, turn, spin: 150 };
+    }
+    if (motion === 'tip') {
+      const cup = getGiftBox(motion, avatarSize, size);
+      const above = cup.left + cup.width / 2 + [-2, 5, 0][i % 3];
+      const rise = { fromY: cup.top + 3, toY: top, startAt: 0.18 + 0.4 * order, lasts: 0.36 };
+      return { ...shared, ...rise, fromX: above, x: above, sway: 1.2, turn: 0, spin: 0 };
+    }
+    const rise = { fromY: bottom - 3 - height / 2, toY: top, startAt: 0.06 + 0.44 * order, lasts: 0.46 };
+    return { ...shared, ...rise, fromX: avatarSize / 2 + (x - avatarSize / 2) * 0.35, x, sway: 1.2, turn: 0, spin: 0 };
+  });
+}
+
+/** `progress` runs from 0 to 1 for the piece itself. */
+export function getPieceFrame(piece: GiftPiece, progress: number) {
+  'worklet';
+  const x = piece.fromX + (piece.x - piece.fromX) * Math.min(1, progress / 0.35);
+  const swayed = x + piece.sway * Math.sin(progress * Math.PI * 2);
+  return {
+    x: Math.min(piece.maxX, Math.max(piece.minX, swayed)),
+    y: piece.fromY + (piece.toY - piece.fromY) * progress,
+    rotation: piece.turn + piece.spin * progress,
+    // In quickly, out slowly, and nothing to see before and after
+    opacity: Math.max(0, Math.min(1, progress / 0.12, (1 - progress) / 0.3)),
+  };
 }
 
 /** The frosty frame: a little larger than the avatar, but never lower, because the name is right below. */

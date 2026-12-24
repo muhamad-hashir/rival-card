@@ -12,9 +12,17 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
-import { THROW_ITEMS, THROW_TIMING, THROW_TRAY } from '../constants/throwables';
+import { THROW_ITEMS, THROW_TRAY } from '../constants/throwables';
 import { hapticsService } from '../services/hapticsService';
-import { getTopTrayBox, getTrayLayout, NO_TRAY_ROOM, type SeatPlace, type ThrowStore } from '../utils/throwables';
+import {
+  getThrowGroup,
+  getTopTrayBox,
+  getTrayLayout,
+  NO_TRAY_ROOM,
+  TrayTapGuard,
+  type SeatPlace,
+  type ThrowStore,
+} from '../utils/throwables';
 import { AvatarIcon } from './AvatarIcon';
 import type { Throwables } from './ThrowableLayer';
 import { ThrowEffect, useShakeStyle, useSquashStyle } from './ThrowEffects';
@@ -105,7 +113,7 @@ export const ThrowSeatPressable: React.FC<{
   );
 };
 
-/** A square of 2 by 2 slots. When there is more than fits, an arrow shows which way to scroll. */
+/** A square of 2 by 2 slots. Arrows show where there is more to scroll to. */
 const ItemTray: React.FC<{
   store: ThrowStore;
   playerId: string;
@@ -114,11 +122,20 @@ const ItemTray: React.FC<{
   width: number;
   height: number;
 }> = ({ store, playerId, playerName, cell, width, height }) => {
-  const [openedAtMs] = useState(() => Date.now());
+  const [guard] = useState(() => new TrayTapGuard(Date.now()));
+  const [isAtStart, setIsAtStart] = useState(true);
   const [isAtEnd, setIsAtEnd] = useState(false);
   const canScroll = THROW_ITEMS.length > THROW_TRAY.perSide ** 2 || height < width;
   return (
-    <View style={[styles.tray, { width, height }]} testID="throw-tray">
+    <View
+      style={[styles.tray, { width, height }]}
+      testID="throw-tray"
+      // Only listens, before the slots and the scrolling hear of the touch
+      onStartShouldSetResponderCapture={() => {
+        guard.touched(Date.now());
+        return false;
+      }}
+    >
       <ScrollView
         contentContainerStyle={styles.trayItems}
         showsVerticalScrollIndicator={false}
@@ -126,32 +143,55 @@ const ItemTray: React.FC<{
         // Stops at whole rows
         snapToInterval={cell + THROW_TRAY.gap}
         onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          guard.scrolled(Date.now());
           store.keepMenuOpen();
+          setIsAtStart(contentOffset.y < cell / 2);
           setIsAtEnd(contentOffset.y + layoutMeasurement.height >= contentSize.height - cell / 2);
         }}
-        scrollEventThrottle={100}
+        scrollEventThrottle={50}
+        // The very end of a glide, which the throttle may swallow
+        onMomentumScrollEnd={() => guard.scrolled(Date.now())}
       >
-        {THROW_ITEMS.map(({ id, name }) => (
-          <ArcadePressable
-            key={id}
-            inScrollView
-            pressScale={0.9}
-            disabled={!store.hasItemLeft(id)}
-            onPress={() => {
-              if (Date.now() - openedAtMs >= THROW_TIMING.trayGuardMs) store.throwAt(playerId, id);
-            }}
-            style={[styles.cell, { width: cell, height: cell }, !store.hasItemLeft(id) && styles.cellUsedUp]}
-            accessibilityRole="button"
-            accessibilityLabel={`Throw ${name} at ${playerName}`}
-            testID={`throw-item-${id}`}
-          >
-            <Image source={THROWABLE_ART[id].item} fadeDuration={0} resizeMode="contain" style={{ width: cell - 11, height: cell - 8 }} />
-          </ArcadePressable>
-        ))}
+        {THROW_ITEMS.map(({ id, name }) => {
+          const isLeft = store.hasItemLeft(id, playerId);
+          const isFriendly = getThrowGroup(id) === 'friendly';
+          return (
+            <ArcadePressable
+              key={id}
+              inScrollView
+              pressScale={0.9}
+              disabled={!isLeft}
+              onPress={() => {
+                if (guard.mayThrow(Date.now())) store.throwAt(playerId, id);
+              }}
+              style={[
+                styles.cell,
+                isFriendly && styles.cellFriendly,
+                { width: cell, height: cell },
+                !isLeft && styles.cellUsedUp,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={isFriendly ? `Send ${name} to ${playerName}` : `Throw ${name} at ${playerName}`}
+              testID={`throw-item-${id}`}
+            >
+              <Image
+                source={THROWABLE_ART[id].item}
+                fadeDuration={0}
+                resizeMode="contain"
+                style={[{ width: cell - 11, height: cell - 8 }, !isLeft && styles.itemUsedUp]}
+              />
+            </ArcadePressable>
+          );
+        })}
       </ScrollView>
-      {canScroll && (
-        <View pointerEvents="none" style={[styles.scrollHint, isAtEnd ? styles.scrollHintTop : styles.scrollHintBottom]}>
-          <Ionicons name={isAtEnd ? 'chevron-up' : 'chevron-down'} size={12} color="#FACC15" testID="throw-scroll-hint" />
+      {canScroll && !isAtStart && (
+        <View pointerEvents="none" style={[styles.scrollHint, styles.scrollHintTop]} testID="throw-scroll-up">
+          <Ionicons name="chevron-up" size={12} color="#FACC15" />
+        </View>
+      )}
+      {canScroll && !isAtEnd && (
+        <View pointerEvents="none" style={[styles.scrollHint, styles.scrollHintBottom]} testID="throw-scroll-down">
+          <Ionicons name="chevron-down" size={12} color="#FACC15" />
         </View>
       )}
     </View>
@@ -347,7 +387,16 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#F59E0B',
   },
+  cellFriendly: {
+    backgroundColor: '#FCE0EC',
+    borderColor: '#F472A8',
+  },
+  // ArcadePressable sets the opacity of the slot itself, so only colors work here
   cellUsedUp: {
+    backgroundColor: '#E2E4EA',
+    borderColor: '#C3C7D1',
+  },
+  itemUsedUp: {
     opacity: 0.35,
   },
 });

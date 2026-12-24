@@ -15,19 +15,32 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { THROW_SHAKE, THROW_SQUASH } from '../constants/throwables';
+import { BIG_HEART_MS, THROW_SHAKE, THROW_SQUASH, THROW_TIMING, type GiftMotion } from '../constants/throwables';
 import {
   getFrostBox,
   getFuseBox,
+  getGiftBox,
+  getGiftPieces,
   getHammerPose,
+  getMsUntil,
+  getPieceFrame,
   getSplatBox,
   getStarsBox,
   getThrowItem,
+  type GiftPiece,
   type SeatPlace,
   type Throw,
   type ThrowStore,
 } from '../utils/throwables';
-import { THROWABLE_ART, type BlastArt, type BonkArt, type FreezeArt, type SplatArt, type WhackArt } from './throwableArt';
+import {
+  THROWABLE_ART,
+  type BlastArt,
+  type BonkArt,
+  type FreezeArt,
+  type GiftArt,
+  type SplatArt,
+  type WhackArt,
+} from './throwableArt';
 
 interface EffectProps<Art> {
   item: Throw;
@@ -36,13 +49,17 @@ interface EffectProps<Art> {
   place: SeatPlace;
 }
 
+/** Wait before the animation of an effect that belongs to this moment of the throw. */
+const getWaitMs = (item: Throw, momentMs: number): number =>
+  Math.max(0, getMsUntil(item, momentMs) - THROW_TIMING.effectLeadMs);
+
 /** Runs from 0 to 1 once the item has landed. The wait is on the UI thread, so a busy phone keeps them together. */
 function useProgress(item: Throw, delayMs: number, durationMs: number): SharedValue<number> {
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(0);
   useEffect(() => {
     if (reduceMotion) return;
-    progress.value = withDelay(delayMs, withTiming(1, { duration: durationMs, easing: Easing.linear }));
+    progress.value = withDelay(getWaitMs(item, delayMs), withTiming(1, { duration: durationMs, easing: Easing.linear }));
     return () => cancelAnimation(progress);
   }, [item, delayMs, durationMs, progress, reduceMotion]);
   return progress;
@@ -280,9 +297,99 @@ const Bonk: React.FC<EffectProps<BonkArt>> = ({ item, art, size, place }) => {
   );
 };
 
+const FloatingPiece: React.FC<{ piece: GiftPiece; image: GiftArt['piece']; progress: SharedValue<number> }> = ({
+  piece,
+  image,
+  progress,
+}) => {
+  const reduceMotion = useReducedMotion();
+  const pieceStyle = useAnimatedStyle(() => {
+    const own = reduceMotion ? piece.stillAt : (progress.value - piece.startAt) / piece.lasts;
+    const frame = getPieceFrame(piece, Math.min(1, Math.max(0, own)));
+    return {
+      opacity: reduceMotion ? 1 : frame.opacity,
+      transform: [
+        { translateX: frame.x - piece.width / 2 },
+        { translateY: frame.y - piece.height / 2 },
+        { rotate: `${frame.rotation}deg` },
+      ],
+    };
+  });
+  return (
+    <Animated.View style={[styles.layer, pieceStyle]}>
+      <Image source={image} fadeDuration={0} style={{ width: piece.width, height: piece.height }} />
+    </Animated.View>
+  );
+};
+
+const CLINK_SIZE = 24;
+
+/** A friendly item at the avatar, with petals, steam or small hearts floating around it. */
+const Gift: React.FC<EffectProps<GiftArt> & { motion: GiftMotion }> = ({ item, art, size, place, motion }) => {
+  const reduceMotion = useReducedMotion();
+  const progress = useProgress(item, item.flightMs, item.effectMs);
+  const itemSize = getThrowItem(item.item).size;
+  const box = getGiftBox(motion, size, itemSize, reduceMotion);
+  const heartEnd = BIG_HEART_MS / item.effectMs;
+
+  const itemStyle = useAnimatedStyle(() => {
+    const p = progress.value;
+    if (reduceMotion) return { opacity: 1, transform: [{ rotate: '0deg' }, { scale: 1 }] };
+    if (motion === 'beat') {
+      const own = Math.min(1, p / heartEnd);
+      return {
+        opacity: interpolate(own, [0, 0.004, 0.68, 1], [0, 1, 1, 0]),
+        transform: [
+          { rotate: '0deg' },
+          { scale: interpolate(own, [0, 0.16, 0.34, 0.52, 0.68, 1], [0.8, 1, 0.84, 1, 0.92, 0.5]) },
+        ],
+      };
+    }
+    const sway = 4 * Math.sin(p * Math.PI * 4) * (1 - p);
+    const tip = interpolate(p, [0, 0.05, 0.14, 0.24, 0.34, 1], [4, 13, -5, 3, 0, 0]);
+    return {
+      opacity: interpolate(p, [0, 0.001, 0.82, 1], [0, 1, 1, 0]),
+      transform: [
+        { rotate: `${motion === 'tip' ? tip : sway}deg` },
+        { scale: motion === 'tip' ? 1 : interpolate(p, [0, 0.05, 0.1, 0.15, 1], [0.85, 1, 0.95, 1, 1]) },
+      ],
+    };
+  });
+  const burstStyle = useAnimatedStyle(() => ({
+    opacity: reduceMotion ? 1 : interpolate(progress.value, [0, 0.001, 0.24, 0.36, 1], [0, 1, 1, 0, 0]),
+    transform: [
+      { scale: reduceMotion ? 1 : interpolate(progress.value, [0, 0.07, 0.12, 0.18, 1], [0.3, 1, 0.9, 1, 1]) },
+    ],
+  }));
+
+  const pieces = getGiftPieces(motion, place, size, itemSize, reduceMotion).map((piece, index) => (
+    <FloatingPiece key={index} piece={piece} image={art.piece} progress={progress} />
+  ));
+  // Bouquet and cup move around their foot, a heart around its middle
+  const origin = [box.width / 2, motion === 'beat' && !reduceMotion ? box.height / 2 : box.height, 0];
+  const isFalling = motion === 'sway';
+  return (
+    <>
+      {!isFalling && pieces}
+      <Animated.View style={[styles.box, box, { transformOrigin: origin }, itemStyle]}>
+        <Image source={THROWABLE_ART[item.item].item} fadeDuration={0} style={{ width: box.width, height: box.height }} />
+      </Animated.View>
+      {isFalling && pieces}
+      {art.burst && (
+        <Animated.View
+          style={[styles.box, { left: box.left + box.width + 4 - CLINK_SIZE / 2, top: box.top + 9 - CLINK_SIZE / 2 }, burstStyle]}
+        >
+          <Image source={art.burst} fadeDuration={0} style={{ width: CLINK_SIZE, height: CLINK_SIZE }} />
+        </Animated.View>
+      )}
+    </>
+  );
+};
+
 /** Lies over the avatar it belongs to. Mounted when the throw starts, visible from the moment it lands. */
 export const ThrowEffect: React.FC<{ item: Throw; size: number; place: SeatPlace }> = ({ item, size, place }) => {
   const { effect } = THROWABLE_ART[item.item];
+  const config = getThrowItem(item.item).effect;
   const shared = { item, size, place };
   return (
     <View pointerEvents="none" style={[styles.box, styles.aboveAvatar, { left: 0, top: 0, width: size, height: size }]}>
@@ -291,6 +398,7 @@ export const ThrowEffect: React.FC<{ item: Throw; size: number; place: SeatPlace
       {effect.kind === 'blast' && <Blast art={effect} {...shared} />}
       {effect.kind === 'freeze' && <Freeze art={effect} {...shared} />}
       {effect.kind === 'bonk' && <Bonk art={effect} {...shared} />}
+      {effect.kind === 'gift' && config.kind === 'gift' && <Gift art={effect} motion={config.motion} {...shared} />}
     </View>
   );
 };
@@ -311,7 +419,7 @@ function useHitProgress(store: ThrowStore, playerId: string, kind: 'whack' | 'bo
     if (!hit || reduceMotion) return;
     progress.value = 0;
     progress.value = withDelay(
-      hit.flightMs + hit.fuseMs,
+      getWaitMs(hit, hit.flightMs + hit.fuseMs),
       withTiming(1, { duration: durationMs, easing: Easing.linear })
     );
     return () => {

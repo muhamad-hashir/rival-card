@@ -601,6 +601,39 @@ class SoundService {
         const squeak = late < 0 ? 0 : Math.sin(phase + 0.6 * Math.sin(phase * 2)) * Math.min(1, late / 0.015) * Math.exp(-late * 11);
         return knock(t) * Math.exp(-t * 22) + muffle(noise, 0.5) * 0.4 * Math.exp(-t * 90) + squeak * 0.4;
       }));
+    } else if (sound === 'rustle') {
+      // Wrapping paper, then two warm notes
+      this.soundCache.set(sound, this.synthesize(0.6, 0.5, (t, noise) => {
+        const paper = muffle(noise, 0.3) * (0.4 + 0.6 * Math.abs(Math.sin(2 * Math.PI * 11 * t))) * Math.exp(-t * 14);
+        return [[0.04, 659], [0.17, 880]].reduce((sum, [start, pitch]) => {
+          const age = t - start;
+          if (age < 0) return sum;
+          const tone = Math.sin(2 * Math.PI * pitch * age) + 0.25 * Math.sin(4 * Math.PI * pitch * age);
+          return sum + tone * 0.45 * Math.min(1, age / 0.015) * Math.exp(-age * 7);
+        }, paper * 0.8);
+      }));
+    } else if (sound === 'clink') {
+      // Two cups touch, and touch once more. The overtones of china are not in tune
+      const overtones = [[2350, 1, 14], [3910, 0.6, 20], [6120, 0.35, 32]];
+      this.soundCache.set(sound, this.synthesize(0.45, 0.55, (t) =>
+        [[0, 1], [0.085, 0.45]].reduce((sum, [start, loudness]) => {
+          const age = t - start;
+          if (age < 0) return sum;
+          const ring = overtones.reduce((all, [pitch, part, fade]) => all + part * Math.sin(2 * Math.PI * pitch * age) * Math.exp(-age * fade), 0);
+          return sum + ring * loudness * Math.min(1, age / 0.001);
+        }, 0)
+      ));
+    } else if (sound === 'pops') {
+      // Two soft bubbles, the second one higher
+      const phases = [0, 0];
+      this.soundCache.set(sound, this.synthesize(0.36, 0.6, (t) =>
+        [[0, 340], [0.13, 480]].reduce((sum, [start, pitch], i) => {
+          const age = t - start;
+          if (age < 0) return sum;
+          phases[i] += (2 * Math.PI * pitch * (1 + 0.8 * (1 - Math.exp(-age * 22)))) / THROW_SAMPLE_RATE;
+          return sum + Math.sin(phases[i]) * Math.min(1, age / 0.008) * Math.exp(-age * 17);
+        }, 0)
+      ));
     }
   }
 

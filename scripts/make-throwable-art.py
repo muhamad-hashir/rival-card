@@ -647,6 +647,185 @@ def draw_hammer_burst(scale):
     return c.image()
 
 
+# ---------------------------------------------------------------- Roses
+ROSE, ROSE_SHADE, ROSE_SHINE = (240, 48, 84), (178, 20, 66), (255, 150, 170)
+PINK, PINK_SHADE, PINK_SHINE = (255, 128, 168), (226, 72, 128), (255, 206, 222)
+PAPER, PAPER_SHADE = (255, 247, 230), (240, 212, 172)
+BOW, BOW_SHADE = (255, 205, 40), (246, 150, 30)
+
+
+def rose_shape(c, x, y, r):
+    petals = [circle(c, x + r * 0.42 * np.cos(a), y + r * 0.42 * np.sin(a), r * 0.62) for a in np.radians(np.arange(5) * 72 - 90)]
+    return melt(petals, r * 0.12)
+
+
+def rose(c, x, y, r, color, shade, shine):
+    body = rose_shape(c, x, y, r)
+    c.fill(body < 2.0, NAVY)
+    c.fill(body < 0, color)
+    c.fill((body < 0) & (rose_shape(c, x - r * 0.16, y - r * 0.2, r) > 0), shade)
+    # Rolled-up petals: a spiral with one more petal edge below it
+    turns = [(x + r * (0.06 + 0.085 * a) * np.cos(a * 1.25 - 0.6), y + r * (0.06 + 0.085 * a) * np.sin(a * 1.25 - 0.6)) for a in np.linspace(0, 6.6, 26)]
+    c.fill(strokes(c, [turns], 0.62) < 0, shade)
+    c.fill(capsule(c, x - r * 0.62, y - r * 0.3, x - r * 0.36, y - r * 0.68, 0.75) < 0, shine)
+
+
+def draw_roses(scale):
+    c = Canvas(40, 46, EGG_ZOOM, scale)
+    leaves = [capsule(c, 20, 20, x, y, 3.4, 0.8) for x, y in ((3.4, 21.4), (36.6, 21.4), (9.4, 5.4), (30.6, 5.4))]
+    leaf = np.minimum.reduce(leaves)
+    c.fill(leaf < 2.0, NAVY)
+    c.fill(leaf < 0, LEAF)
+    c.fill((leaf < 0) & (c.y > 19.6), LEAF_SHADE)
+    # Paper cone, open at the top, flared below the bow
+    cone = np.minimum(polygon(c, [(6.6, 20.6), (33.4, 20.6), (22.4, 36.2), (17.6, 36.2)]),
+                      polygon(c, [(18.0, 34.6), (22.0, 34.6), (27.4, 42.2), (20, 40.6), (12.6, 42.2)]))
+    c.fill(cone < 2.3, NAVY)
+    c.fill(cone < 0.3, PAPER)
+    c.fill((cone < 0.3) & (c.x > 20 + (36 - c.y) * 0.24), PAPER_SHADE)
+    rose(c, 11.6, 15.6, 7.0, PINK, PINK_SHADE, PINK_SHINE)
+    rose(c, 28.4, 15.6, 7.0, PINK, PINK_SHADE, PINK_SHINE)
+    rose(c, 20, 12.2, 8.2, ROSE, ROSE_SHADE, ROSE_SHINE)
+    # Front fold of the paper
+    fold = polygon(c, [(6.6, 21.2), (20, 27.0), (33.4, 21.2), (22.4, 36.2), (17.6, 36.2)])
+    c.fill(fold < 1.5, NAVY)
+    c.fill(fold < 0, PAPER)
+    c.fill((fold < 0) & (c.x > 20.4), PAPER_SHADE)
+    bow = np.minimum.reduce([oval(c, 15.6, 34.4, 3.7, 2.5, 18), oval(c, 24.4, 34.4, 3.7, 2.5, -18), circle(c, 20, 35, 2.1)])
+    c.fill(bow < 1.6, NAVY)
+    c.fill(bow < 0, BOW)
+    c.fill((bow < 0) & (c.y > 35.4), BOW_SHADE)
+    c.fill(np.abs(circle(c, 20, 35, 2.1)) < 0.4, NAVY)
+    return c.image()
+
+
+def draw_roses_petal(scale):
+    c = Canvas(14, 14, 1.0, scale)
+    petal = melt([oval(c, 7, 7.6, 3.5, 4.7, 24), circle(c, 8.8, 4.4, 1.7)], 1.2)
+    c.fill(petal < 1.3, NAVY)
+    c.fill(petal < 0, PINK)
+    c.fill((petal < 0) & (c.x + c.y * 0.6 > 12.4), PINK_SHADE)
+    c.fill(capsule(c, 5.4, 7.6, 6.6, 5.2, 0.6) < 0, PINK_SHINE)
+    return c.image()
+
+
+# ---------------------------------------------------------------- Chai
+CUP, CUP_SHADE = (255, 250, 238), (222, 214, 226)
+CHAI, CHAI_SHADE, CHAI_FOAM = (206, 128, 62), (166, 92, 42), (240, 186, 122)
+BAND, BAND_SHADE = (20, 178, 170), (12, 128, 140)
+STEAM = (255, 255, 255)
+
+
+def cup_shape(c, grow=0.0):
+    """Wide at the rim, round at the foot."""
+    half = np.interp(c.y, [15, 24, 31, 35.4], [13.4, 12.4, 9.6, 6.6])
+    side = (np.abs(c.x - 24) - half) * 0.93
+    return np.maximum.reduce([side, 15 - c.y, c.y - 35.4]) - grow
+
+
+def draw_chai(scale):
+    c = Canvas(42, 40, EGG_ZOOM, scale)
+    handle = np.abs(oval(c, 10.4, 22.8, 5.6, 5.9)) - 1.7
+    rim = egg_shape(c, 24, 15, 14.0, 4.3, 0)
+    foot = egg_shape(c, 24, 35.6, 7.4, 1.7, 0)
+    body = np.minimum.reduce([cup_shape(c), rim, foot])
+    c.fill(np.minimum(handle, body) < 2.2, NAVY)
+    c.fill(handle < 0, CUP)
+    c.fill((handle < 0) & (c.y > 25.4), CUP_SHADE)
+    c.fill((body < 1.1) & (handle < 2.2), NAVY)
+    c.fill(body < 0, CUP)
+    c.fill((body < 0) & (c.x > 32.6 - np.clip(c.y - 24, 0, 12) * 0.45), CUP_SHADE)
+    # Painted band with dots, like truck art
+    dip = c.y - 2.4 * (1 - ((c.x - 24) / 12) ** 2)
+    band = (cup_shape(c) < 0) & (dip > 27.0) & (dip < 30.2)
+    c.fill(band, BAND)
+    c.fill(band & (c.x > 30.6), BAND_SHADE)
+    for x in (16.0, 19.9, 24.0, 28.1, 32.0):
+        y = 28.6 + 2.4 * (1 - ((x - 24) / 12) ** 2)
+        c.fill((circle(c, x, y, 1.05) < 0) & band, BOW)
+    c.fill(rim < 0.2, NAVY)
+    c.fill(rim < -0.1, CUP)
+    tea = egg_shape(c, 24, 15.2, 12.0, 2.9, 0)
+    c.fill(tea < 0.55, NAVY)
+    c.fill(tea < 0, CHAI)
+    c.fill((tea < 0) & (oval(c, 24, 16.6, 11.6, 3.0) > 0), CHAI_SHADE)
+    c.fill(oval(c, 20.4, 15.8, 4.0, 0.9) < 0, CHAI_FOAM)
+    # Happy face
+    for side in (-1, 1):
+        eye = np.maximum(np.abs(circle(c, 24 + side * 5.0, 24.2, 2.0)) - 0.8, c.y - 24.2)
+        c.fill(eye < 0, NAVY)
+        c.fill(oval(c, 24 + side * 8.0, 26.2, 1.6, 0.95) < 0, (255, 160, 160))
+    mouth = np.maximum(circle(c, 24, 24.8, 2.5), 25.0 - c.y)
+    c.fill(mouth < 0.2, NAVY)
+    # Steam, so it reads as hot at tray size
+    for x, turn in ((18.6, 1), (25.0, -1), (31.0, 1)):
+        top, bottom = (1.9, 8.8) if x == 25.0 else (3.4, 9.0)
+        line = [[(x + turn * 1.3 * np.sin((y - top) * 0.95), y) for y in np.linspace(top, bottom, 12)]]
+        c.fill(strokes(c, line, 0.95) < 1.1, NAVY)
+        c.fill(strokes(c, line, 0.95) < 0, STEAM)
+    return c.image()
+
+
+def draw_chai_steam(scale):
+    c = Canvas(12, 20, 1.0, scale)
+    line = [[(6 + 2.1 * np.sin((y - 3) * 0.48), y) for y in np.linspace(3.4, 16.6, 16)]]
+    c.fill(strokes(c, line, 1.25) < 1.25, NAVY)
+    c.fill(strokes(c, line, 1.25) < 0, STEAM)
+    return c.image()
+
+
+def draw_chai_clink(scale):
+    """Four-pointed sparkles thrown out from where cup and avatar meet."""
+    c = Canvas(30, 30, 1.2, scale)
+    rays = [capsule(c, 15 + 6.4 * np.cos(a), 15 + 6.4 * np.sin(a), 15 + 9.4 * np.cos(a), 15 + 9.4 * np.sin(a), 0.95, 0.7) for a in np.radians((-60, 0, 60, 120, 180, 240))]
+    stars = [polygon(c, star_points(x, y, r, r * 0.3, 4)) for x, y, r in ((15, 15, 6.4), (24.6, 6.4, 3.9), (4.8, 22.8, 3.5), (6.2, 5.8, 2.9), (24.6, 24.4, 3.1))]
+    rays, stars = np.minimum.reduce(rays), np.minimum.reduce(stars)
+    c.fill(np.minimum(rays, stars) < 1.15, NAVY)
+    c.fill(rays < 0, WHITE)
+    c.fill(stars < 0, BURST)
+    c.fill(polygon(c, star_points(15, 15, 3.4, 1.2, 4)) < 0, WHITE)
+    return c.image()
+
+
+# ---------------------------------------------------------------- Hearts
+HEART, HEART_SHADE, HEART_SHINE = (255, 62, 104), (206, 24, 84), (255, 184, 200)
+
+
+def heart_shape(c, x, y, r):
+    t = np.linspace(0, 2 * np.pi, 97)[:-1]
+    px = 16 * np.sin(t) ** 3
+    py = 13 * np.cos(t) - 5 * np.cos(2 * t) - 2 * np.cos(3 * t) - np.cos(4 * t)
+    return polygon(c, [(x + r * u / 16, y - r * v / 16) for u, v in zip(px, py)])
+
+
+def draw_hearts(scale):
+    c = Canvas(40, 38, EGG_ZOOM, scale)
+    body = heart_shape(c, 20, 17.6, 14.6) - 1.2
+    c.fill(body < 2.4, NAVY)
+    c.fill(body < 0, HEART)
+    c.fill((body < 0) & (heart_shape(c, 18.4, 15.4, 14.6) - 1.2 > 0), HEART_SHADE)
+    c.fill(capsule(c, 8.2, 13.8, 11.6, 9.0, 1.6) < 0, HEART_SHINE)
+    c.fill(circle(c, 7.9, 17.6, 1.0) < 0, HEART_SHINE)
+    for side in (-1, 1):
+        c.fill(oval(c, 20 + side * 5.2, 16.8, 1.9, 2.6) < 0, NAVY)
+        c.fill(circle(c, 20 + side * 5.2 - 0.5, 15.8, 0.8) < 0, WHITE)
+        c.fill(oval(c, 20 + side * 9.2, 20.4, 1.8, 1.1) < 0, HEART_SHINE)
+    mouth = np.maximum(circle(c, 20, 20.0, 3.5), 20.2 - c.y)
+    c.fill(mouth < 0, NAVY)
+    c.fill((mouth < -0.7) & (circle(c, 20, 23.6, 2.0) < 0), HEART_SHINE)
+    return c.image()
+
+
+def draw_hearts_mini(scale):
+    c = Canvas(16, 15, 1.0, scale)
+    body = heart_shape(c, 8, 6.9, 5.4) - 0.5
+    c.fill(body < 1.4, NAVY)
+    c.fill(body < 0, PINK)
+    c.fill((body < 0) & (heart_shape(c, 7.2, 5.9, 5.4) - 0.5 > 0), PINK_SHADE)
+    c.fill(capsule(c, 4.3, 6.0, 5.4, 4.3, 0.75) < 0, WHITE)
+    return c.image()
+
+
 SPRITES = {
     "egg": draw_egg,
     "egg_splat": draw_splat,
@@ -668,6 +847,13 @@ SPRITES = {
     "ice_shards": draw_ice_shards,
     "hammer": draw_hammer,
     "hammer_burst": draw_hammer_burst,
+    "roses": draw_roses,
+    "roses_petal": draw_roses_petal,
+    "chai": draw_chai,
+    "chai_steam": draw_chai_steam,
+    "chai_clink": draw_chai_clink,
+    "hearts": draw_hearts,
+    "hearts_mini": draw_hearts_mini,
 }
 
 

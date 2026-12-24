@@ -18,6 +18,7 @@ import { multiplayerService } from '../services/multiplayerService';
 import { soundService } from '../services/soundService';
 import {
   getFlightPath,
+  getMsUntil,
   getRestBox,
   getThrowFrame,
   getThrowItem,
@@ -124,13 +125,12 @@ const FlyingItem: React.FC<{
   layerRef: React.RefObject<ViewRef | null>;
 }> = ({ item, avatars, layerRef }) => {
   const config = getThrowItem(item.item);
-  const { size, flight, fuse } = config;
+  const { size, flight } = config;
   const { width, height } = size;
   const { spins } = flight;
-  // On a fuse it does not vanish into the avatar, but comes to rest at its edge
-  const endScale = fuse ? getRestBox(config, 'side', 0).width / width : undefined;
   const progress = useSharedValue(0);
   const path = useSharedValue<FlightPath | null>(null);
+  const endScale = useSharedValue<number | undefined>(undefined);
 
   useEffect(() => {
     let isMounted = true;
@@ -147,15 +147,17 @@ const FlyingItem: React.FC<{
         if (!isMounted) return;
         const target = { x: to.x, y: to.y };
         const seat = avatars.get(item.to);
-        if (fuse && seat) {
-          const rest = getRestBox(config, seat.place, seat.size);
+        // Some items do not vanish into the avatar, but come to rest beside it or on it
+        const rest = seat && getRestBox(config, seat.place, seat.size);
+        if (rest) {
+          endScale.value = rest.width / width;
           target.x = to.left + rest.left + rest.width / 2;
           target.y = to.top + rest.top + rest.height / 2;
         }
         const { start, bend, end } = getFlightPath(from, target, layer.x, flight.height);
         const toLayer = ({ x, y }: Point): Point => ({ x: x - layer.left, y: y - layer.top });
         path.value = { start: toLayer(start), bend: toLayer(bend), end: toLayer(end) };
-        progress.value = withTiming(1, { duration: item.flightMs, easing: Easing.linear });
+        progress.value = withTiming(1, { duration: getMsUntil(item, item.flightMs), easing: Easing.linear });
       })
       // Without both seats there is nothing to fly between; the splat still shows
       .catch(() => {});
@@ -163,11 +165,11 @@ const FlyingItem: React.FC<{
       isMounted = false;
       cancelAnimation(progress);
     };
-  }, [avatars, item, layerRef, path, progress, config, flight, fuse]);
+  }, [avatars, item, layerRef, path, progress, endScale, config, flight, width]);
 
   const flightStyle = useAnimatedStyle(() => {
     if (!path.value) return { opacity: 0, transform: [] };
-    const frame = getThrowFrame(path.value, progress.value, spins, endScale);
+    const frame = getThrowFrame(path.value, progress.value, spins, endScale.value);
     return {
       opacity: frame.opacity,
       transform: [

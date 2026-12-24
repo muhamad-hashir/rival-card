@@ -1,8 +1,33 @@
 // src/constants/throwables.ts - Every number you may want to tune for table throwables, in one place
 
 /** Sounds are made in services/soundService.ts, vibrations in services/hapticsService.ts. */
-export type ThrowSound = 'splat' | 'squish' | 'slap' | 'fuse' | 'boom' | 'freeze' | 'whoosh' | 'bonk';
-export type ThrowHaptic = 'light' | 'soft' | 'sharp' | 'double' | 'ticks' | 'thump';
+export type ThrowSound =
+  | 'splat'
+  | 'squish'
+  | 'slap'
+  | 'fuse'
+  | 'boom'
+  | 'freeze'
+  | 'whoosh'
+  | 'bonk'
+  | 'rustle'
+  | 'clink'
+  | 'pops';
+export type ThrowHaptic =
+  | 'light'
+  | 'soft'
+  | 'sharp'
+  | 'double'
+  | 'ticks'
+  | 'thump'
+  | 'flutter'
+  | 'clink'
+  | 'heartbeat';
+
+/** Pranks and friendly items are counted apart, see THROW_LIMITS. */
+export type ThrowGroup = 'prank' | 'friendly';
+/** sway: a bouquet with falling petals. tip: a cup that clinks and steams. beat: a heart that lets small ones go. */
+export type GiftMotion = 'sway' | 'tip' | 'beat';
 
 export interface ThrowItemConfig {
   id: string;
@@ -15,13 +40,18 @@ export interface ThrowItemConfig {
    * What the avatar shows, including the fade at the end.
    * splat: pictures stacked on the avatar. whack: a comic burst and a shake. blast: smoke, soot and stars.
    * freeze: a frosty frame that cracks. bonk: a hammer that squashes the avatar, then stars.
+   * gift: the item itself at the avatar, with small pictures that float around it.
    */
-  effect: { kind: 'splat' | 'whack' | 'blast' | 'freeze' | 'bonk'; ms: number };
+  effect:
+    | { kind: 'splat' | 'whack' | 'blast' | 'freeze' | 'bonk'; ms: number }
+    | { kind: 'gift'; ms: number; motion: GiftMotion };
   sound: ThrowSound;
   haptic: ThrowHaptic;
+  /** A prank when left out. */
+  group?: ThrowGroup;
   /** The item first waits at the avatar this long. Needs a whole number of spins, so it arrives upright. */
   fuse?: { ms: number; sound: ThrowSound };
-  /** On top of THROW_LIMITS, which all items share. */
+  /** On top of THROW_LIMITS. */
   maxPerMatch?: number;
 }
 
@@ -91,22 +121,55 @@ export const THROW_ITEMS = [
     sound: 'bonk',
     haptic: 'thump',
   },
+  {
+    id: 'roses',
+    name: 'Roses',
+    group: 'friendly',
+    size: { width: 70, height: 80 },
+    // Gifts do not spin
+    flight: { ms: 750, spins: 0, height: 1.2 },
+    effect: { kind: 'gift', ms: 2_000, motion: 'sway' },
+    sound: 'rustle',
+    haptic: 'flutter',
+  },
+  {
+    id: 'chai',
+    name: 'Chai',
+    group: 'friendly',
+    size: { width: 74, height: 70 },
+    flight: { ms: 750, spins: 0, height: 1.1 },
+    effect: { kind: 'gift', ms: 2_000, motion: 'tip' },
+    sound: 'clink',
+    haptic: 'clink',
+  },
+  {
+    id: 'hearts',
+    name: 'Hearts',
+    group: 'friendly',
+    size: { width: 70, height: 66 },
+    flight: { ms: 700, spins: 0, height: 1.2 },
+    effect: { kind: 'gift', ms: 2_000, motion: 'beat' },
+    sound: 'pops',
+    haptic: 'heartbeat',
+  },
 ] as const satisfies readonly ThrowItemConfig[];
 
 export type ThrowItemId = (typeof THROW_ITEMS)[number]['id'];
 
-/** How often a player may throw, all items together. */
+/** How often a player may throw. Pranks and friendly items each have the full count, so a rose never costs an egg. */
 export const THROW_LIMITS = {
-  /** Wait between two throws. */
+  /** Wait between two throws, whatever they are. */
   cooldownMs: 8_000,
   maxPerMatch: 10,
   maxPerTarget: 5,
 } as const;
 
-/** How a bot that you hit throws back. It picks any item. */
+/** How a bot that you hit throws back. Bots never start. A friendly item always gets a friendly one back. */
 export const BOT_REVENGE = {
   /** 0 = never, 1 = every time. */
   chance: 0.25,
+  /** How often the answer to a prank is a friendly item. */
+  friendlyChance: 0.15,
   delayMinMs: 1_500,
   delayMaxMs: 3_000,
   /** Wait between two throws of the same bot. */
@@ -122,11 +185,16 @@ export const THROW_TIMING = {
   menuMs: 4_000,
   /** A double tap on "+" must not throw the item that appears in its place. */
   trayGuardMs: 250,
+  /** Effects are started this much early, because it takes about two frames until they show. */
+  effectLeadMs: 32,
+  /** A touch throws only when the tray had stopped scrolling this long before it. */
+  trayStillMs: 200,
 } as const;
 
 /**
  * What every phone accepts from one other player in an online room. A little looser than THROW_LIMITS, because
- * messages can bunch up on the way, but tight enough to stop a changed app from flooding the table.
+ * messages can bunch up on the way, but tight enough to stop a changed app from flooding the table. Also counted
+ * apart for pranks and friendly items.
  */
 export const RECEIVE_LIMITS = {
   minGapMs: 4_000,
@@ -147,6 +215,11 @@ export const MAX_FLIGHTS = 3;
 export const THROW_SHAKE = { px: 3, ms: 300 } as const;
 /** The hammer presses the avatar down to this height, for a moment. */
 export const THROW_SQUASH = { scale: 0.72, ms: 450 } as const;
+
+/** Small pictures around a friendly item. Lower a number if slow phones stutter; the rest spreads out by itself. */
+export const GIFT_PIECES = { petals: 5, steam: 3, hearts: 6 } as const;
+/** The big heart covers the face of the avatar, so it is gone this soon, fade included. */
+export const BIG_HEART_MS = 500;
 
 /** The tray: a square of 2 by 2 slots. Further items are scrolled to. */
 export const THROW_TRAY = {

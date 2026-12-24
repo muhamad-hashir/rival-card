@@ -112,10 +112,16 @@ class HapticsService {
       [70, 140].forEach((ms) => setTimeout(() => void this.cardSelection(), ms));
       return this.cardSelection();
     }
+    if (kind === 'flutter') {
+      setTimeout(() => void this.cardSelection(), 160);
+      return this.cardSelection();
+    }
+    if (kind === 'clink') setTimeout(() => void this.cardSnap(), 90);
+    if (kind === 'heartbeat') setTimeout(() => void this.throwImpact('soft'), 170);
     if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
       const { Rigid, Soft } = ExpoHaptics.ImpactFeedbackStyle;
-      void ExpoHaptics.impactAsync(kind === 'sharp' ? Rigid : Soft).catch(() => {});
+      void ExpoHaptics.impactAsync(kind === 'sharp' || kind === 'clink' ? Rigid : Soft).catch(() => {});
     } catch {
       // Gracefully ignore
     }

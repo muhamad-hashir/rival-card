@@ -28,11 +28,18 @@ export type FreezeArt = {
   shards: ImageSourcePropType;
 };
 export type BonkArt = { kind: 'bonk'; burst: ImageSourcePropType; stars: ImageSourcePropType };
+export type GiftArt = {
+  kind: 'gift';
+  /** One petal, wisp of steam or small heart. */
+  piece: ImageSourcePropType;
+  /** Square, where a cup touches the avatar. */
+  burst?: ImageSourcePropType;
+};
 
 export interface ThrowableArt {
   /** In the air and in the tray. */
   item: ImageSourcePropType;
-  effect: SplatArt | WhackArt | BlastArt | FreezeArt | BonkArt;
+  effect: SplatArt | WhackArt | BlastArt | FreezeArt | BonkArt | GiftArt;
 }
 
 type KindOf<Id extends ThrowItemId> = Extract<(typeof THROW_ITEMS)[number], { id: Id }>['effect']['kind'];
@@ -89,6 +96,22 @@ const ART: { [Id in ThrowItemId]: ThrowableArt & { effect: { kind: KindOf<Id> } 
       burst: require('../../assets/effects/hammer_burst.png'),
       stars: require('../../assets/effects/bomb_stars.png'),
     },
+  },
+  roses: {
+    item: require('../../assets/effects/roses.png'),
+    effect: { kind: 'gift', piece: require('../../assets/effects/roses_petal.png') },
+  },
+  chai: {
+    item: require('../../assets/effects/chai.png'),
+    effect: {
+      kind: 'gift',
+      piece: require('../../assets/effects/chai_steam.png'),
+      burst: require('../../assets/effects/chai_clink.png'),
+    },
+  },
+  hearts: {
+    item: require('../../assets/effects/hearts.png'),
+    effect: { kind: 'gift', piece: require('../../assets/effects/hearts_mini.png') },
   },
 };
 
