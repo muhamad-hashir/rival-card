@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ComicButton, COMIC_NAVY } from '../components/ui/ComicButton';
 import { ArcadePressable } from '../components/ui/ArcadePressable';
 import { deferAfterPress } from '../utils/uiSchedule';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -34,7 +35,6 @@ import { tutorialService } from '../services/tutorialService';
 import {
   playerProfileService,
   PlayerProfile,
-  getAvatarConfig,
 } from '../services/playerProfileService';
 import {
   multiplayerService,
@@ -46,22 +46,50 @@ import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { networkService } from '../services/networkService';
 import { audioService } from '../services/audioService';
-import { FONT_DISPLAY, FONT_LABEL_HEAVY } from '../styles/typography';
+import { FONT_DISPLAY } from '../styles/typography';
+import {
+  DOCK_BUTTON,
+  formatBalance,
+  getHomeLayout,
+  HEADER_HEIGHT,
+  LOGO_ASPECT,
+  MODE_BUTTON,
+} from '../utils/homeLayout';
+import type { ShopCategory } from '../services/shopService';
 import type { GameState } from '../types';
 
 const RIVAL_LOGO = require('../../assets/logo.png');
-const BG_PATTERN = require('../../assets/home/bg-pattern.png');
-const ICON_HOWTOPLAY = require('../../assets/home/icon-howtoplay.png');
-const ICON_STORE = require('../../assets/home/icon-store.png');
-const ICON_SETTINGS = require('../../assets/home/icon-settings.png');
-const CORNER_TR = require('../../assets/home/corner-tr.png');
-const CORNER_BL = require('../../assets/home/corner-bl.png');
-const CORNER_BR = require('../../assets/home/corner-br.png');
+const ART = {
+  background: require('../../assets/home/comic/bg-suits.png'),
+  halftone: require('../../assets/home/comic/halftone-corner.png'),
+  speedLines: require('../../assets/home/comic/speed-lines.png'),
+  logoHalo: require('../../assets/home/comic/logo-halo.png'),
+  cardsTopRight: require('../../assets/home/comic/cards-top-right.png'),
+  cardsBottomLeft: require('../../assets/home/comic/cards-bottom-left.png'),
+  cardsBottomRight: require('../../assets/home/comic/cards-bottom-right.png'),
+  levelRibbon: require('../../assets/home/comic/ribbon-level.png'),
+  specialCards: require('../../assets/home/comic/special-fan.png'),
+  coin: require('../../assets/home/comic/coin.png'),
+  gem: require('../../assets/home/comic/gem.png'),
+  plus: require('../../assets/home/comic/plus.png'),
+  bot: require('../../assets/home/comic/icon-bot.png'),
+  pass: require('../../assets/home/comic/icon-pass.png'),
+  globe: require('../../assets/home/comic/icon-globe.png'),
+  turnArrow: require('../../assets/home/comic/turn-arrow.png'),
+  book: require('../../assets/home/comic/icon-book.png'),
+  cart: require('../../assets/home/comic/icon-cart.png'),
+  gear: require('../../assets/home/comic/icon-gear.png'),
+};
 const SPARKLE_4PT = require('../../assets/home/sparkle-4pt.png');
 const STAR_5PT = require('../../assets/home/star-5pt.png');
 
-const OUTLINE_NAVY = '#0F1142';
-const CREAM_BG = '#FFF2D8';
+const CREAM_BG = '#FDF3DA';
+const GOLD = '#FFC93C';
+
+/** The SALE tag on the Store button. Set to true only while the shop has a real offer. */
+const SHOW_STORE_SALE_TAG = false;
+// Written this way so release builds leave the image out while the tag is hidden
+const SALE_TAG = SHOW_STORE_SALE_TAG ? require('../../assets/home/comic/sale-tag.png') : null;
 
 interface OutlinedTextProps {
   children: React.ReactNode;
@@ -77,7 +105,7 @@ interface OutlinedTextProps {
 const OutlinedText: React.FC<OutlinedTextProps> = ({
   children,
   style,
-  strokeColor = OUTLINE_NAVY,
+  strokeColor = COMIC_NAVY,
   numberOfLines = 1,
 }) => (
   <Text
@@ -125,6 +153,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
   const [isSpecialCardsOpen, setIsSpecialCardsOpen] = useState(false);
   const [isShopOpen, setIsShopOpen] = useState(false);
+  const [shopEntry, setShopEntry] = useState<{ category: ShopCategory; packs?: 'coins' | 'gems' }>({
+    category: 'card_backs',
+  });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [shouldShowTutorialWelcome, setShouldShowTutorialWelcome] = useState(false);
@@ -335,8 +366,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const handlePressShop = useCallback(() => {
     void hapticsService.cardSelection();
     void soundService.playCardSnap();
-    deferAfterPress(() => setIsShopOpen(true));
+    deferAfterPress(() => {
+      setShopEntry({ category: 'card_backs' });
+      setIsShopOpen(true);
+    });
   }, []);
+
+  const openCurrencyShop = useCallback((packs: 'coins' | 'gems') => {
+    void hapticsService.cardSelection();
+    void soundService.playCardSnap();
+    deferAfterPress(() => {
+      setShopEntry({ category: 'currency', packs });
+      setIsShopOpen(true);
+    });
+  }, []);
+  const handlePressCoins = useCallback(() => openCurrencyShop('coins'), [openCurrencyShop]);
+  const handlePressGems = useCallback(() => openCurrencyShop('gems'), [openCurrencyShop]);
 
   const handlePressSettings = useCallback(() => {
     void hapticsService.cardSelection();
@@ -366,20 +411,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setProfile(updated);
   }, []);
 
-  const activeAvatar = getAvatarConfig(profile?.avatarId);
-
-  // Responsive measurements locked to portrait orientation dimensions so
-  // returning from landscape matches never briefly downsamples the hero logo.
-  const portraitWidth = Math.min(screenWidth, screenHeight);
-  const portraitHeight = Math.max(screenWidth, screenHeight);
-  const isCompactHeight = portraitHeight < 700;
-  const isNarrowWidth = portraitWidth < 360;
-  const heroLogoWidth = Math.min(portraitWidth * 0.76, portraitHeight * (isCompactHeight ? 0.27 : 0.30), 312);
-  const mainColumnWidth = Math.min(portraitWidth * 0.82, 340);
-  const pillMinHeight = isCompactHeight ? 58 : 66;
-  const pillIconSize = isCompactHeight ? 40 : 46;
-  const utilMinHeight = isCompactHeight ? 48 : 54;
-  const utilIconSize = isCompactHeight ? 17 : 19;
+  const layout = getHomeLayout(screenWidth, screenHeight, insets.top, insets.bottom);
+  const { column: c, header: h, decor: d, logoWidth } = layout;
+  const coins = profile?.coins ?? 250;
+  const gems = profile?.gems ?? 10;
+  const level = profile?.level ?? 1;
+  const xpPercent = Math.min(
+    100,
+    Math.max(0, Math.round(((profile?.currentXp ?? 0) / (profile?.xpToNextLevel || 100)) * 100))
+  );
 
   const primaryModes = useMemo(
     () =>
@@ -388,30 +428,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           key: 'vs_cpu',
           label: 'PLAY WITH BOT',
           accessibilityLabel: 'Play with Bot',
-          icon: 'robot',
-          iconColor: '#C81E32',
-          faceColor: '#F6364D',
-          lipColor: '#D62738',
+          icon: ART.bot,
+          faceColor: '#EF4450',
+          lipColor: '#B9202F',
           onPress: handlePressVsBot,
         },
         {
           key: 'pass_play',
           label: 'PASS & PLAY',
-          accessibilityLabel: 'Pass and Play',
-          icon: 'account-switch',
-          iconColor: '#0F6FB0',
-          faceColor: '#2CAEF9',
-          lipColor: '#1889CD',
+          accessibilityLabel: 'Pass and Play, 2 players',
+          icon: ART.pass,
+          faceColor: '#2E97EC',
+          lipColor: '#1763AE',
           onPress: handlePressPassAndPlay,
         },
         {
           key: 'online',
           label: 'PLAY ONLINE',
           accessibilityLabel: 'Play Online',
-          icon: 'earth',
-          iconColor: '#1E8A42',
-          faceColor: '#4ACF72',
-          lipColor: '#32B45A',
+          icon: ART.globe,
+          faceColor: '#37B455',
+          lipColor: '#1C7D37',
           onPress: handlePressOnlineMultiplayer,
         },
       ] as const,
@@ -426,12 +463,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           testID: 'how-to-play-trigger',
           accessibilityLabel: 'How to Play',
           label: 'HOW TO PLAY',
-          fontSize: isNarrowWidth ? 8.5 : screenWidth < 390 ? 9 : 9.5,
-          letterSpacing: 0,
-          lineHeight: isNarrowWidth ? 12 : 13,
-          icon: ICON_HOWTOPLAY,
-          faceColor: '#FFB731',
-          lipColor: '#E78427',
+          icon: ART.book,
+          faceColor: '#FFB52E',
+          lipColor: '#D17A12',
           onPress: handlePressHowToPlay,
         },
         {
@@ -439,12 +473,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           testID: 'store-trigger',
           accessibilityLabel: 'Store',
           label: 'STORE',
-          fontSize: isNarrowWidth ? 11 : 12.5,
-          letterSpacing: 0.2,
-          lineHeight: isNarrowWidth ? 12 : 14,
-          icon: ICON_STORE,
-          faceColor: '#FC856D',
-          lipColor: '#DA437A',
+          icon: ART.cart,
+          faceColor: '#F9746F',
+          lipColor: '#C43F4C',
           onPress: handlePressShop,
         },
         {
@@ -452,176 +483,281 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           testID: 'settings-trigger',
           accessibilityLabel: 'Settings',
           label: 'SETTINGS',
-          fontSize: isNarrowWidth ? 10 : 11.5,
-          letterSpacing: 0.2,
-          lineHeight: isNarrowWidth ? 11.5 : 13,
-          icon: ICON_SETTINGS,
-          faceColor: '#6572E2',
-          lipColor: '#464EB9',
+          icon: ART.gear,
+          faceColor: '#6C67DB',
+          lipColor: '#423FA3',
           onPress: handlePressSettings,
         },
       ] as const,
-    [isNarrowWidth, screenWidth, handlePressHowToPlay, handlePressShop, handlePressSettings]
+    [handlePressHowToPlay, handlePressShop, handlePressSettings]
   );
+
+  const modeWidth = MODE_BUTTON.width * c;
+  const modeHeight = MODE_BUTTON.height * c;
+  const dockWidth = (modeWidth - DOCK_BUTTON.gap * c * 2) / 3;
+  const dockHeight = DOCK_BUTTON.height * c;
+
+  const renderBalance = (
+    kind: 'coins' | 'gems',
+    amount: number,
+    icon: number,
+    onPress: () => void
+  ) => (
+    <ArcadePressable
+      key={kind}
+      hitSlop={{ top: 6, bottom: 10, left: 4, right: 4 }}
+      pressScale={0.95}
+      accessibilityRole="button"
+      accessibilityLabel={`${amount} ${kind}, get more`}
+      testID={`${kind}-shop-trigger`}
+      onPress={onPress}
+      style={[styles.balancePill, { height: 36 * h, borderRadius: 18 * h, marginLeft: 12 * h }]}
+    >
+      <Image
+        source={icon}
+        style={{ width: 46 * h, height: 44 * h, marginLeft: -16 * h }}
+        resizeMode="contain"
+      />
+      <Text
+        style={[styles.balanceText, { fontSize: 24 * h }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
+        allowFontScaling={false}
+      >
+        {formatBalance(amount)}
+      </Text>
+      <Image
+        source={ART.plus}
+        style={{ width: 36 * h, height: 36 * h, marginRight: -3 * h }}
+        resizeMode="contain"
+      />
+    </ArcadePressable>
+  );
+
+  const renderTurnArrows = (headsOnly: boolean) =>
+    (['left', 'right'] as const).map((side) => (
+      <View
+        key={side}
+        pointerEvents="none"
+        style={[
+          styles.decorBox,
+          { [side]: -36 * c, top: 20 * c, width: 62 * c, height: 69 * c },
+          side === 'right' && styles.halfTurn,
+        ]}
+      >
+        <View style={{ height: (headsOnly ? 39 : 69) * c, overflow: 'hidden' }}>
+          <Image source={ART.turnArrow} style={{ width: 62 * c, height: 69 * c }} />
+        </View>
+      </View>
+    ));
 
   return (
     <View style={styles.container}>
-      {/* Full-bleed Warm Parchment Background with Subtle Suit Watermarks */}
-      <Image source={BG_PATTERN} style={styles.bgPattern} resizeMode="cover" />
+      <Image source={ART.background} style={styles.bgPattern} resizeMode="cover" />
 
-      {/* Outer Navy Comic Frame Border */}
-      <View style={styles.frameBorder} pointerEvents="none" />
-
-      {/* Corner Card Clusters & Yellow Sparkles matching homescreen.png */}
+      {/* Decoration and snow, all behind the buttons */}
       <View style={styles.decorLayer} pointerEvents="none">
-        <Image source={CORNER_TR} style={styles.cornerTR} resizeMode="contain" />
-        <Image source={CORNER_BL} style={styles.cornerBL} resizeMode="contain" />
-        <Image source={CORNER_BR} style={styles.cornerBR} resizeMode="contain" />
+        {(['topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const).map((corner) => (
+          <Image
+            key={corner}
+            source={ART.halftone}
+            style={[styles.halftone, styles[corner], { width: 250 * d, height: 250 * d }]}
+          />
+        ))}
+        <View style={styles.frameBorder} />
 
-        <Image source={STAR_5PT} style={styles.starTopEdge} resizeMode="contain" />
-        <Image source={STAR_5PT} style={styles.starMidRight} resizeMode="contain" />
-        <Image source={SPARKLE_4PT} style={styles.sparkleMidRight} resizeMode="contain" />
-        <Image source={SPARKLE_4PT} style={styles.sparkleLowerLeft} resizeMode="contain" />
-        <Image source={SPARKLE_4PT} style={styles.sparkleLowerRight} resizeMode="contain" />
-        <Image source={SPARKLE_4PT} style={styles.sparkleBottomLeft} resizeMode="contain" />
-        <Image source={SPARKLE_4PT} style={styles.sparkleBottomRight} resizeMode="contain" />
+        {(['Left', 'Right'] as const).map((side) => {
+          const edge = side === 'Left' ? { left: 9 } : { right: 9 };
+          const flip = side === 'Left' ? 1 : -1;
+          const size = { width: 72 * d, height: 84 * d };
+          return (
+            <React.Fragment key={side}>
+              <Image
+                source={ART.speedLines}
+                style={[
+                  styles.decor,
+                  edge,
+                  size,
+                  { top: layout.headerTop + 184 * h, transform: [{ scaleX: flip }] },
+                ]}
+              />
+              <Image
+                source={ART.speedLines}
+                style={[
+                  styles.decor,
+                  edge,
+                  size,
+                  { bottom: 146 * d, transform: [{ scaleX: flip }, { scaleY: -1 }] },
+                ]}
+              />
+            </React.Fragment>
+          );
+        })}
+
+        <Image
+          source={ART.cardsTopRight}
+          style={[styles.decor, { top: 0, right: 0, width: 90 * d, height: 80 * d }]}
+        />
+        <Image
+          source={ART.cardsBottomLeft}
+          style={[styles.decor, { bottom: 0, left: 0, width: 246 * d, height: 136 * d }]}
+        />
+        <Image
+          source={ART.cardsBottomRight}
+          style={[styles.decor, { bottom: 0, right: 0, width: 246 * d, height: 136 * d }]}
+        />
+
+        <Image
+          source={STAR_5PT}
+          style={[styles.decor, { top: 12 * d, right: 156 * d, width: 36 * d, height: 36 * d }]}
+        />
+        <Image
+          source={STAR_5PT}
+          style={[
+            styles.decor,
+            { top: layout.headerTop + 222 * h, right: 28 * d, width: 42 * d, height: 42 * d },
+          ]}
+        />
+        <Image
+          source={SPARKLE_4PT}
+          style={[
+            styles.decor,
+            { top: layout.headerTop + 176 * h, right: 66 * d, width: 36 * d, height: 36 * d },
+          ]}
+        />
+        <Image
+          source={SPARKLE_4PT}
+          style={[styles.decor, { bottom: 184 * d, left: 92 * d, width: 32 * d, height: 32 * d }]}
+        />
+        <Image
+          source={SPARKLE_4PT}
+          style={[styles.decor, { bottom: 192 * d, right: 98 * d, width: 36 * d, height: 36 * d }]}
+        />
+        <Image
+          source={SPARKLE_4PT}
+          style={[styles.decor, { bottom: 32 * d, right: 222 * d, width: 32 * d, height: 32 * d }]}
+        />
         <SnowfallOverlay scene="home" paused={isShopOpen} />
       </View>
 
-      {/* Top Safe-Area HUD Bar: Balanced 2-Row Layout (No Collisions or Clipping) */}
+      {/* Header: profile on the left, special cards and balances on the right */}
       <View
         style={[
           styles.topHeaderContainer,
-          { paddingTop: Math.max(insets.top, 16) },
+          { marginTop: layout.headerTop, height: HEADER_HEIGHT * h, paddingHorizontal: 38 * d },
         ]}
         pointerEvents="box-none"
       >
-        <View style={styles.headerColumnsRow} pointerEvents="box-none">
-          {/* Left Column: Profile Pill + Level/XP Bar */}
-          <View style={styles.headerLeftCol} pointerEvents="box-none">
-            <ArcadePressable
-              pointerEvents="auto"
-              hitSlop={6}
-              pressScale={0.95}
-              onPress={handlePressProfile}
-              style={styles.profilePill}
-            >
-              <AvatarIcon
-                avatarId={profile?.avatarId}
-                size={38}
-                style={{ marginRight: 8 }}
-              />
-              <Text style={styles.profileNickname} numberOfLines={1}>
-                {profile?.nickname || 'Player'}
+        <ArcadePressable
+          hitSlop={4}
+          pressScale={0.96}
+          accessibilityRole="button"
+          accessibilityLabel={`Profile, ${profile?.nickname || 'Player'}, level ${level}`}
+          testID="profile-trigger"
+          onPress={handlePressProfile}
+          style={{ width: 332 * h, height: HEADER_HEIGHT * h }}
+        >
+          <View
+            style={[
+              styles.profilePanel,
+              {
+                top: 18 * h,
+                left: 58 * h,
+                height: 84 * h,
+                borderRadius: 14 * h,
+                paddingLeft: 74 * h,
+                paddingRight: 14 * h,
+              },
+            ]}
+          >
+            <View style={styles.profilePanelShine} />
+            <OutlinedText style={[styles.profileNickname, { fontSize: 25 * h }]}>
+              {profile?.nickname || 'Player'}
+            </OutlinedText>
+            <View style={[styles.xpRow, { marginTop: 5 * h, gap: 6 * h }]}>
+              <Text style={[styles.xpLabel, { fontSize: 23 * h }]} allowFontScaling={false}>
+                XP
               </Text>
-            </ArcadePressable>
-
-            <ArcadePressable
-              pointerEvents="auto"
-              hitSlop={6}
-              pressScale={0.95}
-              onPress={handlePressProfile}
-              style={styles.levelPill}
-            >
-              <Text style={styles.levelText}>Lv. {profile?.level ?? 1}</Text>
-              <View style={styles.levelTrack}>
-                <View
-                  style={[
-                    styles.levelFill,
-                    {
-                      width: `${Math.min(
-                        100,
-                        Math.max(
-                          0,
-                          Math.round(
-                            ((profile?.currentXp ?? 0) / (profile?.xpToNextLevel || 100)) * 100
-                          )
-                        )
-                      )}%`,
-                    },
-                  ]}
-                />
-              </View>
-            </ArcadePressable>
-          </View>
-
-          {/* Right Column: Special Cards Pill aligned edge-to-edge above Coins & Gems */}
-          <View style={styles.headerRightCol} pointerEvents="box-none">
-            <ArcadePressable
-              pointerEvents="auto"
-              hitSlop={6}
-              pressScale={0.96}
-              accessibilityRole="button"
-              accessibilityLabel="Special Cards"
-              testID="special-cards-trigger"
-              onPress={handlePressSpecialCards}
-              style={styles.specialCardsShadowOuter}
-            >
-              <View style={styles.specialCardsNavyOutline}>
-                <View style={styles.specialCardsFace}>
-                  <View style={styles.specialCardsTopSheen} pointerEvents="none" />
-                  {/* Crisp Fanned Trio of Mini Playing Cards (Crimson & Gold) */}
-                  <View style={styles.miniCardsFan} pointerEvents="none">
-                    <View style={[styles.miniFanCard, styles.miniFanCardBack]} />
-                    <View style={[styles.miniFanCard, styles.miniFanCardMid]} />
-                    <View style={[styles.miniFanCard, styles.miniFanCardFront]}>
-                      <View style={styles.miniFanCardPip} />
-                    </View>
-                  </View>
-                  <Text style={styles.specialCardsText}>Special Cards</Text>
+              <View style={[styles.xpTrack, { height: 22 * h }]}>
+                <View style={[styles.xpFill, { width: `${xpPercent}%` }]}>
+                  <View style={styles.xpShine} />
                 </View>
               </View>
-            </ArcadePressable>
-
-            <View style={styles.headerCurrencyGroup} pointerEvents="box-none">
-              <ArcadePressable
-                pointerEvents="auto"
-                hitSlop={6}
-                pressScale={0.95}
-                accessibilityRole="button"
-                accessibilityLabel="Coins Shop"
-                testID="coins-shop-trigger"
-                onPress={handlePressShop}
-                style={styles.coinPill}
-              >
-                <View style={styles.currencyPillTopSheen} pointerEvents="none" />
-                <Text style={styles.currencyEmoji}>🪙</Text>
-                <Text style={styles.coinText}>{profile?.coins ?? 250}</Text>
-              </ArcadePressable>
-
-              <ArcadePressable
-                pointerEvents="auto"
-                hitSlop={6}
-                pressScale={0.95}
-                accessibilityRole="button"
-                accessibilityLabel="Gems Shop"
-                testID="gems-shop-trigger"
-                onPress={handlePressShop}
-                style={styles.gemPill}
-              >
-                <View style={styles.currencyPillTopSheen} pointerEvents="none" />
-                <Text style={styles.currencyEmoji}>💎</Text>
-                <Text style={styles.gemText}>{profile?.gems ?? 10}</Text>
-              </ArcadePressable>
             </View>
+          </View>
+
+          <View
+            style={[
+              styles.avatarRing,
+              { width: 120 * h, height: 120 * h, borderRadius: 60 * h, padding: 7 * h },
+            ]}
+          >
+            <AvatarIcon
+              avatarId={profile?.avatarId}
+              size={120 * h - 14 * h - 4}
+              borderColor={COMIC_NAVY}
+              borderWidth={1.5}
+            />
+          </View>
+
+          <View style={[styles.levelRibbon, { width: 124 * h, height: 46 * h, left: -2 * h }]}>
+            <Image source={ART.levelRibbon} style={styles.fill} resizeMode="contain" />
+            <Text
+              style={[styles.levelText, { fontSize: 20 * h, marginBottom: 8 * h, maxWidth: 54 * h }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+              allowFontScaling={false}
+            >
+              Lv. {level}
+            </Text>
+          </View>
+        </ArcadePressable>
+
+        <View style={{ width: 288 * h, marginTop: 14 * h }} pointerEvents="box-none">
+          <ComicButton
+            width={288 * h}
+            height={66 * h}
+            radius={14 * h}
+            faceColor="#8C46DE"
+            lipColor="#5A25A0"
+            outline={2}
+            hitSlop={4}
+            accessibilityLabel="Special Cards"
+            testID="special-cards-trigger"
+            onPress={handlePressSpecialCards}
+          >
+            <Image
+              source={ART.specialCards}
+              style={[
+                styles.decor,
+                { left: 4 * h, top: -16 * h, width: 100 * h, height: 81 * h },
+              ]}
+            />
+            <View style={[styles.specialLabel, { paddingLeft: 98 * h, paddingRight: 10 * h }]}>
+              <OutlinedText style={[styles.buttonText, { fontSize: 23.5 * h }]}>
+                SPECIAL CARDS
+              </OutlinedText>
+            </View>
+          </ComicButton>
+
+          <View style={[styles.balanceRow, { marginTop: 20 * h, gap: 10 * h }]}>
+            {renderBalance('coins', coins, ART.coin, handlePressCoins)}
+            {renderBalance('gems', gems, ART.gem, handlePressGems)}
           </View>
         </View>
       </View>
 
-      {/* Main Content Stack: Hero Logo -> 3 Pill Mode Buttons -> 3 Bottom Utility Buttons */}
-      <View
-        style={[
-          styles.mainContent,
-          {
-            paddingBottom: Math.max(insets.bottom + (isCompactHeight ? 42 : 58), isCompactHeight ? 48 : 66),
-          },
-        ]}
-      >
-        {/* Centerpiece RIVAL CARD Logo */}
+      <View style={[styles.mainContent, { paddingBottom: layout.bottomSpace }]}>
         <View style={styles.heroSlot}>
+          <Image
+            source={ART.logoHalo}
+            style={[styles.logoHalo, { width: logoWidth * 1.15, height: logoWidth * 1.15 }]}
+          />
           <Animated.View
             style={{
-              width: heroLogoWidth,
+              width: logoWidth,
               transform: [{ translateY: logoFloatAnim }],
             }}
           >
@@ -629,127 +765,124 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               source={RIVAL_LOGO}
               fadeDuration={0}
               resizeMethod="scale"
-              style={{
-                width: heroLogoWidth,
-                height: heroLogoWidth * (1545 / 2048),
-              }}
+              style={{ width: logoWidth, height: logoWidth * LOGO_ASPECT }}
               resizeMode="contain"
               accessibilityLabel="Rival Card Logo"
             />
           </Animated.View>
         </View>
 
-        {/* Primary Pill Buttons */}
-        <View
-          style={[
-            styles.modeButtonsStack,
-            { width: mainColumnWidth, gap: isCompactHeight ? 10 : 13 },
-          ]}
-        >
+        {/* Game modes */}
+        <View style={{ width: modeWidth, gap: MODE_BUTTON.gap * c }}>
           {primaryModes.map((mode) => (
-            <ArcadePressable
-              key={mode.key}
-              pressScale={0.96}
-              accessibilityRole="button"
-              accessibilityLabel={mode.accessibilityLabel}
-              onPress={mode.onPress}
-              style={styles.pillShadowOuter}
-            >
-              <View style={styles.pillNavyOutline}>
-                <View
-                  style={[
-                    styles.pillFace,
-                    {
-                      backgroundColor: mode.faceColor,
-                      borderBottomColor: mode.lipColor,
-                      minHeight: pillMinHeight,
-                    },
-                  ]}
-                >
-                  <View style={styles.pillTopSheen} pointerEvents="none" />
-                  <View
-                    style={[
-                      styles.pillIconBadge,
-                      { width: pillIconSize, height: pillIconSize },
-                    ]}
-                  >
-                    <MaterialCommunityIcons
-                      name={mode.icon}
-                      size={Math.round(pillIconSize * 0.62)}
-                      color={mode.iconColor}
-                    />
-                  </View>
-                  <View style={styles.pillLabelCenter}>
-                    <OutlinedText
-                      numberOfLines={1}
-                      style={[
-                        styles.pillLabelText,
-                        { fontSize: isNarrowWidth ? 20.5 : screenWidth < 390 ? 23 : 24.5 },
-                      ]}
-                    >
+            <View key={mode.key}>
+              {mode.key === 'online' && renderTurnArrows(false)}
+              <ComicButton
+                width={modeWidth}
+                height={modeHeight}
+                radius={18 * c}
+                faceColor={mode.faceColor}
+                lipColor={mode.lipColor}
+                glowing={mode.key === 'online'}
+                pressScale={0.96}
+                accessibilityLabel={mode.accessibilityLabel}
+                onPress={mode.onPress}
+              >
+                <View style={[styles.modeRow, { paddingLeft: 22 * c, paddingRight: 24 * c }]}>
+                  <Image
+                    source={mode.icon}
+                    style={{ width: 100 * c, height: 82 * c, marginRight: 12 * c }}
+                    resizeMode="contain"
+                  />
+                  <View style={styles.modeLabel}>
+                    <OutlinedText style={[styles.buttonText, { fontSize: 41 * c }]}>
                       {mode.label}
                     </OutlinedText>
                   </View>
                 </View>
-              </View>
-            </ArcadePressable>
+                {mode.key === 'pass_play' && (
+                  <View style={[styles.badge, styles.playersBadge, { height: 28 * c, borderRadius: 9 * c }]}>
+                    <Text style={[styles.badgeText, { fontSize: 18 * c }]} allowFontScaling={false}>
+                      2 PLAYERS
+                    </Text>
+                  </View>
+                )}
+                {mode.key === 'online' && (
+                  <>
+                    <View style={[styles.badge, styles.liveBadge, { height: 28 * c, borderRadius: 9 * c }]}>
+                      <MaterialCommunityIcons name="crown" size={17 * c} color={GOLD} />
+                      <Text style={[styles.badgeText, { fontSize: 18 * c }]} allowFontScaling={false}>
+                        LIVE
+                      </Text>
+                    </View>
+                    <Image
+                      source={SPARKLE_4PT}
+                      style={[styles.decor, { right: 54 * c, top: 32 * c, width: 20 * c, height: 20 * c }]}
+                    />
+                    <Image
+                      source={SPARKLE_4PT}
+                      style={[styles.decor, { left: 14 * c, top: 12 * c, width: 18 * c, height: 18 * c }]}
+                    />
+                  </>
+                )}
+              </ComicButton>
+              {mode.key === 'online' && (
+                <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                  {/* Only the arrowheads, so the tails stay behind the button */}
+                  {renderTurnArrows(true)}
+                  <Image
+                    source={SPARKLE_4PT}
+                    style={[styles.decor, { left: -44 * c, top: -8 * c, width: 28 * c, height: 28 * c }]}
+                  />
+                  <Image
+                    source={SPARKLE_4PT}
+                    style={[styles.decor, { right: -42 * c, top: 88 * c, width: 26 * c, height: 26 * c }]}
+                  />
+                </View>
+              )}
+            </View>
           ))}
         </View>
 
-        {/* Bottom Utility Dock: How To Play, Store, Settings */}
+        {/* Dock */}
         <View
           style={[
-            styles.utilityRow,
-            {
-              width: mainColumnWidth,
-              marginTop: isCompactHeight ? 14 : 20,
-            },
+            styles.dockRow,
+            { width: modeWidth, marginTop: (DOCK_BUTTON.marginTop + DOCK_BUTTON.iconRise) * c },
           ]}
         >
           {utilityButtons.map((btn) => (
-            <ArcadePressable
+            <ComicButton
               key={btn.key}
-              pressScale={0.95}
-              accessibilityRole="button"
+              width={dockWidth}
+              height={dockHeight}
+              radius={16 * c}
+              faceColor={btn.faceColor}
+              lipColor={btn.lipColor}
               accessibilityLabel={btn.accessibilityLabel}
               testID={btn.testID}
+              hitSlop={{ top: DOCK_BUTTON.iconRise * c, bottom: 6 }}
               onPress={btn.onPress}
-              style={styles.utilShadowOuter}
             >
-              <View style={styles.utilNavyOutline}>
-                <View
-                  style={[
-                    styles.utilFace,
-                    {
-                      backgroundColor: btn.faceColor,
-                      borderBottomColor: btn.lipColor,
-                      minHeight: utilMinHeight,
-                    },
-                  ]}
-                >
-                  <View style={styles.utilTopSheen} pointerEvents="none" />
-                  <Image
-                    source={btn.icon}
-                    style={{ width: utilIconSize, height: utilIconSize, marginRight: 4 }}
-                    resizeMode="contain"
-                  />
-                  <OutlinedText
-                    numberOfLines={1}
-                    style={[
-                      styles.utilLabelText,
-                      {
-                        fontSize: btn.fontSize,
-                        lineHeight: btn.lineHeight,
-                        letterSpacing: btn.letterSpacing,
-                        flexShrink: 1,
-                      },
-                    ]}
-                  >
+              <View style={styles.dockContent}>
+                <Image
+                  source={btn.icon}
+                  style={{ width: 76 * c, height: 66 * c, marginTop: -DOCK_BUTTON.iconRise * c }}
+                  resizeMode="contain"
+                />
+                <View style={{ width: dockWidth - 10 * c }}>
+                  <OutlinedText style={[styles.buttonText, styles.smallLabel, { fontSize: 19.5 * c }]}>
                     {btn.label}
                   </OutlinedText>
                 </View>
               </View>
-            </ArcadePressable>
+              {btn.key === 'store' && SALE_TAG && (
+                <Image
+                  source={SALE_TAG}
+                  style={[styles.decor, { right: -8 * c, top: -16 * c, width: 54 * c, height: 39 * c }]}
+                />
+              )}
+            </ComicButton>
           ))}
         </View>
       </View>
@@ -813,6 +946,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Interactive Cosmetics & Currency Shop Modal */}
       <ShopModal
         visible={isShopOpen}
+        initialCategory={shopEntry.category}
+        initialPacks={shopEntry.packs}
         onClose={() => setIsShopOpen(false)}
       />
 
@@ -857,25 +992,15 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: CREAM_BG,
   },
-  bgPattern: {
+  fill: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
     width: '100%',
     height: '100%',
   },
-  frameBorder: {
+  bgPattern: {
     position: 'absolute',
-    top: 6,
-    bottom: 6,
-    left: 6,
-    right: 6,
-    borderRadius: 16,
-    borderWidth: 3.5,
-    borderColor: OUTLINE_NAVY,
-    zIndex: 1,
+    width: '100%',
+    height: '100%',
   },
   decorLayer: {
     position: 'absolute',
@@ -886,478 +1011,198 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     zIndex: 2,
   },
-  cornerTR: {
+  decor: {
     position: 'absolute',
-    top: -20,
-    right: -18,
-    width: 60,
-    height: 60,
+    resizeMode: 'contain',
   },
-  cornerBL: {
+  decorBox: {
     position: 'absolute',
-    bottom: -12,
-    left: -12,
-    width: 96,
-    height: 88,
   },
-  cornerBR: {
+  frameBorder: {
     position: 'absolute',
-    bottom: -12,
-    right: -12,
-    width: 92,
-    height: 84,
+    top: 7,
+    bottom: 7,
+    left: 7,
+    right: 7,
+    borderRadius: 3,
+    borderWidth: 2.5,
+    borderColor: COMIC_NAVY,
   },
-  starTopEdge: {
+  halftone: {
     position: 'absolute',
-    top: 4,
-    right: 76,
-    width: 20,
-    height: 20,
   },
-  starMidRight: {
-    position: 'absolute',
-    top: 138,
-    right: 12,
-    width: 22,
-    height: 22,
-  },
-  sparkleMidRight: {
-    position: 'absolute',
-    top: 118,
-    right: 32,
-    width: 17,
-    height: 17,
-  },
-  sparkleLowerLeft: {
-    position: 'absolute',
-    bottom: 124,
-    left: 14,
-    width: 20,
-    height: 20,
-  },
-  sparkleLowerRight: {
-    position: 'absolute',
-    bottom: 124,
-    right: 14,
-    width: 20,
-    height: 20,
-  },
-  sparkleBottomLeft: {
-    position: 'absolute',
-    bottom: 18,
-    left: 96,
-    width: 20,
-    height: 20,
-  },
-  sparkleBottomRight: {
-    position: 'absolute',
-    bottom: 18,
-    right: 96,
-    width: 20,
-    height: 20,
-  },
+  topLeft: { top: 9, left: 9 },
+  topRight: { top: 9, right: 9, transform: [{ scaleX: -1 }] },
+  bottomLeft: { bottom: 9, left: 9, transform: [{ scaleY: -1 }] },
+  bottomRight: { bottom: 9, right: 9, transform: [{ scaleX: -1 }, { scaleY: -1 }] },
+  halfTurn: { transform: [{ rotate: '180deg' }] },
 
-  // Top Header HUD
+  // Header
   topHeaderContainer: {
-    width: '100%',
-    paddingHorizontal: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     zIndex: 10,
   },
-  headerColumnsRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  headerLeftCol: {
-    alignItems: 'flex-start',
-    gap: 7,
-    flexShrink: 1,
-  },
-  headerRightCol: {
-    alignItems: 'stretch',
-    gap: 7,
-  },
-  specialCardsShadowOuter: {
-    borderRadius: 999,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 3.5 },
-    shadowOpacity: 0.28,
-    shadowRadius: 3,
-    elevation: 4,
-  },
-  specialCardsPressed: {
-    transform: [{ translateY: 1.5 }, { scale: 0.96 }],
-  },
-  specialCardsNavyOutline: {
-    backgroundColor: OUTLINE_NAVY,
-    borderRadius: 999,
-    padding: 2.5,
-  },
-  specialCardsFace: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    backgroundColor: '#7C3AED',
+  profilePanel: {
+    position: 'absolute',
+    right: 0,
+    backgroundColor: '#2D5288',
+    borderWidth: 2,
     borderBottomWidth: 4,
-    borderBottomColor: '#5B21B6',
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 5.5,
+    borderColor: COMIC_NAVY,
+    justifyContent: 'center',
     overflow: 'hidden',
-    position: 'relative',
   },
-  specialCardsTopSheen: {
+  profilePanelShine: {
     position: 'absolute',
-    top: 2,
-    left: 14,
-    right: 14,
-    height: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
-  },
-  miniCardsFan: {
-    width: 22,
-    height: 18,
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniFanCard: {
-    position: 'absolute',
-    width: 11,
-    height: 15,
-    borderRadius: 2.8,
-    borderWidth: 1.5,
-    borderColor: '#14141A',
-  },
-  miniFanCardBack: {
-    left: 1,
-    top: 2,
-    backgroundColor: '#FACC15',
-    transform: [{ rotate: '-18deg' }],
-  },
-  miniFanCardMid: {
-    left: 5.5,
-    top: 1,
-    backgroundColor: '#EF4444',
-    transform: [{ rotate: '-2deg' }],
-  },
-  miniFanCardFront: {
-    right: 1,
-    top: 2,
-    backgroundColor: '#FDE047',
-    transform: [{ rotate: '14deg' }],
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniFanCardPip: {
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 1,
-    backgroundColor: '#DC2626',
-    transform: [{ rotate: '45deg' }],
-  },
-  specialCardsText: {
-    ...FONT_DISPLAY,
-    fontSize: 12,
-    lineHeight: 14.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
-    textShadowColor: '#2E1065',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 1,
-  },
-  currencyEmoji: {
-    fontSize: 15,
-    lineHeight: 18,
-  },
-  headerCurrencyGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  headerPillPressed: {
-    transform: [{ scale: 0.95 }],
-    opacity: 0.9,
-  },
-  profilePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEF6E9',
-    borderWidth: 2.5,
-    borderColor: OUTLINE_NAVY,
-    borderRadius: 999,
-    paddingVertical: 4,
-    paddingLeft: 6,
-    paddingRight: 12,
-    maxWidth: 180,
-    flexShrink: 1,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  avatarCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 7,
-    borderWidth: 1.5,
-    borderColor: OUTLINE_NAVY,
-  },
-  avatarEmoji: {
-    fontSize: 14,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '50%',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
   },
   profileNickname: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 13,
-    lineHeight: 15.5,
-    color: OUTLINE_NAVY,
-    flexShrink: 1,
+    ...FONT_DISPLAY,
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
   },
-  levelPill: {
+  xpRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF6E9',
-    borderWidth: 2.5,
-    borderColor: OUTLINE_NAVY,
+  },
+  xpLabel: {
+    ...FONT_DISPLAY,
+    color: GOLD,
+    textShadowColor: COMIC_NAVY,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 1.5,
+  },
+  xpTrack: {
+    flex: 1,
+    backgroundColor: '#1B3157',
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    elevation: 3,
+    borderWidth: 1.5,
+    borderColor: COMIC_NAVY,
+    overflow: 'hidden',
+  },
+  xpFill: {
+    height: '100%',
+    backgroundColor: '#FFB627',
+    borderRadius: 999,
+  },
+  xpShine: {
+    height: '42%',
+    marginHorizontal: 3,
+    marginTop: 1,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.45)',
+  },
+  avatarRing: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    backgroundColor: '#F2B233',
+    borderWidth: 2,
+    borderColor: COMIC_NAVY,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelRibbon: {
+    position: 'absolute',
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   levelText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 12,
-    lineHeight: 14.5,
-    color: OUTLINE_NAVY,
-    marginRight: 6,
+    ...FONT_DISPLAY,
+    color: '#5B3207',
+    textAlign: 'center',
   },
-  levelTrack: {
-    width: 44,
-    height: 7,
-    backgroundColor: '#EADBC5',
-    borderRadius: 999,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: OUTLINE_NAVY,
+  specialLabel: {
+    flex: 1,
+    justifyContent: 'center',
   },
-  levelFill: {
-    height: '100%',
-    backgroundColor: '#4ACF72',
-    borderRadius: 999,
+  balanceRow: {
+    flexDirection: 'row',
   },
-  coinPill: {
-    flexGrow: 1,
+  balancePill: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 2.5,
-    borderBottomWidth: 4,
-    borderColor: OUTLINE_NAVY,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 4.5,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.24,
-    shadowRadius: 3,
-    elevation: 3,
-    overflow: 'hidden',
-    position: 'relative',
+    backgroundColor: '#2D4F82',
+    borderWidth: 2,
+    borderColor: COMIC_NAVY,
   },
-  currencyPillTopSheen: {
-    position: 'absolute',
-    top: 1.5,
-    left: 10,
-    right: 10,
-    height: 2.5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
-  },
-  coinText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 12.5,
-    lineHeight: 15,
-    color: '#78350F',
-    fontVariant: ['tabular-nums'],
-  },
-  gemPill: {
-    flexGrow: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: '#E0F2FE',
-    borderWidth: 2.5,
-    borderBottomWidth: 4,
-    borderColor: OUTLINE_NAVY,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 4.5,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.24,
-    shadowRadius: 3,
-    elevation: 3,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  gemText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 12.5,
-    lineHeight: 15,
-    color: '#0369A1',
-    fontVariant: ['tabular-nums'],
+  balanceText: {
+    ...FONT_DISPLAY,
+    flex: 1,
+    color: '#FFFFFF',
+    textAlign: 'center',
+    textShadowColor: COMIC_NAVY,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 1.5,
   },
 
-  // Main Vertical Stack
+  // Main column
   mainContent: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 4,
     zIndex: 5,
   },
   heroSlot: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 4,
   },
-  modeButtonsStack: {
-    alignItems: 'stretch',
-  },
-
-  // Pill Mode Buttons (matching homescreen.png)
-  pillShadowOuter: {
-    borderRadius: 999,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.28,
-    shadowRadius: 3,
-    elevation: 4,
-  },
-  pillPressed: {
-    transform: [{ translateY: 2 }, { scale: 0.985 }],
-  },
-  pillNavyOutline: {
-    backgroundColor: OUTLINE_NAVY,
-    borderRadius: 999,
-    padding: 3.5,
-  },
-  pillFace: {
-    borderRadius: 999,
-    borderBottomWidth: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    overflow: 'hidden',
-  },
-  pillTopSheen: {
+  logoHalo: {
     position: 'absolute',
-    top: 3,
-    left: 26,
-    right: 26,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
-  pillIconBadge: {
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: OUTLINE_NAVY,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  pillLabelCenter: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingRight: 8,
-  },
-  pillLabelText: {
+  buttonText: {
     ...FONT_DISPLAY,
     color: '#FFFFFF',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
     textAlign: 'center',
   },
-
-  // Bottom Utility Row (HOW TO PLAY, STORE, SETTINGS)
-  utilityRow: {
+  smallLabel: {
+    letterSpacing: 0,
+  },
+  modeRow: {
+    flex: 1,
     flexDirection: 'row',
-    alignItems: 'stretch',
+    alignItems: 'center',
+  },
+  modeLabel: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    borderWidth: 1.5,
+    borderColor: COMIC_NAVY,
+  },
+  playersBadge: {
+    backgroundColor: '#1F6FC0',
+  },
+  liveBadge: {
+    backgroundColor: '#DE2F3B',
+  },
+  badgeText: {
+    ...FONT_DISPLAY,
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+  },
+  dockRow: {
+    flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 8,
   },
-  utilShadowOuter: {
+  dockContent: {
     flex: 1,
-    borderRadius: 18,
-    shadowColor: '#8B6D52',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.26,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  utilPressed: {
-    transform: [{ translateY: 2 }, { scale: 0.97 }],
-  },
-  utilNavyOutline: {
-    backgroundColor: OUTLINE_NAVY,
-    borderRadius: 18,
-    padding: 3,
-  },
-  utilFace: {
-    borderRadius: 15,
-    borderBottomWidth: 5,
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 5,
-    paddingVertical: 7,
-    overflow: 'hidden',
-  },
-  utilTopSheen: {
-    position: 'absolute',
-    top: 2.5,
-    left: 12,
-    right: 12,
-    height: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-  },
-  utilLabelText: {
-    ...FONT_DISPLAY,
-    color: '#FFFFFF',
-    textAlign: 'center',
-    letterSpacing: 0.2,
-  },
-
-  // Comic Outlined Text Helper
-  outlinedTextWrap: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outlinedTextStroke: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
   },
 });

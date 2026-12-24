@@ -73,6 +73,8 @@ export interface ShopModalProps {
   visible: boolean;
   onClose: () => void;
   initialCategory?: ShopCategory;
+  /** With the 'currency' category: which packs to open on. */
+  initialPacks?: 'coins' | 'gems';
 }
 
 interface PurchaseCelebrationState {
@@ -87,6 +89,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   visible,
   onClose,
   initialCategory = 'card_backs',
+  initialPacks,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<ShopCategory>(initialCategory);
   const [inventory, setInventory] = useState<PlayerInventory>(DEFAULT_INVENTORY);
@@ -111,6 +114,22 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const toastFadeAnim = useRef(new Animated.Value(0)).current;
+
+  // Opens on the gem packs, and stays there while prices load, until the player scrolls or switches
+  const itemsScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const categoryRowRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const gemPacksY = useRef<number | null>(null);
+  const isHoldingGemPacks = useRef(false);
+  const showGemPacks = () => {
+    if (isHoldingGemPacks.current && gemPacksY.current !== null) {
+      itemsScrollRef.current?.scrollTo({ y: gemPacksY.current, animated: false });
+    }
+  };
+  useEffect(() => {
+    isHoldingGemPacks.current = visible && initialCategory === 'currency' && initialPacks === 'gems';
+    if (visible) showGemPacks();
+    else gemPacksY.current = null;
+  }, [visible, initialCategory, initialPacks]);
 
   // Sync inventory, profile, live IAP products, and rewarded ad cooldown on open
   useEffect(() => {
@@ -184,6 +203,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   };
 
   const handleSelectCategory = (category: ShopCategory) => {
+    isHoldingGemPacks.current = false;
     hapticsService.cardSelection();
     soundService.playCardSnap();
     setSelectedCategory(category);
@@ -525,9 +545,16 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           {/* Category Selection Row */}
           <View style={styles.categoryRowWrapper}>
             <ScrollView
+              ref={categoryRowRef}
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.categoryScrollContent}
+              onContentSizeChange={() => {
+                // Coins & Gems is the last tab, out of view on phones
+                if (initialCategory === 'currency') {
+                  categoryRowRef.current?.scrollToEnd({ animated: false });
+                }
+              }}
             >
               {SHOP_CATEGORIES.map((cat) => {
                 const isActive = cat.key === selectedCategory;
@@ -628,6 +655,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
           {/* Store Items Scroll Container */}
           <ScrollView
+            ref={itemsScrollRef}
+            onScrollBeginDrag={() => {
+              isHoldingGemPacks.current = false;
+            }}
             style={styles.itemsScrollContainer}
             contentContainerStyle={styles.itemsScrollWrap}
             showsVerticalScrollIndicator={false}
@@ -964,7 +995,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 </View>
 
                 {/* Gem Packs Section */}
-                <View style={[styles.sectionHeaderRow, { marginTop: 10 }]}>
+                <View
+                  style={[styles.sectionHeaderRow, { marginTop: 10 }]}
+                  onLayout={({ nativeEvent }) => {
+                    gemPacksY.current = nativeEvent.layout.y;
+                    showGemPacks();
+                  }}
+                >
                   <Text style={styles.sectionHeaderTitle}>💎 GEM PACKS</Text>
                   <View style={styles.gemPackHeaderPill}>
                     <Text style={styles.gemPackHeaderPillText}>
