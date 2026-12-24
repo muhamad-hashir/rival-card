@@ -4,7 +4,8 @@ module.exports = function (api) {
     presets: ['babel-preset-expo'],
     env: {
       production: {
-        plugins: ['transform-remove-console'],
+        // console.error stays so real failures, such as ad errors, can be read with `adb logcat`
+        plugins: [['transform-remove-console', { exclude: ['error'] }]],
       },
     },
   };

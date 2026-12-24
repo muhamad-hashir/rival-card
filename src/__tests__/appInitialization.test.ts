@@ -146,7 +146,7 @@ describe('App Initialization & Crash Protections', () => {
     assert.match(appSrc, /onReady=\{handleLoadingScreenReady\}/);
   });
 
-  test('babel.config.js strips console.* in production and sound/haptics execute fire-and-forget', async () => {
+  test('babel.config.js strips console.* except console.error in production and sound/haptics execute fire-and-forget', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const root = process.cwd();
@@ -158,7 +158,13 @@ describe('App Initialization & Crash Protections', () => {
     assert.ok(Array.isArray(cfg.presets) && cfg.presets.includes('babel-preset-expo'));
     assert.ok(
       Array.isArray(cfg.env?.production?.plugins) &&
-        cfg.env.production.plugins.includes('transform-remove-console')
+        cfg.env.production.plugins.some(
+          (plugin: any) =>
+            Array.isArray(plugin) &&
+            plugin[0] === 'transform-remove-console' &&
+            plugin[1]?.exclude?.length === 1 &&
+            plugin[1].exclude[0] === 'error'
+        )
     );
 
     const cardViewSrc = fs.readFileSync(path.join(root, 'src/components/CardView.tsx'), 'utf8');

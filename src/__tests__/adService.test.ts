@@ -25,6 +25,8 @@ import {
   REWARDED_COOLDOWN_WINDOW_MS,
   REWARDED_RETRY_BACKOFF_MS,
   REWARDED_WAIT_TIMEOUT_MS,
+  describeAdError,
+  getAdUnavailableMessage,
   resolveAdUnitId,
   shouldShowPostMatchDoubleRewardButton,
   AdInstanceLike,
@@ -55,7 +57,15 @@ class MockAdInstance implements AdInstanceLike {
     this.onShowBehavior = opts?.onShow;
   }
 
+  /** Set for rewarded ads: the real library throws when they listen for the generic LOADED event. */
+  public rejectsGenericLoaded = false;
+
   public addAdEventListener(eventType: string, listener: ListenerFn): () => void {
+    if (this.rejectsGenericLoaded && eventType === 'loaded') {
+      throw new Error(
+        'RewardedAd.addAdEventListener(*) use RewardedAdEventType.LOADED instead of AdEventType.LOADED.'
+      );
+    }
     if (!this.listeners.has(eventType)) {
       this.listeners.set(eventType, new Set());
     }
@@ -135,6 +145,7 @@ function createMockAdsModule(config?: {
               ad.emit(AdEventType.CLOSED);
             }),
         });
+        instance.rejectsGenericLoaded = true;
         createdRewarded.push(instance);
         return instance;
       },
@@ -1081,6 +1092,47 @@ describe('Google AdMob Service (Rewarded +100 Coins & Every-3rd-Match Interstiti
     } finally {
       global.setTimeout = originalSetTimeout;
       global.clearTimeout = originalClearTimeout;
+    }
+  });
+
+  test('failed rewarded loads show and log the real error code, and only network errors mention the connection', async () => {
+    const logged: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => void logged.push(args.join(' '));
+    try {
+      for (const [code, expected] of [
+        ['no-fill', /^Ad not available \(no-fill\)/],
+        ['invalid-request', /^Ad not available \(invalid-request\)/],
+        ['network-error', /^Check your connection.*\(network-error\)/],
+      ] as const) {
+        const mock = createMockAdsModule({
+          onRewardedLoad: (ad) =>
+            ad.emit('error', {
+              reason: code,
+              code: `googleMobileAds/error-code-${code}`,
+              message: `details for ${code}`,
+            }),
+        });
+        adService.setMobileAdsModuleForTesting(mock.mod);
+        const result = await adService.showRewardedAdForCoins('shop');
+        assert.strictEqual(result.reason, 'unavailable');
+        assert.strictEqual(result.rewarded, false);
+        assert.match(result.message, expected);
+        assert.ok(logged.some((line) => line.includes(`${code} - details for ${code}`)));
+      }
+
+      // Without `reason`, the code is still readable once the library's prefixes are removed
+      assert.strictEqual(
+        describeAdError({ code: 'googleMobileAds/error-code-internal-error' }).code,
+        'internal-error'
+      );
+      assert.deepStrictEqual(describeAdError(new Error('boom')), {
+        code: 'unknown',
+        message: 'boom',
+      });
+      assert.doesNotMatch(getAdUnavailableMessage('timeout'), /connection/i);
+    } finally {
+      console.error = originalError;
     }
   });
 

@@ -321,6 +321,33 @@ export function resolveAdUnitId(
   return trimmed.length > 0 ? trimmed : defaultTestId;
 }
 
+export interface AdErrorInfo {
+  code: string;
+  message: string;
+}
+
+/** Reads the ads library's error, e.g. `no-fill` or `network-error`, or a plain thrown Error. */
+export function describeAdError(error: any): AdErrorInfo {
+  const rawCode = error?.reason || error?.code;
+  const code =
+    typeof rawCode === 'string' && rawCode.trim().length > 0
+      ? rawCode.trim().replace(/^googleMobileAds\//, '').replace(/^error-code-/, '')
+      : 'unknown';
+  const message = typeof error?.message === 'string' ? error.message : String(error ?? '');
+  return { code, message };
+}
+
+/** Player-facing text. Only a real network error blames the player's connection. */
+export function getAdUnavailableMessage(code: string): string {
+  if (code === 'network-error') {
+    return 'Check your connection and try again! (network-error)';
+  }
+  if (code === 'timeout') {
+    return 'Ad is still loading. Try again in a moment! (timeout)';
+  }
+  return `Ad not available (${code}). Please try again later.`;
+}
+
 export function formatCooldownRemaining(ms: number): string {
   const clamped = Math.max(0, ms);
   const totalMinutes = Math.ceil(clamped / 60000);
@@ -348,6 +375,7 @@ class AdService {
   private onActiveRewardedEarned: (() => void) | null = null;
   private onActiveRewardedFinish: ((status: 'closed' | 'error') => void) | null = null;
   private activeRewardedPromise: Promise<RewardedAdResult> | null = null;
+  private lastRewardedError: AdErrorInfo | null = null;
 
   private interstitialAd: AdInstanceLike | null = null;
   private interstitialLoaded = false;
@@ -406,6 +434,7 @@ class AdService {
     this.pendingInterstitialBypassLossGuard = false;
     this.isShowingInterstitial = false;
     this.activeRewardedPromise = null;
+    this.lastRewardedError = null;
     this.moduleOverride = mod;
   }
 
@@ -427,6 +456,14 @@ class AdService {
         // ignore
       }
     }
+  }
+
+  /** console.error is the one console call kept in release builds, so this shows in `adb logcat`. */
+  private recordRewardedError(step: 'load' | 'show', error: unknown): void {
+    this.lastRewardedError = describeAdError(error);
+    console.error(
+      `[Ads] Rewarded ${step} failed: ${this.lastRewardedError.code} - ${this.lastRewardedError.message}`
+    );
   }
 
   private scheduleRewardedRetry(): void {
@@ -507,11 +544,13 @@ class AdService {
       if (typeof mobileAdsFactory === 'function') {
         const sdk = mobileAdsFactory();
         if (sdk && typeof sdk.initialize === 'function') {
-          await sdk.initialize().catch(() => {});
+          await sdk.initialize();
         }
       }
-    } catch {
-      // Fail silently
+    } catch (error) {
+      // Never blocks the game; loading an ad below reports its own error
+      const { code, message } = describeAdError(error);
+      console.error(`[Ads] SDK initialize failed: ${code} - ${message}`);
     }
 
     this.preloadRewardedAd();
@@ -552,17 +591,15 @@ class AdService {
         this.isRewardedLoaded = true;
         this.rewardedLoading = false;
         this.rewardedRetryCount = 0;
+        this.lastRewardedError = null;
         this.clearRewardedRetryTimer();
         this.resolveRewardedLoadWaiters(true);
       };
 
+      // Rewarded ads must not listen for the generic AdEventType.LOADED: the library throws, and the
+      // ad request below is then never sent.
       const unsubRewardedLoaded = ad.addAdEventListener(rewardedEvents.LOADED, handleLoaded);
       this.rewardedUnsubs.push(unsubRewardedLoaded);
-
-      if (adEvents.LOADED && adEvents.LOADED !== rewardedEvents.LOADED) {
-        const unsubGenericLoaded = ad.addAdEventListener(adEvents.LOADED, handleLoaded);
-        this.rewardedUnsubs.push(unsubGenericLoaded);
-      }
 
       const unsubEarnedReward = ad.addAdEventListener(rewardedEvents.EARNED_REWARD, () => {
         if (this.rewardedAd !== ad) return;
@@ -588,8 +625,9 @@ class AdService {
         finishShow?.('closed');
       });
 
-      const unsubError = ad.addAdEventListener(adEvents.ERROR, () => {
+      const unsubError = ad.addAdEventListener(adEvents.ERROR, (error) => {
         if (this.rewardedAd !== ad) return;
+        this.recordRewardedError(this.rewardedShowing ? 'show' : 'load', error);
         this.isRewardedLoaded = false;
         this.rewardedLoading = false;
         this.rewardedShowing = false;
@@ -611,7 +649,8 @@ class AdService {
       if (ad.loaded && this.rewardedAd === ad && !this.isRewardedLoaded) {
         handleLoaded();
       }
-    } catch {
+    } catch (error) {
+      this.recordRewardedError('load', error);
       this.isRewardedLoaded = false;
       this.rewardedLoading = false;
       this.rewardedAd = null;
@@ -840,13 +879,16 @@ class AdService {
           xpAwarded: 0,
           cooldownStatus,
           reason: 'unavailable',
-          message: 'Ad not available right now. Please try again later.',
+          message: getAdUnavailableMessage('no-ads-module'),
         };
       }
 
       const isReady = await this.waitForRewardedLoad(REWARDED_WAIT_TIMEOUT_MS);
       const ad = this.rewardedAd;
       if (!isReady || !ad) {
+        const failureCode = this.rewardedLoading
+          ? 'timeout'
+          : this.lastRewardedError?.code ?? 'unknown';
         if (!this.rewardedLoading && !this.rewardedRetryTimer) {
           this.preloadRewardedAd();
         }
@@ -857,17 +899,19 @@ class AdService {
           xpAwarded: 0,
           cooldownStatus,
           reason: 'unavailable',
-          message: 'Ad not available right now. Check your connection and try again!',
+          message: getAdUnavailableMessage(failureCode),
         };
       }
 
       let earnedReward = false;
+      let showErrorCode = 'unknown';
 
       const outcome = await new Promise<'closed' | 'error'>((resolve) => {
         let settled = false;
         const finish = (status: 'closed' | 'error') => {
           if (settled) return;
           settled = true;
+          if (status === 'error') showErrorCode = this.lastRewardedError?.code ?? 'unknown';
           this.rewardedShowing = false;
           this.onActiveRewardedEarned = null;
           this.onActiveRewardedFinish = null;
@@ -881,7 +925,8 @@ class AdService {
         this.onActiveRewardedFinish = finish;
 
         try {
-          Promise.resolve(ad.show()).catch(() => {
+          Promise.resolve(ad.show()).catch((error) => {
+            this.recordRewardedError('show', error);
             if (this.rewardedAd === ad) {
               this.isRewardedLoaded = false;
               this.rewardedLoading = false;
@@ -891,7 +936,8 @@ class AdService {
             }
             finish('error');
           });
-        } catch {
+        } catch (error) {
+          this.recordRewardedError('show', error);
           if (this.rewardedAd === ad) {
             this.isRewardedLoaded = false;
             this.rewardedLoading = false;
@@ -961,7 +1007,7 @@ class AdService {
           xpAwarded: 0,
           cooldownStatus,
           reason: 'error',
-          message: 'Ad could not be displayed right now. Please try again later.',
+          message: getAdUnavailableMessage(showErrorCode),
         };
       }
 

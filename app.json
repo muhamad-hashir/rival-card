@@ -13,7 +13,7 @@
     "android": {
       "package": "com.hashir.rivalcard",
       "playStoreUrl": "https://play.google.com/store/apps/details?id=com.hashir.rivalcard",
-      "versionCode": 8,
+      "versionCode": 9,
       "allowBackup": false,
       "permissions": [
         "com.android.vending.BILLING"
