@@ -18,7 +18,9 @@ import { multiplayerService } from '../services/multiplayerService';
 import { soundService } from '../services/soundService';
 import {
   getFlightPath,
+  getFuseBox,
   getThrowFrame,
+  getThrowItem,
   ThrowStore,
   type FlightPath,
   type Point,
@@ -50,9 +52,19 @@ export function useThrowables({
   const [throwables] = useState<Throwables>(() => ({
     avatars: new Map(),
     store: new ThrowStore({
+      onLaunch: (item) => {
+        const { sound, fuse } = getThrowItem(item.item);
+        // After the flight has started, because making a sound for the first time takes a moment
+        setTimeout(() => soundService.prepareThrowSounds(fuse ? [fuse.sound, sound] : [sound]), 50);
+      },
+      onFuse: (item) => {
+        const { fuse } = getThrowItem(item.item);
+        if (fuse) void soundService.playThrowSound(fuse.sound);
+      },
       onImpact: (hit) => {
-        void soundService.playSplat();
-        if (hit.from === myIdRef.current || hit.to === myIdRef.current) void hapticsService.cardSnap();
+        const { sound, haptic } = getThrowItem(hit.item);
+        void soundService.playThrowSound(sound);
+        if (hit.from === myIdRef.current || hit.to === myIdRef.current) void hapticsService.throwImpact(haptic);
       },
       onSend: (message) => void multiplayerService.broadcastThrow(message),
     }),
@@ -94,20 +106,34 @@ const FlyingItem: React.FC<{
   avatars: Map<string, ViewRef>;
   layerRef: React.RefObject<ViewRef | null>;
 }> = ({ item, avatars, layerRef }) => {
-  const { item: image, width, height } = THROWABLE_ART[item.item];
+  const { size, flight, fuse } = getThrowItem(item.item);
+  const { width, height } = size;
+  const { spins } = flight;
+  // On a fuse it does not vanish into the avatar, but comes to rest at its edge
+  const endScale = fuse ? getFuseBox(0, size).width / width : undefined;
   const progress = useSharedValue(0);
   const path = useSharedValue<FlightPath | null>(null);
 
   useEffect(() => {
     let isMounted = true;
-    Promise.all([
-      measureCenter(layerRef.current),
-      measureCenter(avatars.get(item.from)),
-      measureCenter(avatars.get(item.to)),
-    ])
+    // One step later, when seats drawn after this layer have reported their avatars too
+    Promise.resolve()
+      .then(() =>
+        Promise.all([
+          measureCenter(layerRef.current),
+          measureCenter(avatars.get(item.from)),
+          measureCenter(avatars.get(item.to)),
+        ])
+      )
       .then(([layer, from, to]) => {
         if (!isMounted) return;
-        const { start, bend, end } = getFlightPath(from, to, layer.x);
+        const target = { x: to.x, y: to.y };
+        if (fuse) {
+          const rest = getFuseBox((to.x - to.left) * 2, size);
+          target.x = to.left + rest.left + rest.width / 2;
+          target.y = to.top + rest.top + rest.height / 2;
+        }
+        const { start, bend, end } = getFlightPath(from, target, layer.x, flight.height);
         const toLayer = ({ x, y }: Point): Point => ({ x: x - layer.left, y: y - layer.top });
         path.value = { start: toLayer(start), bend: toLayer(bend), end: toLayer(end) };
         progress.value = withTiming(1, { duration: item.flightMs, easing: Easing.linear });
@@ -118,11 +144,11 @@ const FlyingItem: React.FC<{
       isMounted = false;
       cancelAnimation(progress);
     };
-  }, [avatars, item, layerRef, path, progress]);
+  }, [avatars, item, layerRef, path, progress, size, flight, fuse]);
 
   const flightStyle = useAnimatedStyle(() => {
     if (!path.value) return { opacity: 0, transform: [] };
-    const frame = getThrowFrame(path.value, progress.value);
+    const frame = getThrowFrame(path.value, progress.value, spins, endScale);
     return {
       opacity: frame.opacity,
       transform: [
@@ -136,7 +162,7 @@ const FlyingItem: React.FC<{
 
   return (
     <Animated.View style={[styles.item, flightStyle]}>
-      <Image source={image} style={{ width, height }} fadeDuration={0} />
+      <Image source={THROWABLE_ART[item.item].item} style={{ width, height }} fadeDuration={0} />
     </Animated.View>
   );
 };

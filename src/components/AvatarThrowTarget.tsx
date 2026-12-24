@@ -1,80 +1,34 @@
-// src/components/AvatarThrowTarget.tsx - A seat you can throw at: splat on the avatar, tap area and item tray
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+// src/components/AvatarThrowTarget.tsx - A seat you can throw at: effects on the avatar, tap area and item tray
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  cancelAnimation,
-  Easing,
-  interpolate,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from 'react-native-reanimated';
-import { THROW_ITEMS, THROW_TIMING } from '../constants/throwables';
+import Animated from 'react-native-reanimated';
+import { THROW_ITEMS, THROW_TIMING, THROW_TRAY } from '../constants/throwables';
 import { hapticsService } from '../services/hapticsService';
-import { getSplatBox, type SeatPlace, type Throw, type ThrowStore } from '../utils/throwables';
+import { getTrayLayout, type SeatPlace, type ThrowStore } from '../utils/throwables';
 import { AvatarIcon } from './AvatarIcon';
 import type { Throwables } from './ThrowableLayer';
+import { ThrowEffect, useShakeStyle } from './ThrowEffects';
 import { THROWABLE_ART } from './throwableArt';
 import { ArcadePressable } from './ui/ArcadePressable';
 
 const INK_NAVY = '#0F1142';
-/** Where the drip hangs from, as a share of the picture height: behind the middle of the yolk. */
-const DRIP_ORIGIN = 15.5 / 36;
-/** The drip starts this long, just showing below the yolk, and stretches to its full length. */
-const DRIP_START = 0.55;
-
-const Splat: React.FC<{ item: Throw; size: number; place: SeatPlace }> = ({ item, size, place }) => {
-  const reduceMotion = useReducedMotion();
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    if (reduceMotion) return;
-    // Waits for the item on the UI thread, so a busy phone cannot separate the two
-    progress.value = withDelay(
-      item.flightMs,
-      withTiming(1, { duration: THROW_TIMING.splatMs, easing: Easing.linear })
-    );
-    return () => cancelAnimation(progress);
-  }, [item, progress, reduceMotion]);
-
-  // The scale never goes above 1, so the splat stays inside its box while it wobbles
-  const splatStyle = useAnimatedStyle(() => ({
-    opacity: reduceMotion ? 1 : interpolate(progress.value, [0, 0.001, 0.8, 1], [0, 1, 1, 0]),
-    transform: [
-      { scale: reduceMotion ? 1 : interpolate(progress.value, [0, 0.05, 0.09, 0.13, 1], [0.3, 1, 0.9, 1, 1]) },
-    ],
-  }));
-  const dripStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scaleY: reduceMotion ? 1 : interpolate(progress.value, [0, 0.08, 0.6, 1], [DRIP_START, DRIP_START, 0.96, 1]) },
-    ],
-  }));
-
-  const art = THROWABLE_ART[item.item];
-  const box = getSplatBox(place, size);
-  const picture = { width: box.width, height: box.height };
-  return (
-    <Animated.View pointerEvents="none" style={[styles.splat, styles.aboveAvatar, box, splatStyle]}>
-      <Image source={art.splat} fadeDuration={0} style={[styles.layer, picture]} />
-      <Animated.View
-        style={[styles.layer, picture, { transformOrigin: [box.width / 2, box.height * DRIP_ORIGIN, 0] }, dripStyle]}
-      >
-        <Image source={art.drip} fadeDuration={0} style={picture} />
-      </Animated.View>
-      <Image source={art.top} fadeDuration={0} style={[styles.layer, picture]} />
-    </Animated.View>
-  );
-};
 
 function useCanThrowAt(store: ThrowStore, playerId: string): boolean {
   const getSnapshot = useCallback(() => store.canThrowAt(playerId), [store, playerId]);
   return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }
 
-/** Drop-in for AvatarIcon at the table: same size, plus the splat and the small "ready to throw" badge. */
+/** Drop-in for AvatarIcon at the table: same size, plus what hits it and the small "ready to throw" badge. */
 export const ThrowTargetAvatar: React.FC<{
   throwables: Throwables;
   playerId: string;
@@ -87,6 +41,8 @@ export const ThrowTargetAvatar: React.FC<{
   const getSplats = useCallback(() => store.getSplats(playerId), [store, playerId]);
   const splats = useSyncExternalStore(store.subscribe, getSplats, getSplats);
   const isReady = useCanThrowAt(store, playerId);
+  // Opponents shake together with their name, see ThrowSeatPressable
+  const shakeStyle = useShakeStyle(store, place === 'me' ? playerId : '');
 
   useEffect(() => {
     const view = viewRef.current;
@@ -99,7 +55,9 @@ export const ThrowTargetAvatar: React.FC<{
 
   return (
     <View ref={viewRef} collapsable={false} style={[{ width: size, height: size }, style]}>
-      <AvatarIcon avatarId={avatarId} size={size} />
+      <Animated.View style={shakeStyle}>
+        <AvatarIcon avatarId={avatarId} size={size} />
+      </Animated.View>
       {isReady && (
         <Image
           source={THROWABLE_ART[THROW_ITEMS[0].id].item}
@@ -108,7 +66,7 @@ export const ThrowTargetAvatar: React.FC<{
         />
       )}
       {splats.map((item) => (
-        <Splat key={item.id} item={item} size={size} place={place} />
+        <ThrowEffect key={item.id} item={item} size={size} place={place} />
       ))}
     </View>
   );
@@ -124,9 +82,9 @@ export const ThrowSeatPressable: React.FC<{
   children: React.ReactNode;
 }> = ({ throwables: { store }, playerId, isBlocked, style, children }) => {
   const isEnabled = useCanThrowAt(store, playerId) && !isBlocked;
+  const shakeStyle = useShakeStyle(store, playerId);
   return (
     <Pressable
-      style={style}
       disabled={!isEnabled}
       // Not a tap elsewhere: onPress decides whether the menu opens or closes
       onStartShouldSetResponderCapture={() => {
@@ -141,18 +99,10 @@ export const ThrowSeatPressable: React.FC<{
         store.toggleMenu(playerId);
       }}
     >
-      {children}
+      <Animated.View style={[style, shakeStyle]}>{children}</Animated.View>
     </Pressable>
   );
 };
-
-// Two columns just fit the 86 wide side panel
-const CELL_SIZE = 36;
-const CELL_GAP = 3;
-const TRAY_PADDING = 3;
-const TRAY_BORDER = 2;
-const getTrayWidth = (columns: number) =>
-  columns * CELL_SIZE + (columns - 1) * CELL_GAP + (TRAY_PADDING + TRAY_BORDER) * 2;
 
 const ItemTray: React.FC<{
   store: ThrowStore;
@@ -163,12 +113,19 @@ const ItemTray: React.FC<{
   const [openedAtMs] = useState(() => Date.now());
   // Side panels are narrow and tall, the top panel is wide and low. More items than fit can be scrolled to
   const isRow = place === 'top';
-  const columns = Math.min(THROW_ITEMS.length, isRow ? 3 : 2);
+  const viewRef = useRef<React.ComponentRef<typeof View>>(null);
+  const windowHeight = useWindowDimensions().height;
+  const [top, setTop] = useState(0);
+  useLayoutEffect(() => viewRef.current?.measureInWindow((_x, y) => setTop(y)), []);
+  const { cell, width, height } = getTrayLayout(
+    place,
+    THROW_ITEMS.length,
+    windowHeight - THROW_TRAY.keepFreeBelow - top
+  );
   return (
-    <View style={[styles.tray, { width: getTrayWidth(columns) }]} testID="throw-tray">
+    <View ref={viewRef} collapsable={false} style={[styles.tray, { width, height }]} testID="throw-tray">
       <ScrollView
         horizontal={isRow}
-        style={styles.trayScroll}
         contentContainerStyle={[styles.trayItems, !isRow && styles.trayGrid]}
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
@@ -180,15 +137,16 @@ const ItemTray: React.FC<{
             key={id}
             inScrollView
             pressScale={0.9}
+            disabled={!store.hasItemLeft(id)}
             onPress={() => {
               if (Date.now() - openedAtMs >= THROW_TIMING.trayGuardMs) store.throwAt(playerId, id);
             }}
-            style={styles.cell}
+            style={[styles.cell, { width: cell, height: cell }, !store.hasItemLeft(id) && styles.cellUsedUp]}
             accessibilityRole="button"
             accessibilityLabel={`Throw ${name} at ${playerName}`}
             testID={`throw-item-${id}`}
           >
-            <Image source={THROWABLE_ART[id].item} fadeDuration={0} resizeMode="contain" style={styles.cellImage} />
+            <Image source={THROWABLE_ART[id].item} fadeDuration={0} resizeMode="contain" style={{ width: cell - 9, height: cell - 6 }} />
           </ArcadePressable>
         ))}
       </ScrollView>
@@ -219,7 +177,8 @@ export const ThrowMenu: React.FC<{
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.fill, styles.menuAnchor]}
+      // At a side seat the tray hangs from the top: with few cards the panel is shorter than the tray
+      style={[styles.fill, styles.menuAnchor, isTrayOpen && place === 'side' && styles.menuAnchorTop]}
       onStartShouldSetResponderCapture={() => {
         store.keepMenuOpen();
         return false;
@@ -255,18 +214,10 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
-  // Avatars have an elevation of up to 6, which Android would otherwise draw over the splat
+  // Avatars have an elevation of up to 6, which Android would otherwise draw over the badge
   aboveAvatar: {
     zIndex: 2,
     elevation: 8,
-  },
-  splat: {
-    position: 'absolute',
-  },
-  layer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
   },
   readyBadge: {
     position: 'absolute',
@@ -281,6 +232,9 @@ const styles = StyleSheet.create({
     zIndex: 50,
     elevation: 12,
   },
+  menuAnchorTop: {
+    justifyContent: 'flex-start',
+  },
   plusButton: {
     width: 40,
     height: 40,
@@ -292,26 +246,20 @@ const styles = StyleSheet.create({
     borderColor: INK_NAVY,
   },
   tray: {
-    maxHeight: '100%',
-    padding: TRAY_PADDING,
+    padding: THROW_TRAY.padding,
     backgroundColor: '#FEF6E9',
-    borderWidth: TRAY_BORDER,
+    borderWidth: THROW_TRAY.border,
     borderColor: INK_NAVY,
     borderRadius: 13,
   },
-  trayScroll: {
-    flexGrow: 0,
-  },
   trayItems: {
-    gap: CELL_GAP,
+    gap: THROW_TRAY.gap,
   },
   trayGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
   },
   cell: {
-    width: CELL_SIZE,
-    height: CELL_SIZE,
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
@@ -319,8 +267,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#F59E0B',
   },
-  cellImage: {
-    width: 26,
-    height: 30,
+  cellUsedUp: {
+    opacity: 0.35,
   },
 });

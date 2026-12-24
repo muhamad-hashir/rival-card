@@ -1,4 +1,6 @@
 // src/services/soundService.ts - Audio Sound Effects Service for Rival Card
+import type { ThrowSound } from '../constants/throwables';
+
 const isWeb = typeof window !== 'undefined' && typeof window.document !== 'undefined';
 
 // Safely require expo-audio inside a try/catch block so Audio fails gracefully
@@ -19,7 +21,9 @@ try {
   createAudioPlayer = null;
 }
 
-type SoundType = 'cardSnap' | 'cardDraw' | 'penalty' | 'rivalCallout' | 'winChime' | 'error' | 'splat';
+const THROW_SAMPLE_RATE = 22050;
+
+type SoundType = 'cardSnap' | 'cardDraw' | 'penalty' | 'rivalCallout' | 'winChime' | 'error' | ThrowSound;
 
 class SoundService {
   private isMuted: boolean = false;
@@ -140,6 +144,7 @@ class SoundService {
 
   public async play(type: SoundType): Promise<void> {
     if (this.isMuted) return;
+    if (!this.soundCache.has(type)) this.generateThrowSound(type);
 
     // Web Audio Fallback for instantaneous playback on web
     if (isWeb && typeof window !== 'undefined' && (window as any).AudioContext) {
@@ -256,8 +261,8 @@ class SoundService {
     return Promise.resolve();
   }
 
-  public playSplat(): Promise<void> {
-    void this.play('splat').catch(() => {});
+  public playThrowSound(sound: ThrowSound): Promise<void> {
+    void this.play(sound).catch(() => {});
     return Promise.resolve();
   }
 
@@ -363,6 +368,14 @@ class SoundService {
         gain.connect(ctx.destination);
         osc.start();
         osc.stop(ctx.currentTime + 0.15);
+        break;
+      }
+      case 'squish':
+      case 'slap':
+      case 'fuse':
+      case 'boom': {
+        void new (window as any).Audio(this.soundCache.get(type)).play().catch(() => {});
+        void ctx.close().catch(() => {});
         break;
       }
       case 'splat': {
@@ -500,6 +513,81 @@ class SoundService {
     }
     const peak = Math.max(...samples.map(Math.abs));
     return this.createWavDataUri(samples.map((sample) => (sample / peak) * 0.8), sampleRate);
+  }
+
+  /** Makes the sounds of a thrown item while it flies, so app start does not have to wait for them. */
+  public prepareThrowSounds(sounds: readonly ThrowSound[]): void {
+    if (this.isMuted) return;
+    sounds.forEach((sound) => {
+      if (!this.soundCache.has(sound)) this.generateThrowSound(sound);
+      if (isWeb || this.players.has(sound) || typeof createAudioPlayer !== 'function') return;
+      try {
+        const player = createAudioPlayer({ uri: this.soundCache.get(sound)! });
+        player.volume = 0.85;
+        this.players.set(sound, player);
+      } catch {
+        // play() tries again
+      }
+    });
+  }
+
+  private generateThrowSound(sound: SoundType): void {
+    const fall = (from: number, to: number, speed: number) => {
+      let phase = 0;
+      return (t: number) => {
+        phase += (2 * Math.PI * (to + (from - to) * Math.exp(-t * speed))) / THROW_SAMPLE_RATE;
+        return Math.sin(phase);
+      };
+    };
+    let soft = 0;
+    /** Noise with less treble the lower `brightness` is, from 1 to 0. */
+    const muffle = (noise: number, brightness: number) => (soft += (noise - soft) * brightness);
+
+    if (sound === 'squish') {
+      // Two wet blobs, the second one smaller and higher
+      const first = fall(210, 55, 20);
+      const second = fall(330, 90, 26);
+      this.soundCache.set(sound, this.synthesize(0.3, 0.75, (t, noise) => {
+        const late = Math.max(0, t - 0.09);
+        const wet = muffle(noise, 0.06 + 0.25 * Math.exp(-t * 30)) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 27 * t));
+        const blobs = first(t) * 0.5 * Math.exp(-t * 18) + (t > 0.09 ? second(late) * 0.35 * Math.exp(-late * 24) : 0);
+        return wet * 1.6 * Math.exp(-t * 11) + blobs;
+      }));
+    } else if (sound === 'slap') {
+      // A bright, dry crack with a little thump under it
+      const thump = fall(260, 95, 45);
+      this.soundCache.set(sound, this.synthesize(0.16, 0.75, (t, noise) =>
+        muffle(noise, 0.75) * Math.exp(-t * 65) + thump(t) * 0.45 * Math.exp(-t * 32)
+      ));
+    } else if (sound === 'fuse') {
+      // Hiss without bass, with random crackles
+      let crackle = 0;
+      this.soundCache.set(sound, this.synthesize(0.6, 0.35, (t, noise) => {
+        crackle = Math.abs(noise) > 0.9985 ? 1 : crackle * 0.992;
+        return (noise - muffle(noise, 0.35)) * (0.35 + 0.65 * crackle) * Math.min(1, t / 0.04);
+      }));
+    } else if (sound === 'boom') {
+      // Round and soft, more "poof" than explosion
+      const body = fall(125, 42, 12);
+      this.soundCache.set(sound, this.synthesize(0.5, 0.8, (t, noise) => {
+        const puff = muffle(noise, 0.03 + 0.12 * Math.exp(-t * 18));
+        return (body(t) * 0.8 * Math.exp(-t * 8) + puff * 1.8 * Math.exp(-t * 7)) * Math.min(1, t / 0.006);
+      }));
+    }
+  }
+
+  /** Builds a sound from a formula for each moment. `peak` is its loudness, below 1 so it never clips. */
+  private synthesize(seconds: number, peak: number, at: (t: number, noise: number) => number): string {
+    const samples: number[] = new Array(Math.floor(THROW_SAMPLE_RATE * seconds));
+    let seed = 7;
+    let loudest = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / THROW_SAMPLE_RATE;
+      seed = (seed * 16807) % 2147483647;
+      samples[i] = at(t, (seed / 2147483647) * 2 - 1) * Math.min(1, (seconds - t) / 0.03);
+      loudest = Math.max(loudest, Math.abs(samples[i]));
+    }
+    return this.createWavDataUri(samples.map((sample) => (sample / loudest) * peak), THROW_SAMPLE_RATE);
   }
 
   private createWavDataUri(samples: number[], sampleRate: number): string {

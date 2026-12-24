@@ -1,4 +1,6 @@
 // src/services/hapticsService.ts - Tactile Haptic Feedback Service for Rival Card
+import type { ThrowHaptic } from '../constants/throwables';
+
 let ExpoHaptics: typeof import('expo-haptics') | null = null;
 try {
   ExpoHaptics = require('expo-haptics');
@@ -89,6 +91,25 @@ class HapticsService {
     if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
       void ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Warning).catch(() => {});
+    } catch {
+      // Gracefully ignore
+    }
+    return Promise.resolve();
+  }
+
+  /**
+   * Light feedback when a thrown item hits, a different one for each kind of item (fire-and-forget).
+   */
+  public throwImpact(kind: ThrowHaptic): Promise<void> {
+    if (kind === 'light') return this.cardSnap();
+    if (kind === 'double') {
+      setTimeout(() => void this.cardSnap(), 110);
+      return this.cardSnap();
+    }
+    if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
+    try {
+      const { Rigid, Soft } = ExpoHaptics.ImpactFeedbackStyle;
+      void ExpoHaptics.impactAsync(kind === 'sharp' ? Rigid : Soft).catch(() => {});
     } catch {
       // Gracefully ignore
     }

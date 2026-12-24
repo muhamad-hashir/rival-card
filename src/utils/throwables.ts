@@ -3,10 +3,11 @@ import {
   BOT_REVENGE,
   MAX_FLIGHTS,
   RECEIVE_LIMITS,
-  SPIN_DEGREES,
   THROW_ITEMS,
   THROW_LIMITS,
   THROW_TIMING,
+  THROW_TRAY,
+  type ThrowItemConfig,
   type ThrowItemId,
 } from '../constants/throwables';
 import type { GameMode } from '../types';
@@ -18,6 +19,9 @@ export interface Throw {
   to: string;
   /** 0 when reduce motion is on: the splat shows at once. */
   flightMs: number;
+  /** After landing, before the effect. 0 for most items. */
+  fuseMs: number;
+  effectMs: number;
 }
 
 export interface ThrowSeat {
@@ -49,6 +53,10 @@ export interface ThrowMessage {
   ts: number;
 }
 
+export function getThrowItem(id: ThrowItemId): ThrowItemConfig {
+  return THROW_ITEMS.find((item) => item.id === id)!;
+}
+
 const isShortText = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 100;
 
@@ -67,16 +75,28 @@ export class ThrowReceiver {
   private seenIds: string[] = [];
   private senders = new Map<
     string,
-    { fastestMs: number; lastAtMs: number; count: number; perTarget: Record<string, number> }
+    {
+      fastestMs: number;
+      lastAtMs: number;
+      count: number;
+      perTarget: Record<string, number>;
+      perItem: Record<string, number>;
+    }
   >();
 
-  accept({ id, from, to, ts }: ThrowMessage, nowMs: number): boolean {
+  accept({ id, item, from, to, ts }: ThrowMessage, nowMs: number): boolean {
     if (this.seenIds.includes(id)) return false;
     this.seenIds = [...this.seenIds, id].slice(-RECEIVE_LIMITS.rememberedIds);
 
     // The clocks of two phones differ, so only the change in travel time says that a message is late
     const travelMs = nowMs - ts;
-    const sender = this.senders.get(from) ?? { fastestMs: travelMs, lastAtMs: -Infinity, count: 0, perTarget: {} };
+    const sender = this.senders.get(from) ?? {
+      fastestMs: travelMs,
+      lastAtMs: -Infinity,
+      count: 0,
+      perTarget: {},
+      perItem: {},
+    };
     this.senders.set(from, sender);
     sender.fastestMs = Math.min(sender.fastestMs, travelMs);
     if (travelMs - sender.fastestMs > RECEIVE_LIMITS.maxLateMs) return false;
@@ -84,9 +104,12 @@ export class ThrowReceiver {
     const toTarget = sender.perTarget[to] ?? 0;
     if (nowMs - sender.lastAtMs < RECEIVE_LIMITS.minGapMs) return false;
     if (sender.count >= RECEIVE_LIMITS.maxPerMatch || toTarget >= RECEIVE_LIMITS.maxPerTarget) return false;
+    const ofItem = sender.perItem[item] ?? 0;
+    if (ofItem >= (getThrowItem(item).maxPerMatch ?? Infinity) + RECEIVE_LIMITS.extraPerItem) return false;
     sender.lastAtMs = nowMs;
     sender.count += 1;
     sender.perTarget[to] = toTarget + 1;
+    sender.perItem[item] = ofItem + 1;
     return true;
   }
 
@@ -130,6 +153,10 @@ const NO_THROWS: readonly Throw[] = [];
 
 export interface ThrowStoreOptions {
   /** Called when the splat appears, for sound and vibration. */
+  /** Just thrown: time to get its sounds ready. */
+  onLaunch?: (item: Throw) => void;
+  /** Landed with a burning fuse. */
+  onFuse?: (item: Throw) => void;
   onImpact: (hit: Throw) => void;
   /** Sends the local player's throw to the others in an online room. */
   onSend?: (message: ThrowMessage) => void;
@@ -152,12 +179,15 @@ export class ThrowStore {
   };
   private flights = NO_THROWS;
   private splats: Record<string, readonly Throw[]> = {};
+  /** Those whose effect has started. The others are in the air or on a fuse. */
+  private impacted = new WeakSet<Throw>();
   private openSeatId: string | null = null;
   private isTrayOpen = false;
   private outsideTapTimer: Timer | undefined;
   private receiver = new ThrowReceiver();
   private isCoolingDown = false;
   private thrownAt: Record<string, number> = {};
+  private thrownItems: Partial<Record<ThrowItemId, number>> = {};
   private revenge: Record<string, BotRevengeRecord> = {};
   private nextId = 1;
   private listeners = new Set<() => void>();
@@ -181,7 +211,7 @@ export class ThrowStore {
   };
 
   getFlights = (): readonly Throw[] => this.flights;
-  /** Includes the throw still in the air, so the splat can be timed on the UI thread. */
+  /** Includes throws still in the air, so their effect can be timed on the UI thread. */
   getSplats = (playerId: string): readonly Throw[] => this.splats[playerId] ?? NO_THROWS;
   getOpenSeatId = (): string | null => this.openSeatId;
   getIsTrayOpen = (): boolean => this.isTrayOpen;
@@ -193,6 +223,10 @@ export class ThrowStore {
     const total = Object.values(this.thrownAt).reduce((sum, count) => sum + count, 0);
     return total < THROW_LIMITS.maxPerMatch && (this.thrownAt[playerId] ?? 0) < THROW_LIMITS.maxPerTarget;
   };
+
+  /** False when an item with its own limit is used up for this match. */
+  hasItemLeft = (item: ThrowItemId): boolean =>
+    (this.thrownItems[item] ?? 0) < (getThrowItem(item).maxPerMatch ?? Infinity);
 
   setContext(context: ThrowContext): void {
     this.context = context;
@@ -252,11 +286,12 @@ export class ThrowStore {
 
   /** The local player throws. Returns false when a limit says no. */
   throwAt(playerId: string, item: ThrowItemId): boolean {
-    if (!this.canThrowAt(playerId)) return false;
+    if (!this.canThrowAt(playerId) || !this.hasItemLeft(item)) return false;
     this.closeMenu();
     const { myId, isOnline } = this.context;
     this.start(myId, playerId, item);
     this.thrownAt[playerId] = (this.thrownAt[playerId] ?? 0) + 1;
+    this.thrownItems[item] = (this.thrownItems[item] ?? 0) + 1;
     this.isCoolingDown = true;
     this.cooldownTimer = setTimeout(() => {
       this.isCoolingDown = false;
@@ -288,6 +323,7 @@ export class ThrowStore {
     clearTimeout(this.cooldownTimer);
     this.isCoolingDown = false;
     this.thrownAt = {};
+    this.thrownItems = {};
     this.revenge = {};
     this.receiver.resetMatch();
     this.emit();
@@ -295,27 +331,41 @@ export class ThrowStore {
 
   private start(from: string, to: string, itemId: ThrowItemId): void {
     const { reduceMotion } = this.context;
+    const { flight, fuse, effect } = getThrowItem(itemId);
     const item: Throw = {
       id: `${from}_${this.nextId++}`,
       item: itemId,
       from,
       to,
-      flightMs: reduceMotion ? 0 : THROW_TIMING.flightMs,
+      flightMs: reduceMotion ? 0 : flight.ms,
+      fuseMs: reduceMotion ? 0 : (fuse?.ms ?? 0),
+      effectMs: reduceMotion ? THROW_TIMING.stillMs : effect.ms,
     };
     if (!reduceMotion) this.flights = [...this.flights, item];
     this.splats = { ...this.splats, [to]: [...this.getSplats(to), item] };
+    // All counted from the throw, like the animations, so a busy phone cannot pull sound and picture apart
     this.after(item.flightMs, () => this.land(item));
-    this.after(item.flightMs + THROW_TIMING.splatMs, () => this.remove(item));
+    if (item.fuseMs > 0) this.after(item.flightMs + item.fuseMs, () => this.impact(item));
+    this.after(item.flightMs + item.fuseMs + item.effectMs, () => this.remove(item));
     this.emit();
+    this.options.onLaunch?.(item);
   }
 
   private land(item: Throw): void {
     // Removed early, because its seat left the table
     if (!this.getSplats(item.to).includes(item)) return;
     this.flights = this.flights.filter((other) => other !== item);
-    // One splat per avatar: older ones make way, later ones are still in the air
+    if (item.fuseMs === 0) return this.impact(item);
+    this.emit();
+    this.options.onFuse?.(item);
+  }
+
+  private impact(item: Throw): void {
     const splats = this.getSplats(item.to);
-    this.splats = { ...this.splats, [item.to]: splats.slice(splats.indexOf(item)) };
+    if (!splats.includes(item)) return;
+    // One effect per avatar: the newest replaces the older one
+    this.splats = { ...this.splats, [item.to]: splats.filter((other) => !this.impacted.has(other)) };
+    this.impacted.add(item);
     this.emit();
     this.options.onImpact(item);
     this.planRevenge(item);
@@ -334,7 +384,8 @@ export class ThrowStore {
       // The toggle may have been switched off, or the bot may have left, during the wait
       const isSeated = this.context.seats.some((seat) => seat.id === bot.id);
       const hasRoom = this.flights.length < MAX_FLIGHTS;
-      if (this.context.showIncoming && isSeated && hasRoom) this.start(bot.id, hit.from, hit.item);
+      const { id } = THROW_ITEMS[Math.floor(this.rng() * THROW_ITEMS.length)];
+      if (this.context.showIncoming && isSeated && hasRoom) this.start(bot.id, hit.from, id);
     });
   }
 
@@ -387,15 +438,15 @@ export interface FlightPath {
  * middle of the table instead, or the item would hide behind the side player's panel most of the way. Throws
  * high on the screen, between the top and a side player, dip down over the table.
  *
- * Takes screen positions, with 0 at the top edge.
+ * Takes screen positions, with 0 at the top edge. `height` stretches the arcs, not the sideways bow.
  */
-export function getFlightPath(start: Point, end: Point, tableCenterX: number): FlightPath {
+export function getFlightPath(start: Point, end: Point, tableCenterX: number, height = 1): FlightPath {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const length = Math.hypot(dx, dy) || 1;
   const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
   const isSteep = Math.abs(dx) < Math.abs(dy) * 0.6;
-  const bow = isSteep ? 105 : Math.min(90, Math.max(40, length * 0.22));
+  const bow = isSteep ? 105 : Math.min(90, Math.max(40, length * 0.22)) * height;
   const goesDown = middle.y < bow + 40;
   let normal = { x: -dy / length, y: dx / length };
   const isWrongSide = isSteep ? normal.x * (tableCenterX - middle.x) < 0 : normal.y > 0 !== goesDown;
@@ -404,18 +455,19 @@ export function getFlightPath(start: Point, end: Point, tableCenterX: number): F
   return { start, bend: { x: middle.x + normal.x * bow * 2, y: middle.y + normal.y * bow * 2 }, end };
 }
 
-export function getThrowFrame(path: FlightPath, progress: number) {
+/** `endScale` is the size it lands with, compared to its full size. */
+export function getThrowFrame(path: FlightPath, progress: number, spins = 1, endScale = 0.75) {
   'worklet';
   const { start, bend, end } = path;
   const rest = 1 - progress;
-  const spin = end.x < start.x ? -SPIN_DEGREES : SPIN_DEGREES;
+  const spin = (end.x < start.x ? -360 : 360) * spins;
   return {
     x: rest * rest * start.x + 2 * rest * progress * bend.x + progress * progress * end.x,
     y: rest * rest * start.y + 2 * rest * progress * bend.y + progress * progress * end.y,
     // Closest to the viewer at the top of the arc, smaller as it reaches the avatar
-    scale: 0.85 + 0.35 * Math.sin(progress * Math.PI) - 0.1 * progress,
+    scale: 0.85 + 0.35 * Math.sin(progress * Math.PI) + (endScale - 0.85) * progress,
     rotation: spin * progress,
-    // Gone the moment it lands: the splat takes over
+    // Gone the moment it lands: the avatar takes over
     opacity: progress < 1 ? 1 : 0,
   };
 }
@@ -440,4 +492,32 @@ export function getSplatBox(place: SeatPlace, avatarSize: number) {
   const width = avatarSize + reach.left + reach.right;
   const height = width * SPLAT_ASPECT;
   return { left: -reach.left, top: avatarSize + reach.bottom - height, width, height };
+}
+
+/** An item on a fuse sits on the left edge of the avatar, inside the room every splat box has. */
+export function getFuseBox(avatarSize: number, size: ThrowItemConfig['size']) {
+  const width = 30;
+  const height = (width * size.height) / size.width;
+  return { left: -16, top: avatarSize - 1 - height, width, height };
+}
+
+/** Height by width of the dizzy stars. */
+const STARS_ASPECT = 18 / 48;
+/** The stars circle just above the head, but never higher than the splat box. */
+export function getStarsBox(place: SeatPlace, avatarSize: number) {
+  const width = avatarSize;
+  const height = width * STARS_ASPECT;
+  return { left: 0, top: Math.max(-height * 0.62, getSplatBox(place, avatarSize).top), width, height };
+}
+
+/** Cell and outer size of the tray. Further items are scrolled to. `room` is what a side tray has below its top. */
+export function getTrayLayout(place: 'side' | 'top', itemCount: number, room = Infinity) {
+  const { sideCell, topCell, gap, padding, border, sideColumns, sideRows, topMaxWidth } = THROW_TRAY;
+  const cell = place === 'side' ? sideCell : topCell;
+  const outer = (cells: number) => cells * cell + (cells - 1) * gap + (padding + border) * 2;
+  if (place === 'top') return { cell, width: Math.min(topMaxWidth, outer(itemCount)), height: outer(1) };
+  const rows = Math.ceil(itemCount / sideColumns);
+  // Never lower than one row, which fits the shortest panel
+  const height = Math.max(outer(1), Math.min(room, outer(Math.min(rows, sideRows))));
+  return { cell, width: outer(Math.min(itemCount, sideColumns)), height };
 }

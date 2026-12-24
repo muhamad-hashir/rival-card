@@ -10,6 +10,7 @@ import {
   THROW_ITEMS,
   THROW_LIMITS,
   THROW_TIMING,
+  THROW_TRAY,
 } from '../constants/throwables';
 import { MultiplayerService } from '../services/multiplayerService';
 import { DEFAULT_SETTINGS, settingsService, SETTINGS_STORAGE_KEY } from '../services/settingsService';
@@ -19,8 +20,12 @@ import {
   areThrowablesAllowed,
   getBotRevengeDelayMs,
   getFlightPath,
+  getFuseBox,
   getSplatBox,
+  getStarsBox,
   getThrowFrame,
+  getThrowItem,
+  getTrayLayout,
   parseThrowMessage,
   ThrowStore,
   type Throw,
@@ -29,7 +34,10 @@ import {
 } from '../utils/throwables';
 
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
-const { flightMs, splatMs, menuMs } = THROW_TIMING;
+const { menuMs, stillMs } = THROW_TIMING;
+
+const flightMs = getThrowItem('egg').flight.ms;
+const splatMs = getThrowItem('egg').effect.ms;
 
 const TABLE: ThrowContext = {
   isAllowed: true,
@@ -41,7 +49,11 @@ const TABLE: ThrowContext = {
 };
 
 /** `luck` is what every dice roll gives: 0 always triggers revenge, 0.99 never does. */
-function createTable(luck = 0.99, context: Partial<ThrowContext> = {}) {
+function createTable(
+  luck = 0.99,
+  context: Partial<ThrowContext> = {},
+  options: Partial<ConstructorParameters<typeof ThrowStore>[0]> = {}
+) {
   const hits: Throw[] = [];
   const sent: ThrowMessage[] = [];
   let now = 0;
@@ -50,6 +62,7 @@ function createTable(luck = 0.99, context: Partial<ThrowContext> = {}) {
     onSend: (message) => sent.push(message),
     rng: () => luck,
     now: () => now,
+    ...options,
   });
   store.setContext({ ...TABLE, ...context });
   const wait = (ms: number) => {
@@ -274,7 +287,7 @@ describe('Table throwables', () => {
     assert.equal(store.getSplats('bot1').length, 1);
     wait(0);
     assert.equal(hits.length, 1);
-    wait(splatMs);
+    wait(stillMs);
     assert.equal(store.getSplats('bot1').length, 0);
   });
 
@@ -301,21 +314,25 @@ describe('Table throwables', () => {
       const routes = [[me, left], [me, right], [me, top], [left, right], [left, top], [top, right]];
       for (const [a, b] of routes) {
         for (const [from, to] of [[a, b], [b, a]]) {
-          const route = getFlightPath(from, to, width / 2);
-          const first = getThrowFrame(route, 0);
-          const last = getThrowFrame(route, 1);
-          assert.deepEqual([first.x, first.y], [from.x, from.y]);
-          assert.deepEqual([last.x, last.y, last.opacity], [to.x, to.y, 0]);
-          for (let step = 0; step < 20; step++) {
-            const item = getThrowFrame(route, step / 20);
-            const isInside = item.x > 20 && item.x < width - 20 && item.y > 0 && item.y < height - 20;
-            assert.ok(isInside, `${width}x${height} ${JSON.stringify(item)}`);
-            assert.equal(item.opacity, 1);
+          for (const { id, flight } of THROW_ITEMS) {
+            const route = getFlightPath(from, to, width / 2, flight.height);
+            const first = getThrowFrame(route, 0);
+            const last = getThrowFrame(route, 1);
+            assert.deepEqual([first.x, first.y], [from.x, from.y]);
+            assert.deepEqual([last.x, last.y, last.opacity], [to.x, to.y, 0]);
+            for (let step = 0; step < 20; step++) {
+              const item = getThrowFrame(route, step / 20);
+              const isInside = item.x > 20 && item.x < width - 20 && item.y > 0 && item.y < height - 20;
+              assert.ok(isInside, `${id} ${width}x${height} ${JSON.stringify(item)}`);
+              assert.equal(item.opacity, 1);
+            }
           }
         }
       }
       // The left panel ends 100 from the edge
-      assert.ok(getThrowFrame(getFlightPath(me, left, width / 2), 0.5).x > 100 + 32);
+      for (const { flight } of THROW_ITEMS) {
+        assert.ok(getThrowFrame(getFlightPath(me, left, width / 2, flight.height), 0.5).x > 100 + 32);
+      }
     }
   });
 
@@ -330,6 +347,17 @@ describe('Table throwables', () => {
       assert.ok(box.left + box.width <= size + gapRight - 1, `${place} right`);
       assert.ok(box.top + box.height <= size + gapBottom - 1, `${place} bottom`);
       assert.ok(box.left >= -27, `${place} left`);
+    }
+    // Fuse and stars never reach further than the splat
+    const { size: bomb } = getThrowItem('bomb');
+    for (const [place, size] of [['side', 32], ['top', 34], ['me', 42]] as const) {
+      const splat = getSplatBox(place, size);
+      const boxes = [getFuseBox(size, bomb), getStarsBox(place, size), { left: 0, top: 0, width: size, height: size - 1 }];
+      for (const box of boxes) {
+        assert.ok(box.left >= splat.left && box.top >= Math.min(0, splat.top), place);
+        assert.ok(box.left + box.width <= splat.left + splat.width, place);
+        assert.ok(box.top + box.height <= splat.top + splat.height + 0.01, place);
+      }
     }
     // The top avatar is 8 below the top of the screen
     assert.ok(getSplatBox('top', 34).top >= -8);
@@ -347,15 +375,142 @@ describe('Table throwables', () => {
     await settingsService.resetSettings();
   });
 
-  test('the splat sound is a valid, short WAV that does not clip', () => {
-    const uri: string = (soundService as any).soundCache.get('splat');
-    assert.ok(uri.startsWith('data:audio/wav;base64,'));
-    const wav = Buffer.from(uri.split(',')[1], 'base64');
-    assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
-    let peak = 0;
-    for (let i = 44; i < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
-    assert.ok(peak > 8000 && peak < 32767, `peak ${peak}`);
-    assert.ok((wav.length - 44) / 2 / 22050 <= 0.3);
+  test('every item is complete: sounds that do not clip, a haptic, pictures and fair limits', () => {
+    assert.deepEqual(THROW_ITEMS.map(({ id }) => id), ['egg', 'tomato', 'chappal', 'bomb']);
+    const art = read('src/components/throwableArt.ts');
+    const script = read('scripts/make-throwable-art.py');
+    for (const { id } of THROW_ITEMS) {
+      const item = getThrowItem(id);
+      assert.ok(art.includes(`assets/effects/${id}.png`) && script.includes(`"${id}": draw_`), id);
+      assert.ok(item.flight.ms >= 400 && item.flight.ms <= 800, id);
+      assert.ok(item.effect.ms <= 2000, id);
+      assert.ok((item.fuse?.ms ?? 0) <= 700, id);
+      // Lands upright, because it rests on the avatar next
+      if (item.fuse) assert.ok(Number.isInteger(item.flight.spins), id);
+      assert.ok((item.maxPerMatch ?? 1) <= THROW_LIMITS.maxPerMatch, id);
+      for (const sound of [item.sound, ...(item.fuse ? [item.fuse.sound] : [])]) {
+        soundService.prepareThrowSounds([sound]);
+        const uri: string = (soundService as any).soundCache.get(sound);
+        assert.ok(uri.startsWith('data:audio/wav;base64,'), sound);
+        const wav = Buffer.from(uri.split(',')[1], 'base64');
+        assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+        let peak = 0;
+        for (let i = 44; i < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+        assert.ok(peak > 8000 && peak < 32767, `${sound} peak ${peak}`);
+        assert.ok((wav.length - 44) / 2 / 22050 <= 0.61, sound);
+        // Ends in silence, so it does not click
+        assert.ok(Math.abs(wav.readInt16LE(wav.length - 2)) < 500, sound);
+      }
+    }
+    assert.equal(new Set(THROW_ITEMS.map(({ sound }) => sound)).size, THROW_ITEMS.length);
+    assert.equal(new Set(THROW_ITEMS.map(({ haptic }) => haptic)).size, THROW_ITEMS.length);
+    // Making them at app start would slow it down
+    assert.doesNotMatch(read('src/services/soundService.ts'), /soundCache\.set\('(squish|slap|fuse|boom)'/);
+  });
+
+  test('muted sounds are neither made nor played', () => {
+    const before = (soundService as any).soundCache.size;
+    const wasMuted = (soundService as any).isMuted;
+    (soundService as any).isMuted = true;
+    (soundService as any).soundCache.delete('boom');
+    soundService.prepareThrowSounds(['boom']);
+    void soundService.playThrowSound('boom');
+    assert.equal((soundService as any).soundCache.has('boom'), false);
+    (soundService as any).isMuted = wasMuted;
+    assert.ok(before > 0);
+  });
+
+  test('a bomb lands, burns its fuse, then goes off, and everything is gone in time', () => {
+    const { flight, fuse, effect } = getThrowItem('bomb');
+    const launched: string[] = [];
+    const fuses: string[] = [];
+    const { store, hits, wait } = createTable(0.99, {}, {
+      onLaunch: ({ item }) => launched.push(item),
+      onFuse: ({ item }) => fuses.push(item),
+    });
+    store.throwAt('bot1', 'bomb');
+    assert.deepEqual([launched, fuses], [['bomb'], []]);
+    wait(flight.ms);
+    assert.equal(store.getFlights().length, 0);
+    assert.deepEqual([fuses.length, hits.length, store.getSplats('bot1').length], [1, 0, 1]);
+    wait(fuse!.ms);
+    assert.equal(hits.length, 1);
+    wait(effect.ms);
+    assert.equal(store.getSplats('bot1').length, 0);
+  });
+
+  test('a fuse goes out quietly when the target leaves or the match ends', () => {
+    for (const change of [{ seats: TABLE.seats.slice(0, 1) }, { isAllowed: false }]) {
+      const { store, hits, wait } = createTable();
+      store.throwAt('bot1', 'bomb');
+      wait(getThrowItem('bomb').flight.ms + 100);
+      store.setContext({ ...TABLE, ...change });
+      wait(60_000);
+      assert.deepEqual([hits.length, store.getSplats('bot1').length], [0, 0]);
+    }
+  });
+
+  test('the newest hit replaces the older one, whatever left first', () => {
+    const { store, hits, wait, now } = createTable(0, ROOM);
+    store.receive(incoming(now(), { item: 'bomb' }));
+    wait(100);
+    store.receive(incoming(now(), { from: 'sara', item: 'egg' }));
+    wait(flightMs);
+    assert.deepEqual(hits.map(({ item }) => item), ['egg']);
+    assert.equal(store.getSplats('me').length, 2, 'the bomb is still on its fuse');
+    wait(800);
+    assert.deepEqual(hits.map(({ item }) => item), ['egg', 'bomb']);
+    assert.deepEqual(store.getSplats('me').map(({ item }) => item), ['bomb']);
+    wait(60_000);
+    assert.equal(store.getSplats('me').length, 0);
+  });
+
+  test('all items share cooldown and limits, and bombs have their own limit on top', () => {
+    const { store, wait } = createTable();
+    const seats = ['bot1', 'bot2', 'bot3'];
+    for (const seat of seats) {
+      assert.equal(store.throwAt(seat, 'bomb'), true);
+      assert.equal(store.throwAt(seat, 'egg'), false, 'one cooldown for all');
+      wait(THROW_LIMITS.cooldownMs);
+    }
+    assert.equal(store.hasItemLeft('bomb'), false);
+    assert.equal(store.throwAt('bot1', 'bomb'), false);
+    for (let i = 3; i < THROW_LIMITS.maxPerMatch; i++) {
+      const item = (['egg', 'tomato', 'chappal'] as const)[i % 3];
+      assert.equal(store.throwAt(seats[i % 3], item), true, `${i}`);
+      wait(THROW_LIMITS.cooldownMs);
+    }
+    for (const { id } of THROW_ITEMS) assert.equal(store.throwAt('bot2', id), false);
+    store.resetMatch();
+    assert.equal(store.throwAt('bot1', 'bomb'), true, 'a new match starts fresh');
+  });
+
+  test('a bot throws back any item', () => {
+    THROW_ITEMS.forEach(({ id }, index) => {
+      const rolls = [0, 0, (index + 0.5) / THROW_ITEMS.length];
+      const { store, hits, wait } = createTable(0, {}, { rng: () => rolls.shift() ?? 0.99 });
+      store.throwAt('bot1', 'egg');
+      for (const ms of [flightMs, BOT_REVENGE.delayMaxMs, 5000]) wait(ms);
+      assert.deepEqual(hits.map(({ from, item }) => [from, item]), [['p1', 'egg'], ['bot1', id]]);
+    });
+  });
+
+  test('the tray stays inside the seat panels and shows that there is more', () => {
+    // The side panel is 86 wide, the top panel at least 132
+    const side = getTrayLayout('side', THROW_ITEMS.length);
+    assert.deepEqual([side.width <= 86, side.height], [true, 85]);
+    const top = getTrayLayout('top', THROW_ITEMS.length);
+    assert.ok(top.width <= 132);
+    const { gap, padding, border } = THROW_TRAY;
+    const edgeOfNext = top.width - (padding + border) * 2 - 3 * (top.cell + gap);
+    assert.ok(edgeOfNext >= top.cell * 0.4 && edgeOfNext < top.cell, `${edgeOfNext}`);
+    // Shorter when the hand and RIVAL! are near, but always one row
+    assert.equal(getTrayLayout('side', 4, 70).height, 70);
+    assert.equal(getTrayLayout('side', 4, 10).height, 46);
+    for (const count of [1, 2, 5, 12]) {
+      assert.ok(getTrayLayout('side', count).width <= 86 && getTrayLayout('side', count).height <= 85);
+      assert.ok(getTrayLayout('top', count).width <= 132);
+    }
   });
 
   test('throws are above the pile and the arrows but below seats, hand, top bar and popups', () => {
@@ -383,15 +538,16 @@ describe('Table throwables', () => {
   test('stays out of game logic, ignores touches in flight and animates transform and opacity only', () => {
     const layer = read('src/components/ThrowableLayer.tsx');
     const target = read('src/components/AvatarThrowTarget.tsx');
+    const effects = read('src/components/ThrowEffects.tsx');
     const rules = read('src/utils/throwables.ts');
-    for (const source of [layer, target, rules]) {
+    for (const source of [layer, target, effects, rules]) {
       assert.doesNotMatch(source, /adService|supabase|gameEngine|commitGameState|setGameState|playerProfileService/i);
     }
     assert.match(layer, /pointerEvents="none"/);
-    assert.match(target, /<Animated\.View pointerEvents="none"/);
+    assert.match(effects, /<View pointerEvents="none"/);
     // The tap listener on the whole screen must never take a touch away from the game
     assert.match(read('src/screens/GameScreen.tsx'), /store\.handleTouch\(\);\s+return false;/);
-    for (const source of [layer, target]) {
+    for (const source of [layer, effects]) {
       assert.match(source, /useReducedMotion\(\)/);
       assert.match(source, /cancelAnimation\(progress\)/);
       const animated = [...source.matchAll(/useAnimatedStyle\(\(\) =>([\s\S]*?)\n  \}\)/g)];
@@ -403,7 +559,9 @@ describe('Table throwables', () => {
   });
 
   test('every sprite exists in all four sizes', () => {
-    for (const name of ['egg', 'egg_splat', 'egg_drip', 'egg_yolk']) {
+    const names = [...read('src/components/throwableArt.ts').matchAll(/assets\/effects\/(\w+)\.png/g)].map((m) => m[1]);
+    assert.ok(names.length >= 14);
+    for (const name of names) {
       for (const size of ['', '@2x', '@3x', '@4x']) {
         assert.ok(fs.statSync(path.join(process.cwd(), `assets/effects/${name}${size}.png`))
           .size < 30_000);
@@ -462,7 +620,7 @@ describe('Table throwables in online rooms', () => {
     assert.ok(parseThrowMessage({ ...good, power: 9 }));
     const bad = [
       undefined, null, 'egg', 7, [], {},
-      { ...good, item: 'tomato' }, { ...good, item: 'toString' }, { ...good, item: undefined },
+      { ...good, item: 'item_of_2030' }, { ...good, item: 'toString' }, { ...good, item: undefined },
       { ...good, v: 2 }, { ...good, v: undefined },
       { ...good, id: '' }, { ...good, id: 5 }, { ...good, id: 'x'.repeat(101) },
       { ...good, from: 'me' }, { ...good, from: null }, { ...good, to: {} },
@@ -549,13 +707,17 @@ describe('Table throwables in online rooms', () => {
     assert.equal(hits.length - before, RECEIVE_LIMITS.maxPerTarget);
   });
 
-  test('two tray columns fit the side panel and three the top panel', () => {
-    const source = read('src/components/AvatarThrowTarget.tsx');
-    const size = (name: string) => Number(source.match(new RegExp(`const ${name} = (\\d+);`))![1]);
-    const edges = (size('TRAY_PADDING') + size('TRAY_BORDER')) * 2;
-    const width = (columns: number) => columns * size('CELL_SIZE') + (columns - 1) * size('CELL_GAP') + edges;
-    assert.ok(width(2) <= 86, 'side panel');
-    assert.ok(width(3) <= 132, 'top panel');
+  test('a phone that sends too many bombs is cut off, its other items are not', () => {
+    const { store, hits, wait, now } = createTable(0, ROOM);
+    const allowed = getThrowItem('bomb').maxPerMatch! + RECEIVE_LIMITS.extraPerItem;
+    for (let i = 0; i < 6; i++) {
+      store.receive(incoming(now(), { item: 'bomb', to: ['me', 'sara', 'omar'][i % 3] }));
+      wait(RECEIVE_LIMITS.minGapMs);
+    }
+    assert.equal(hits.length, allowed);
+    store.receive(incoming(now(), { item: 'chappal' }));
+    wait(5000);
+    assert.equal(hits.length, allowed + 1);
   });
 
   test('receiving limits never cut off a player who follows the normal rules', () => {
