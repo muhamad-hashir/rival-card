@@ -17,6 +17,7 @@ import {
   TouchableOpacity,
   View,
   useWindowDimensions,
+  type LayoutRectangle,
 } from 'react-native';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -67,7 +68,7 @@ import { MultiplayerLobbyModal } from '../components/MultiplayerLobbyModal';
 import { ErrorToast } from '../components/ErrorToast';
 import { DirectionArrows } from '../components/DirectionArrows';
 import { SnowfallOverlay } from '../components/SnowfallOverlay';
-import { ThrowMenu, ThrowSeatPressable, ThrowTargetAvatar } from '../components/AvatarThrowTarget';
+import { ThrowMenu, ThrowSeatPressable, ThrowTargetAvatar, TopThrowTray } from '../components/AvatarThrowTarget';
 import { ThrowableLayer, useThrowables } from '../components/ThrowableLayer';
 import { errorToastService } from '../services/errorToastService';
 import { ModesModal } from '../components/ModesModal';
@@ -172,7 +173,7 @@ import {
   NAME_BADGE_RIGHT_FALLBACK,
 } from '../utils/turnHighlight';
 import { addTauntToStack } from '../utils/tauntStack';
-import { areThrowablesAllowed } from '../utils/throwables';
+import { areThrowablesAllowed, getCatchableIds } from '../utils/throwables';
 import { SCENE_BACKGROUND } from '../constants/sceneBackground';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -766,6 +767,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     isDealing,
     myId: myPlayer.id,
     seats: gameState.players.filter((p) => !departedRoomPlayerIds.includes(p.id)),
+    catchableIds: getCatchableIds(gameState.players),
   });
   // Right edge of the name badge at its widest so far, so the hand does not change size mid-turn
   const [nameBadgeRight, setNameBadgeRight] = useState(0);
@@ -3952,7 +3954,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             {/* ================================================================= */}
             <View style={styles.header} pointerEvents="box-none">
               <View style={styles.headerLeft}>
-                <View style={styles.headerLeftTopRow}>
+                <View
+                  style={styles.headerLeftTopRow}
+                  onLayout={({ nativeEvent: { layout } }) =>
+                    throwables.store.setTopTrayRoom({ headerRow: getHeaderEdge(layout) })
+                  }
+                >
                   {Boolean(onGoHome) && !isTutorial && (
                     <ArcadePressable
                       pressScale={0.93}
@@ -3973,7 +3980,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </View>
 
                 {(isOnlineMode && onlineRoomCode) || (isPrivateSeriesRoom && gameState.seriesState) ? (
-                  <View style={styles.headerLeftMetaRow}>
+                  <View
+                    style={styles.headerLeftMetaRow}
+                    onLayout={({ nativeEvent: { layout } }) =>
+                      throwables.store.setTopTrayRoom({ headerBadges: getHeaderEdge(layout) })
+                    }
+                  >
                     {isOnlineMode && onlineRoomCode && (
                       <View style={styles.onlineRoomBadge}>
                         <View style={styles.liveDot} />
@@ -4111,10 +4123,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         {/* ================================================================= */}
         {opponentTop && (
           <View style={styles.opponentsSection} pointerEvents="box-none">
-            <View style={styles.topOpponentContainer}>
+            <View
+              style={styles.topOpponentContainer}
+              onLayout={({ nativeEvent: { layout } }) => throwables.store.setTopTrayRoom({ panelLeft: layout.x })}
+            >
               {renderOpponentBox(opponentTop, 'top')}
             </View>
           </View>
+        )}
+        {opponentTop && (
+          <TopThrowTray
+            throwables={throwables}
+            playerId={opponentTop.id}
+            playerName={opponentTop.name}
+            hasSideSeats={!isTwoPlayer}
+            isBlocked={opponentTop.hand.length === 1 && !opponentTop.hasDeclaredRival}
+          />
         )}
 
         {/* ================================================================= */}
@@ -4750,6 +4774,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   );
 };
 
+const HEADER_PADDING = { x: 12, y: 4 };
+
+/** From a layout inside the left part of the top bar to a position on the screen. */
+function getHeaderEdge({ x, y, width, height }: LayoutRectangle) {
+  return { right: HEADER_PADDING.x + x + width, bottom: HEADER_PADDING.y + y + height };
+}
+
 const styles = StyleSheet.create({
   scenicBackground: {
     flex: 1,
@@ -4772,8 +4803,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingHorizontal: HEADER_PADDING.x,
+    paddingVertical: HEADER_PADDING.y,
     backgroundColor: 'transparent',
     borderBottomWidth: 0,
     zIndex: 60,

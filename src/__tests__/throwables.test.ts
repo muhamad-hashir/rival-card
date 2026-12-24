@@ -16,15 +16,22 @@ import { MultiplayerService } from '../services/multiplayerService';
 import { DEFAULT_SETTINGS, settingsService, SETTINGS_STORAGE_KEY } from '../services/settingsService';
 import { soundService } from '../services/soundService';
 import { supabase } from '../services/supabase';
+import type { Player } from '../types';
+import { getDirectionRing } from '../utils/directionArrowLayout';
 import {
   areThrowablesAllowed,
   getBotRevengeDelayMs,
+  getCatchableIds,
   getFlightPath,
+  getFrostBox,
   getFuseBox,
+  getHammerPose,
   getSplatBox,
   getStarsBox,
   getThrowFrame,
+  getRestBox,
   getThrowItem,
+  getTopTrayBox,
   getTrayLayout,
   parseThrowMessage,
   ThrowStore,
@@ -46,6 +53,7 @@ const TABLE: ThrowContext = {
   reduceMotion: false,
   myId: 'p1',
   seats: [{ id: 'p1' }, { id: 'bot1', isBot: true }, { id: 'bot2', isBot: true }, { id: 'bot3', isBot: true }],
+  catchableIds: [],
 };
 
 /** `luck` is what every dice roll gives: 0 always triggers revenge, 0.99 never does. */
@@ -208,6 +216,45 @@ describe('Table throwables', () => {
     assert.deepEqual([store.getOpenSeatId(), store.getIsTrayOpen()], [null, false]);
   });
 
+  test('an open tray closes when CATCH! appears at that seat, and cannot be opened while it shows', () => {
+    const { store } = createTable();
+    const players = TABLE.seats.map(({ id }) => ({ id, hand: [{}, {}] as Player['hand'], hasDeclaredRival: false }));
+    const update = () => store.setContext({ ...TABLE, catchableIds: getCatchableIds(players) });
+    update();
+    store.toggleMenu('bot1');
+    store.openTray();
+    assert.deepEqual([store.getOpenSeatId(), store.getIsTrayOpen()], ['bot1', true]);
+
+    // Someone else can be caught: this tray stays
+    players[2].hand = players[2].hand.slice(1);
+    update();
+    assert.deepEqual([store.getOpenSeatId(), store.getIsTrayOpen()], ['bot1', true]);
+
+    // The player with the open tray plays down to one card and forgets to call RIVAL!
+    players[1].hand = players[1].hand.slice(1);
+    let closed = 0;
+    const unsubscribe = store.subscribe(() => closed++);
+    update();
+    assert.deepEqual([store.getOpenSeatId(), store.getIsTrayOpen()], [null, false]);
+    assert.ok(closed > 0, 'the screen hears about it');
+    unsubscribe();
+    store.toggleMenu('bot1');
+    assert.equal(store.getOpenSeatId(), null, 'blocked while CATCH! shows');
+
+    // One card with RIVAL! called is not catchable
+    players[1].hasDeclaredRival = true;
+    update();
+    store.toggleMenu('bot1');
+    store.openTray();
+    assert.equal(store.getIsTrayOpen(), true);
+
+    // The screen uses the same rule for the button, and tells the store who can be caught
+    const game = read('src/screens/GameScreen.tsx');
+    assert.match(game, /const isCatchable = opp\.hand\.length === 1 && !opp\.hasDeclaredRival;/);
+    assert.match(game, /catchableIds: getCatchableIds\(gameState\.players\)/);
+    assert.match(read('src/components/AvatarThrowTarget.tsx'), /if \(!isOpen \|\| isBlocked\) return null;/);
+  });
+
   test('bot revenge follows its chance, wait and limits', () => {
     const never = () => BOT_REVENGE.chance;
     const always = () => 0;
@@ -359,6 +406,27 @@ describe('Table throwables', () => {
         assert.ok(box.top + box.height <= splat.top + splat.height + 0.01, place);
       }
     }
+    // The frost ends above the name and leaves the timer beside the avatar free
+    for (const [size, gapRight] of [[32, 27], [34, 5], [42, 6]]) {
+      const frost = getFrostBox(size);
+      assert.ok(frost.left + frost.width <= size + gapRight - 1 && frost.top + frost.height <= size - 1, `${size}`);
+      assert.ok(frost.top >= -8 && frost.left >= -8 && frost.width > size && frost.height > size, `${size}`);
+    }
+    // The hammer turns around its handle and never reaches the name on the right or below
+    const hammer = getThrowItem('hammer');
+    for (const [place, size, gapRight] of [['side', 32, 27], ['top', 34, 5], ['me', 42, 6]] as const) {
+      const { box: rest, pivot, back, hit } = getHammerPose(place, size, hammer.size);
+      assert.deepEqual(getRestBox(hammer, place, size), rest);
+      for (let degrees = back; degrees <= hit; degrees++) {
+        const a = (degrees * Math.PI) / 180;
+        for (const [x, y] of [[0, 0], [rest.width, 0], [rest.width, rest.height * 0.45], [0, rest.height * 0.45], [pivot.x, rest.height]]) {
+          const right = rest.left + pivot.x + (x - pivot.x) * Math.cos(a) - (y - pivot.y) * Math.sin(a);
+          const bottom = rest.top + pivot.y + (x - pivot.x) * Math.sin(a) + (y - pivot.y) * Math.cos(a);
+          assert.ok(right <= size + gapRight - 1 && bottom <= size - 1, `${place} ${degrees} ${right} ${bottom}`);
+        }
+      }
+    }
+    assert.deepEqual(getRestBox(getThrowItem('bomb'), 'top', 34), getFuseBox(34, bomb));
     // The top avatar is 8 below the top of the screen
     assert.ok(getSplatBox('top', 34).top >= -8);
   });
@@ -376,7 +444,7 @@ describe('Table throwables', () => {
   });
 
   test('every item is complete: sounds that do not clip, a haptic, pictures and fair limits', () => {
-    assert.deepEqual(THROW_ITEMS.map(({ id }) => id), ['egg', 'tomato', 'chappal', 'bomb']);
+    assert.deepEqual(THROW_ITEMS.map(({ id }) => id), ['egg', 'tomato', 'chappal', 'bomb', 'ice', 'hammer']);
     const art = read('src/components/throwableArt.ts');
     const script = read('scripts/make-throwable-art.py');
     for (const { id } of THROW_ITEMS) {
@@ -405,7 +473,7 @@ describe('Table throwables', () => {
     assert.equal(new Set(THROW_ITEMS.map(({ sound }) => sound)).size, THROW_ITEMS.length);
     assert.equal(new Set(THROW_ITEMS.map(({ haptic }) => haptic)).size, THROW_ITEMS.length);
     // Making them at app start would slow it down
-    assert.doesNotMatch(read('src/services/soundService.ts'), /soundCache\.set\('(squish|slap|fuse|boom)'/);
+    assert.doesNotMatch(read('src/services/soundService.ts'), /soundCache\.set\('(squish|slap|fuse|boom|freeze|whoosh|bonk)'/);
   });
 
   test('muted sounds are neither made nor played', () => {
@@ -437,6 +505,37 @@ describe('Table throwables', () => {
     assert.equal(hits.length, 1);
     wait(effect.ms);
     assert.equal(store.getSplats('bot1').length, 0);
+  });
+
+  test('ice and hammer clear by themselves within 2 seconds and touch nothing but the avatar', () => {
+    for (const id of ['ice', 'hammer'] as const) {
+      const { store, hits, wait } = createTable();
+      const { flight, fuse, effect } = getThrowItem(id);
+      store.throwAt('bot1', id);
+      wait(flight.ms);
+      wait(fuse?.ms ?? 0);
+      assert.deepEqual([hits.length, store.getFlights().length, store.getSplats('bot1').length], [1, 0, 1], id);
+      assert.ok(effect.ms <= 2000, id);
+      wait(effect.ms);
+      assert.equal(store.getSplats('bot1').length, 0, `${id} is gone`);
+    }
+    // Drawn on the avatar only: nothing about it is written, dimmed or locked at the seat
+    const seat = read('src/components/AvatarThrowTarget.tsx');
+    assert.doesNotMatch(seat + read('src/screens/GameScreen.tsx'), /freeze|frozen|'ice'|'hammer'/i);
+    assert.doesNotMatch(read('src/components/ThrowEffects.tsx'), /<Text|lock-closed|disabled/);
+  });
+
+  test('ice runs out after 3 throws, the hammer only with the shared limits', () => {
+    assert.equal(getThrowItem('ice').maxPerMatch, 3);
+    assert.equal(getThrowItem('hammer').maxPerMatch, undefined);
+    const { store, wait } = createTable();
+    const throwOne = (id: 'ice' | 'hammer', seat: string) => {
+      wait(THROW_LIMITS.cooldownMs);
+      return store.throwAt(seat, id);
+    };
+    assert.deepEqual(['bot1', 'bot2', 'bot3', 'bot1'].map((seat) => throwOne('ice', seat)), [true, true, true, false]);
+    assert.equal(store.hasItemLeft('ice'), false);
+    assert.deepEqual(Array.from({ length: 5 }, () => throwOne('hammer', 'bot2')), [true, true, true, true, false]);
   });
 
   test('a fuse goes out quietly when the target leaves or the match ends', () => {
@@ -495,22 +594,68 @@ describe('Table throwables', () => {
     });
   });
 
-  test('the tray stays inside the seat panels and shows that there is more', () => {
-    // The side panel is 86 wide, the top panel at least 132
-    const side = getTrayLayout('side', THROW_ITEMS.length);
-    assert.deepEqual([side.width <= 86, side.height], [true, 85]);
-    const top = getTrayLayout('top', THROW_ITEMS.length);
-    assert.ok(top.width <= 132);
-    const { gap, padding, border } = THROW_TRAY;
-    const edgeOfNext = top.width - (padding + border) * 2 - 3 * (top.cell + gap);
-    assert.ok(edgeOfNext >= top.cell * 0.4 && edgeOfNext < top.cell, `${edgeOfNext}`);
-    // Shorter when the hand and RIVAL! are near, but always one row
-    assert.equal(getTrayLayout('side', 4, 70).height, 70);
-    assert.equal(getTrayLayout('side', 4, 10).height, 46);
-    for (const count of [1, 2, 5, 12]) {
-      assert.ok(getTrayLayout('side', count).width <= 86 && getTrayLayout('side', count).height <= 85);
-      assert.ok(getTrayLayout('top', count).width <= 132);
+  test('tray slots are always 44 large; with too little height the tray gets lower and scrolls', () => {
+    assert.deepEqual(getTrayLayout(), { cell: 44, width: 97, height: 97 });
+    for (const room of [200, 97, 90, 70, 51, 10]) {
+      const { cell, width, height } = getTrayLayout(room);
+      assert.deepEqual([cell, width], [44, 97]);
+      // Always one whole row
+      assert.ok(height >= 51 && height <= Math.max(51, room), `${room}`);
     }
+    // At a side seat it is wider than the panel, but ends before the arrows
+    const panelMiddle = 14 + 86 / 2;
+    assert.ok(panelMiddle - 97 / 2 >= 8 && panelMiddle + 97 / 2 < 108);
+    const { padding, border, gap } = THROW_TRAY;
+    assert.equal(97 - (padding + border) * 2, 2 * 44 + gap, 'two slots fit side by side');
+  });
+
+  test('the top tray covers no top bar, taunt, arrow, draw deck, pile, side seat or hand, at any size', () => {
+    const headerRow = { right: 161, bottom: 31 };
+    const headers = {
+      offline: { right: 0, bottom: 0 },
+      'room code': { right: 72, bottom: 53 },
+      'room code and match number': { right: 165, bottom: 53 },
+    };
+    for (const [width, height] of [[592, 360], [640, 360], [800, 360], [915, 412], [1024, 600], [1280, 800]]) {
+      for (const hasSideSeats of [true, false]) {
+        const { boxes } = getDirectionRing({ width, height, hasSideSeats, isTutorial: false });
+        for (const [name, headerBadges] of Object.entries(headers)) {
+          for (const panelWidth of [141, 180, 230, 300]) {
+            const panelLeft = (width - panelWidth) / 2;
+            const tray = getTopTrayBox({ width, height, hasSideSeats }, { panelLeft, headerRow, headerBadges });
+            const { left, top } = tray;
+            const label = `${name} ${width}x${height} panel ${panelWidth}: ${JSON.stringify(tray)}`;
+            const isClearOf = (box: { left: number; top: number; right: number; bottom: number }) =>
+              left >= box.right || left + tray.width <= box.left || top >= box.bottom || top + tray.height <= box.top;
+            assert.ok(left >= 0 && top >= 0 && tray.cell === 44 && tray.height >= 51, label);
+            // Avatar, name, card count and timer of the top player. Their own face-down cards are below
+            assert.ok(isClearOf({ left: panelLeft, top: 0, right: width - panelLeft, bottom: 46 }), `${label} name`);
+            if (panelWidth <= 180 && width >= 640) {
+              assert.ok(isClearOf({ left: panelLeft, top: 0, right: width - panelLeft, bottom: 100 }), `${label} panel`);
+              // Square unless the match number is in the way
+              if (name !== 'room code and match number' || width > 640) assert.equal(tray.height, 97, label);
+            }
+            // The logo ends 3 above the end of its row
+            assert.ok(isClearOf({ left: 0, top: 0, right: 161, bottom: 28 }), `${label} top bar`);
+            assert.ok(isClearOf({ left: 0, top: 35, ...headerBadges }), `${label} badges`);
+            assert.ok(isClearOf({ left: width / 2 - 100, top: height / 2 - 58, right: width / 2 + 100, bottom: height }), `${label} deck and pile`);
+            assert.ok(!hasSideSeats || isClearOf({ left: 0, top: 60, right: 100, bottom: height }), `${label} side seat`);
+            assert.ok(isClearOf({ left: 0, top: height - 112, right: width, bottom: height }), `${label} hand`);
+            for (const box of Object.values(boxes)) {
+              if (!box) continue;
+              assert.ok(isClearOf({ ...box, right: box.left + box.width, bottom: box.top + box.height }), `${label} arrow`);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('the ready badge is a "+", never one of the items', () => {
+    const target = read('src/components/AvatarThrowTarget.tsx');
+    const avatar = target.slice(target.indexOf('ThrowTargetAvatar'), target.indexOf('ThrowSeatPressable: React.FC'));
+    assert.match(avatar, /testID="throw-ready-badge">\s+<Ionicons name="add"/);
+    assert.doesNotMatch(avatar, /THROWABLE_ART|THROW_ITEMS/);
   });
 
   test('throws are above the pile and the arrows but below seats, hand, top bar and popups', () => {
@@ -560,7 +705,7 @@ describe('Table throwables', () => {
 
   test('every sprite exists in all four sizes', () => {
     const names = [...read('src/components/throwableArt.ts').matchAll(/assets\/effects\/(\w+)\.png/g)].map((m) => m[1]);
-    assert.ok(names.length >= 14);
+    assert.ok(new Set(names).size >= 20);
     for (const name of names) {
       for (const size of ['', '@2x', '@3x', '@4x']) {
         assert.ok(fs.statSync(path.join(process.cwd(), `assets/effects/${name}${size}.png`))

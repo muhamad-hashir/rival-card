@@ -18,12 +18,13 @@ import { multiplayerService } from '../services/multiplayerService';
 import { soundService } from '../services/soundService';
 import {
   getFlightPath,
-  getFuseBox,
+  getRestBox,
   getThrowFrame,
   getThrowItem,
   ThrowStore,
   type FlightPath,
   type Point,
+  type SeatPlace,
   type Throw,
   type ThrowContext,
 } from '../utils/throwables';
@@ -31,10 +32,16 @@ import { THROWABLE_ART } from './throwableArt';
 
 type ViewRef = React.ComponentRef<typeof View>;
 
+export interface SeatAvatar {
+  view: ViewRef;
+  place: SeatPlace;
+  size: number;
+}
+
 export interface Throwables {
   store: ThrowStore;
-  /** Avatar views by player id, to find where a throw starts and lands. */
-  avatars: Map<string, ViewRef>;
+  /** Avatars by player id, to find where a throw starts and lands. */
+  avatars: Map<string, SeatAvatar>;
 }
 
 /** One per game screen. Follows the match and cleans up after itself when the screen closes. */
@@ -45,6 +52,7 @@ export function useThrowables({
   showIncoming,
   myId,
   seats,
+  catchableIds,
 }: Omit<ThrowContext, 'reduceMotion'> & { isDealing: boolean }): Throwables {
   const reduceMotion = useReducedMotion();
   const myIdRef = useRef(myId);
@@ -72,10 +80,19 @@ export function useThrowables({
   const { store } = throwables;
 
   // The players array is new after every move; only who sits where matters here
+  const catchableKey = catchableIds.join();
   const seatsKey = JSON.stringify(seats.map(({ id, isBot }) => ({ id, isBot: Boolean(isBot) })));
   useEffect(() => {
-    store.setContext({ isAllowed, isOnline, showIncoming, reduceMotion, myId, seats: JSON.parse(seatsKey) });
-  }, [store, isAllowed, isOnline, showIncoming, reduceMotion, myId, seatsKey]);
+    store.setContext({
+      isAllowed,
+      isOnline,
+      showIncoming,
+      reduceMotion,
+      myId,
+      seats: JSON.parse(seatsKey),
+      catchableIds: catchableKey.split(','),
+    });
+  }, [store, isAllowed, isOnline, showIncoming, reduceMotion, myId, seatsKey, catchableKey]);
 
   // Every match starts with a deal
   useEffect(() => {
@@ -103,14 +120,15 @@ function measureCenter(view: ViewRef | null | undefined): Promise<Point & { left
 
 const FlyingItem: React.FC<{
   item: Throw;
-  avatars: Map<string, ViewRef>;
+  avatars: Map<string, SeatAvatar>;
   layerRef: React.RefObject<ViewRef | null>;
 }> = ({ item, avatars, layerRef }) => {
-  const { size, flight, fuse } = getThrowItem(item.item);
+  const config = getThrowItem(item.item);
+  const { size, flight, fuse } = config;
   const { width, height } = size;
   const { spins } = flight;
   // On a fuse it does not vanish into the avatar, but comes to rest at its edge
-  const endScale = fuse ? getFuseBox(0, size).width / width : undefined;
+  const endScale = fuse ? getRestBox(config, 'side', 0).width / width : undefined;
   const progress = useSharedValue(0);
   const path = useSharedValue<FlightPath | null>(null);
 
@@ -121,15 +139,16 @@ const FlyingItem: React.FC<{
       .then(() =>
         Promise.all([
           measureCenter(layerRef.current),
-          measureCenter(avatars.get(item.from)),
-          measureCenter(avatars.get(item.to)),
+          measureCenter(avatars.get(item.from)?.view),
+          measureCenter(avatars.get(item.to)?.view),
         ])
       )
       .then(([layer, from, to]) => {
         if (!isMounted) return;
         const target = { x: to.x, y: to.y };
-        if (fuse) {
-          const rest = getFuseBox((to.x - to.left) * 2, size);
+        const seat = avatars.get(item.to);
+        if (fuse && seat) {
+          const rest = getRestBox(config, seat.place, seat.size);
           target.x = to.left + rest.left + rest.width / 2;
           target.y = to.top + rest.top + rest.height / 2;
         }
@@ -144,7 +163,7 @@ const FlyingItem: React.FC<{
       isMounted = false;
       cancelAnimation(progress);
     };
-  }, [avatars, item, layerRef, path, progress, size, flight, fuse]);
+  }, [avatars, item, layerRef, path, progress, config, flight, fuse]);
 
   const flightStyle = useAnimatedStyle(() => {
     if (!path.value) return { opacity: 0, transform: [] };

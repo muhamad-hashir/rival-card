@@ -20,10 +20,19 @@ export type BlastArt = {
   stars: ImageSourcePropType;
 };
 
+export type FreezeArt = {
+  kind: 'freeze';
+  /** Both fit the box of getFrostBox. The cracks lie over the frost. */
+  frost: ImageSourcePropType;
+  cracks: ImageSourcePropType;
+  shards: ImageSourcePropType;
+};
+export type BonkArt = { kind: 'bonk'; burst: ImageSourcePropType; stars: ImageSourcePropType };
+
 export interface ThrowableArt {
-  /** In the air, in the tray and as the small "ready" badge. */
+  /** In the air and in the tray. */
   item: ImageSourcePropType;
-  effect: SplatArt | WhackArt | BlastArt;
+  effect: SplatArt | WhackArt | BlastArt | FreezeArt | BonkArt;
 }
 
 type KindOf<Id extends ThrowItemId> = Extract<(typeof THROW_ITEMS)[number], { id: Id }>['effect']['kind'];
@@ -61,6 +70,23 @@ const ART: { [Id in ThrowItemId]: ThrowableArt & { effect: { kind: KindOf<Id> } 
       spark: { image: require('../../assets/effects/bomb_spark.png'), x: 0.79, y: 0.11 },
       smoke: require('../../assets/effects/bomb_smoke.png'),
       face: require('../../assets/effects/bomb_soot.png'),
+      stars: require('../../assets/effects/bomb_stars.png'),
+    },
+  },
+  ice: {
+    item: require('../../assets/effects/ice.png'),
+    effect: {
+      kind: 'freeze',
+      frost: require('../../assets/effects/ice_frost.png'),
+      cracks: require('../../assets/effects/ice_cracks.png'),
+      shards: require('../../assets/effects/ice_shards.png'),
+    },
+  },
+  hammer: {
+    item: require('../../assets/effects/hammer.png'),
+    effect: {
+      kind: 'bonk',
+      burst: require('../../assets/effects/hammer_burst.png'),
       stars: require('../../assets/effects/bomb_stars.png'),
     },
   },

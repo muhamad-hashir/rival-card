@@ -493,6 +493,160 @@ def draw_bomb_stars(scale):
     return c.image()
 
 
+# ---------------------------------------------------------------- Ice cube
+ICE, ICE_SHADE, ICE_DEEP, ICE_SHINE = (168, 226, 255), (96, 184, 246), (48, 132, 220), (232, 250, 255)
+FROST, FROST_SHADE = (222, 246, 255), (120, 200, 248)
+
+
+def draw_ice(scale):
+    c = Canvas(40, 40, EGG_ZOOM, scale)
+    top = [(20, 4.6), (34.6, 11.4), (20, 18.4), (5.4, 11.4)]
+    front = [(5.4, 11.4), (20, 18.4), (20, 35.4), (6.6, 28.6)]
+    side = [(20, 18.4), (34.6, 11.4), (33.4, 28.6), (20, 35.4)]
+    cube = polygon(c, [(20, 4.6), (34.6, 11.4), (33.4, 28.6), (20, 35.4), (6.6, 28.6), (5.4, 11.4)])
+    # The thickest outline of all items: it flies over a snowy table
+    c.fill(cube < 3.6, NAVY)
+    c.fill(cube < 0.8, ICE_SHADE)
+    c.fill(polygon(c, top) < 0, ICE_SHINE)
+    c.fill(polygon(c, front) < 0, ICE)
+    c.fill(polygon(c, side) < 0, ICE_SHADE)
+    c.fill((polygon(c, side) < 0) & (c.y - 0.5 * (34 - c.x) > 22.4), ICE_DEEP)
+    c.fill(strokes(c, [[(6.4, 11.9), (20, 18.4), (33.6, 11.9)], [(20, 18.4), (20, 34.6)]], 0.75) < 0, WHITE)
+    c.fill(strokes(c, [[(8.6, 15.8), (8.9, 19.6)]], 1.0) < 0, WHITE)
+    # A shivering face over the front edge
+    for x, y in ((14.2, 20.6), (25.8, 20.6)):
+        c.fill(oval(c, x, y, 2.5, 3.1) < 0, NAVY)
+        c.fill(circle(c, x - 0.7, y - 1.1, 0.95) < 0, WHITE)
+    teeth = capsule(c, 16.2, 27.4, 23.8, 27.4, 2.5)
+    c.fill(teeth < 0, NAVY)
+    c.fill((teeth < -0.9) & (np.abs(np.mod(c.x - 16, 2.6) - 1.3) < 0.95), WHITE)
+    return c.image()
+
+
+# Frost and cracks share one 40 x 36 box. The avatar is a circle around (20, 21) that ends just below the box
+FROST_X, FROST_Y = 20, 21
+
+
+def draw_ice_frost(scale):
+    c = Canvas(40, 36, 1.25, scale)
+    angle = np.degrees(np.arctan2(c.y - FROST_Y, c.x - FROST_X))
+    wobble = 0.5 * np.sin(np.radians(angle * 7 + 40)) + 0.35 * np.sin(np.radians(angle * 11))
+    r = np.hypot(c.x - FROST_X, c.y - FROST_Y)
+    inside = r - (12.6 + wobble)
+    # See-through, so the avatar can still be recognised
+    c.fill(inside < 0, ICE, 0.26)
+    for x in (13.6, 17.4):
+        glare = capsule(c, x - 3.4, 27.4, x + 7.2, 15.6, 1.2 if x < 15 else 0.6)
+        c.fill((glare < 0) & (inside < 0), WHITE, 0.55)
+    parts = [r - (16.4 + wobble * 0.6)]
+    # Crystals on the upper half, where there is room around the avatar
+    for degrees, reach, half in ((-168, 19.0, 9), (-146, 20.6, 9), (-118, 19.4, 9), (-88, 20.2, 10), (-58, 19.6, 9), (-32, 20.8, 9), (-10, 19.0, 9)):
+        point = [(FROST_X + d * np.cos(np.radians(degrees + t)), FROST_Y + d * np.sin(np.radians(degrees + t))) for d, t in ((reach, 0), (13.4, half), (13.4, -half))]
+        parts.append(polygon(c, point))
+    outer = np.maximum(np.minimum.reduce(parts), c.y - 34.8)
+    icicles = [polygon(c, [(x - w, y), (x + w, y), (x + 0.2, y + length)]) for x, y, w, length in ((12.8, 10.2, 1.9, 6.6), (18.6, 8.0, 1.7, 5.0), (24.2, 8.4, 2.0, 7.4), (29.0, 11.6, 1.6, 4.6))]
+    ring = np.minimum(np.maximum(outer, -inside), np.minimum.reduce(icicles))
+    c.fill((ring < 1.15) & (c.y < 35.9), NAVY)
+    c.fill(ring < 0, FROST)
+    c.fill((ring < 0) & (np.hypot(c.x - FROST_X + 1.0, c.y - FROST_Y + 1.2) > 15.4 + wobble * 0.5) & (c.y > 17), FROST_SHADE)
+    c.fill((ring < -0.2) & (np.abs(inside - 0.9) < 0.55) & (c.y > 12), FROST_SHADE)
+    c.fill((strokes(c, [[(7.2, 14.6), (8.8, 11.6)], [(9.9, 10.2), (10.4, 9.7)]], 0.8) < 0) & (ring < 0), WHITE)
+    return c.image()
+
+
+def draw_ice_cracks(scale):
+    c = Canvas(40, 36, 1.25, scale)
+    lines = [
+        [(8.4, 7.6), (13.0, 13.6), (11.8, 17.2), (18.4, 21.0), (17.2, 26.0), (22.4, 34.0)],
+        [(18.4, 21.0), (25.0, 18.4), (27.6, 21.2), (35.8, 18.6)],
+        [(13.0, 13.6), (18.6, 11.6), (21.4, 5.8)],
+        [(17.2, 26.0), (10.6, 28.6), (7.4, 32.0)],
+        [(25.0, 18.4), (29.2, 11.0)],
+    ]
+    crack = strokes(c, lines, 0.5)
+    c.fill(crack < 0.75, NAVY)
+    c.fill(crack < 0, WHITE)
+    return c.image()
+
+
+def draw_ice_shards(scale):
+    c = Canvas(48, 36, SPLAT_ZOOM, scale)
+    for x, y, r, turn in ((6.4, 9.6, 3.9, 20), (5.6, 24.4, 3.3, 75), (15.6, 4.6, 3.1, -35), (29.8, 4.8, 3.6, 10), (42.0, 9.8, 3.7, 50),
+                          (43.0, 23.6, 3.3, -20), (16.2, 31.0, 3.0, 15), (34.2, 30.6, 3.4, 65)):
+        a = np.radians(turn)
+        corners = [(x + r * u * np.cos(a) - r * v * np.sin(a), y + r * u * np.sin(a) + r * v * np.cos(a)) for u, v in ((-0.95, -0.35), (0.25, -0.85), (0.95, 0.3), (-0.2, 0.75))]
+        shard = polygon(c, corners)
+        c.fill(shard < 1.35, NAVY)
+        c.fill(shard < 0, FROST)
+        c.fill((shard < 0) & ((c.x - x) + (c.y - y) > 0.4), FROST_SHADE)
+    return c.image()
+
+
+# ---------------------------------------------------------------- Toy hammer
+TOY, TOY_SHADE, TOY_SHINE = (240, 62, 92), (190, 28, 74), (255, 158, 172)
+PLEAT, PLEAT_SHADE = (255, 214, 64), (246, 160, 30)
+GRIP, GRIP_SHADE = (56, 176, 250), (24, 116, 214)
+
+
+def draw_hammer(scale):
+    """Squeaky and made of soft plastic. The app turns it around the lower end of the handle."""
+    c = Canvas(33, 46, EGG_ZOOM, scale)
+    x, y = 16.5, 11.4
+    handle = capsule(c, x, y + 4, x, 40.6, 2.1, 2.5)
+    c.fill(handle < 2.2, NAVY)
+    c.fill(handle < 0, GRIP)
+    c.fill((handle < 0) & (c.x > x + 0.6), GRIP_SHADE)
+    for dy in (31.6, 34.8, 38.0):
+        c.fill((handle < 0) & (np.abs(c.y - dy) < 0.6), WHITE)
+    middle = capsule(c, x - 3.6, y, x + 3.6, y, 5.4)
+    pleats = [capsule(c, x + side * d, y - h, x + side * d, y + h, 1.5) for side in (-1, 1) for d, h in ((7.4, 5.0), (10.0, 5.8), (12.6, 6.6))]
+    head = np.minimum.reduce([middle] + pleats)
+    c.fill(head < 2.2, NAVY)
+    for pleat in pleats:
+        c.fill(pleat < 0.35, PLEAT_SHADE)
+        c.fill(pleat < -0.5, PLEAT)
+    c.fill(middle < 1.1, NAVY)
+    c.fill(middle < 0, TOY)
+    c.fill((middle < 0) & (c.y > y + 1.9), TOY_SHADE)
+    c.fill(capsule(c, x - 3.8, y - 2.9, x + 2.2, y - 2.9, 0.95) < 0, TOY_SHINE)
+    return c.image()
+
+
+BONK = {
+    "B": (4.2, [[(0, 0), (2.6, 0), (3.8, 1.1), (3.8, 2.7), (2.6, 3.8), (0, 3.8)], [(2.6, 3.8), (4.2, 5), (4.2, 6.8), (2.8, 8), (0, 8), (0, 0)]]),
+    "O": (4.6, [[(2.3, 0), (0.5, 1.2), (0, 4), (0.5, 6.8), (2.3, 8), (4.1, 6.8), (4.6, 4), (4.1, 1.2), (2.3, 0)]]),
+    "N": (4.4, [[(0, 8), (0, 0), (4.4, 8), (4.4, 0)]]),
+    "K": WHACK["K"],
+    "!": WHACK["!"],
+}
+
+
+def draw_hammer_burst(scale):
+    """Round cloud points instead of spikes: soft, and different from the chappal."""
+    c = Canvas(48, 36, SPLAT_ZOOM, scale)
+    cx, cy = 24, 18
+    bumps = [circle(c, cx + 16.4 * np.cos(a), cy + 10.6 * np.sin(a), 4.9) for a in np.linspace(0, 2 * np.pi, 11)[:-1]]
+    cloud = np.minimum.reduce(bumps + [oval(c, cx, cy, 17, 11.4)])
+    c.fill(cloud < 1.35, NAVY)
+    c.fill(cloud < 0, PLEAT)
+    c.fill((cloud < 0) & (c.y > cy + 9.4), PLEAT_SHADE)
+    lines, x = [], 0
+    for letter in "BONK!":
+        width, parts = BONK[letter]
+        lines += [[(x + px, py) for px, py in part] for part in parts]
+        x += width + 2.3
+    tilt = np.radians(-6)
+
+    def place(px, py):
+        u, v = (px - (x - 2.3) / 2) * 1.06, (py - 4) * 1.16
+        return cx + u * np.cos(tilt) - v * np.sin(tilt), cy + u * np.sin(tilt) + v * np.cos(tilt)
+
+    text = strokes(c, [[place(*p) for p in line] for line in lines], 1.05)
+    c.fill(text < 1.35, NAVY)
+    c.fill(text < 0, LETTERS)
+    return c.image()
+
+
 SPRITES = {
     "egg": draw_egg,
     "egg_splat": draw_splat,
@@ -508,6 +662,12 @@ SPRITES = {
     "bomb_smoke": draw_bomb_smoke,
     "bomb_soot": draw_bomb_soot,
     "bomb_stars": draw_bomb_stars,
+    "ice": draw_ice,
+    "ice_frost": draw_ice_frost,
+    "ice_cracks": draw_ice_cracks,
+    "ice_shards": draw_ice_shards,
+    "hammer": draw_hammer,
+    "hammer_burst": draw_hammer_burst,
 }
 
 

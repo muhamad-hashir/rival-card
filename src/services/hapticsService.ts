@@ -106,6 +106,12 @@ class HapticsService {
       setTimeout(() => void this.cardSnap(), 110);
       return this.cardSnap();
     }
+    if (kind === 'thump') return this.validPlay();
+    if (kind === 'ticks') {
+      // Like shivering
+      [70, 140].forEach((ms) => setTimeout(() => void this.cardSelection(), ms));
+      return this.cardSelection();
+    }
     if (!this.isEnabled || !ExpoHaptics) return Promise.resolve();
     try {
       const { Rigid, Soft } = ExpoHaptics.ImpactFeedbackStyle;

@@ -10,7 +10,8 @@ import {
   type ThrowItemConfig,
   type ThrowItemId,
 } from '../constants/throwables';
-import type { GameMode } from '../types';
+import type { GameMode, Player } from '../types';
+import { MAT_HALF_WIDTH, SIDE_SEAT_EDGE, TAUNTS_BOTTOM } from './directionArrowLayout';
 
 export interface Throw {
   id: string;
@@ -39,6 +40,8 @@ export interface ThrowContext {
   myId: string;
   /** Everyone still at the table. */
   seats: readonly ThrowSeat[];
+  /** The CATCH! button shows at these seats, so no menu may be open there. */
+  catchableIds: readonly string[];
 }
 
 /** What travels between phones in an online room. */
@@ -150,6 +153,11 @@ export function getBotRevengeDelayMs(
 type Timer = ReturnType<typeof setTimeout>;
 
 const NO_THROWS: readonly Throw[] = [];
+export const NO_TRAY_ROOM: TopTrayRoom = {
+  panelLeft: 0,
+  headerRow: { right: 0, bottom: 0 },
+  headerBadges: { right: 0, bottom: 0 },
+};
 
 export interface ThrowStoreOptions {
   /** Called when the splat appears, for sound and vibration. */
@@ -176,6 +184,7 @@ export class ThrowStore {
     reduceMotion: false,
     myId: '',
     seats: [],
+    catchableIds: [],
   };
   private flights = NO_THROWS;
   private splats: Record<string, readonly Throw[]> = {};
@@ -183,6 +192,7 @@ export class ThrowStore {
   private impacted = new WeakSet<Throw>();
   private openSeatId: string | null = null;
   private isTrayOpen = false;
+  private topTrayRoom: TopTrayRoom | null = null;
   private outsideTapTimer: Timer | undefined;
   private receiver = new ThrowReceiver();
   private isCoolingDown = false;
@@ -215,6 +225,8 @@ export class ThrowStore {
   getSplats = (playerId: string): readonly Throw[] => this.splats[playerId] ?? NO_THROWS;
   getOpenSeatId = (): string | null => this.openSeatId;
   getIsTrayOpen = (): boolean => this.isTrayOpen;
+  /** null until the screen has been laid out. */
+  getTopTrayRoom = (): TopTrayRoom | null => this.topTrayRoom;
 
   canThrowAt = (playerId: string): boolean => {
     const { isAllowed, myId, seats } = this.context;
@@ -237,18 +249,26 @@ export class ThrowStore {
       const isHidden = (item: Throw) => !context.showIncoming && item.from !== context.myId;
       const isGone = (item: Throw) => !isSeated(item.from) || !isSeated(item.to) || isHidden(item);
       [...this.flights, ...Object.values(this.splats).flat()].filter(isGone).forEach((item) => this.remove(item));
-      if (this.openSeatId && !isSeated(this.openSeatId)) this.closeMenu();
+      const isCatchable = this.openSeatId !== null && context.catchableIds.includes(this.openSeatId);
+      if (this.openSeatId && (!isSeated(this.openSeatId) || isCatchable)) this.closeMenu();
     }
     this.emit();
   }
 
   /** Shows the "+" button at a seat, or closes it. */
   toggleMenu(playerId: string): void {
-    const isOpening = this.openSeatId !== playerId && this.canThrowAt(playerId);
+    const isCatchable = this.context.catchableIds.includes(playerId);
+    const isOpening = this.openSeatId !== playerId && this.canThrowAt(playerId) && !isCatchable;
     this.closeMenu();
     if (!isOpening) return;
     this.openSeatId = playerId;
     this.keepMenuOpen();
+    this.emit();
+  }
+
+  /** Called on layout. Kept here, so a wider panel moves an open tray without redrawing the game screen. */
+  setTopTrayRoom(change: Partial<TopTrayRoom>): void {
+    this.topTrayRoom = { ...NO_TRAY_ROOM, ...this.topTrayRoom, ...change };
     this.emit();
   }
 
@@ -501,6 +521,34 @@ export function getFuseBox(avatarSize: number, size: ThrowItemConfig['size']) {
   return { left: -16, top: avatarSize - 1 - height, width, height };
 }
 
+/**
+ * The hammer at the avatar. It turns around the end of its handle: upright on arrival, `back` to swing back and
+ * `hit` when its head is on the avatar. There is hardly any screen above the top seat, so there it comes in from
+ * the left.
+ */
+export function getHammerPose(place: SeatPlace, avatarSize: number, size: ThrowItemConfig['size']) {
+  const width = 28;
+  const height = (width * size.height) / size.width;
+  const pivot = { x: width / 2, y: height * 0.95 };
+  const at = {
+    side: { x: avatarSize / 2 - 28, y: -2, hit: 80 },
+    top: { x: -19, y: 23, hit: 50 },
+    // Close to the left edge of the screen
+    me: { x: 0, y: -1, hit: 80 },
+  }[place];
+  return { box: { left: at.x - pivot.x, top: at.y - pivot.y, width, height }, pivot, back: -8, hit: at.hit };
+}
+
+/** Where an item with a fuse waits at the avatar. */
+export function getRestBox(item: ThrowItemConfig, place: SeatPlace, avatarSize: number) {
+  return item.effect.kind === 'bonk' ? getHammerPose(place, avatarSize, item.size).box : getFuseBox(avatarSize, item.size);
+}
+
+/** The frosty frame: a little larger than the avatar, but never lower, because the name is right below. */
+export function getFrostBox(avatarSize: number) {
+  return { left: -4, top: -5, width: avatarSize + 8, height: avatarSize + 4 };
+}
+
 /** Height by width of the dizzy stars. */
 const STARS_ASPECT = 18 / 48;
 /** The stars circle just above the head, but never higher than the splat box. */
@@ -510,14 +558,60 @@ export function getStarsBox(place: SeatPlace, avatarSize: number) {
   return { left: 0, top: Math.max(-height * 0.62, getSplatBox(place, avatarSize).top), width, height };
 }
 
-/** Cell and outer size of the tray. Further items are scrolled to. `room` is what a side tray has below its top. */
-export function getTrayLayout(place: 'side' | 'top', itemCount: number, room = Infinity) {
-  const { sideCell, topCell, gap, padding, border, sideColumns, sideRows, topMaxWidth } = THROW_TRAY;
-  const cell = place === 'side' ? sideCell : topCell;
-  const outer = (cells: number) => cells * cell + (cells - 1) * gap + (padding + border) * 2;
-  if (place === 'top') return { cell, width: Math.min(topMaxWidth, outer(itemCount)), height: outer(1) };
-  const rows = Math.ceil(itemCount / sideColumns);
-  // Never lower than one row, which fits the shortest panel
-  const height = Math.max(outer(1), Math.min(room, outer(Math.min(rows, sideRows))));
-  return { cell, width: outer(Math.min(itemCount, sideColumns)), height };
+/** A square, or lower with a scrolling second row when `room` is less than that. The slots never shrink. */
+export function getTrayLayout(room = Infinity) {
+  const { cell, gap, padding, border, perSide } = THROW_TRAY;
+  const frame = (padding + border) * 2;
+  const width = perSide * cell + (perSide - 1) * gap + frame;
+  return { cell, width, height: Math.max(cell + frame, Math.min(width, room)) };
 }
+
+/** Right and bottom edge of something in the top left corner of the screen. */
+export interface HeaderEdge {
+  right: number;
+  bottom: number;
+}
+
+/** What the top player's tray has to stay clear of. Measured on screen, because names and badges differ. */
+export interface TopTrayRoom {
+  /** Left edge of the top player's panel. */
+  panelLeft: number;
+  /** The Leave button and the logo. */
+  headerRow: HeaderEdge;
+  /** Room code and match number, only in online rooms. */
+  headerBadges: HeaderEdge;
+}
+
+/**
+ * The top panel is too low for the tray, so it opens to the left of it: between the top left corner, the side
+ * seat, the arrows and the table.
+ */
+export function getTopTrayBox(
+  table: { width: number; height: number; hasSideSeats: boolean },
+  { panelLeft, headerRow, headerBadges }: TopTrayRoom
+) {
+  const full = getTrayLayout();
+  const matLeft = table.width / 2 - MAT_HALF_WIDTH;
+  const left = Math.max(
+    Math.min(panelLeft - 5, matLeft - 4) - full.width,
+    table.hasSideSeats ? SIDE_SEAT_EDGE + 4 : 12
+  );
+  const right = left + full.width;
+  const isBelow = (edge: HeaderEdge) => left < edge.right + 4;
+  let top = 5;
+  if (isBelow(headerRow)) top = Math.max(top, headerRow.bottom);
+  if (isBelow(headerBadges)) top = Math.max(top, headerBadges.bottom + 3);
+  // Beside a very wide panel there is no room left. Then it covers a corner of that player's face-down cards
+  if (right > panelLeft - 4) top = Math.max(top, 47);
+  // The arrows start here. On narrow screens the tray reaches over the mat and has to end above the draw deck
+  let bottom = TAUNTS_BOTTOM + 1;
+  if (right > matLeft) bottom = Math.min(bottom, table.height / 2 - 60);
+  const missing = full.height - (bottom - top);
+  // The logo has some empty space around it
+  if (missing > 0 && missing <= 3) top -= missing;
+  return { ...getTrayLayout(bottom - top), left, top };
+}
+
+/** Players who can be caught: the CATCH! button shows at their seat. */
+export const getCatchableIds = (players: readonly Pick<Player, 'id' | 'hand' | 'hasDeclaredRival'>[]): string[] =>
+  players.filter(({ hand, hasDeclaredRival }) => hand.length === 1 && !hasDeclaredRival).map(({ id }) => id);

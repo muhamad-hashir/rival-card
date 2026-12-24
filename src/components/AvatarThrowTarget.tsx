@@ -14,10 +14,10 @@ import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
 import { THROW_ITEMS, THROW_TIMING, THROW_TRAY } from '../constants/throwables';
 import { hapticsService } from '../services/hapticsService';
-import { getTrayLayout, type SeatPlace, type ThrowStore } from '../utils/throwables';
+import { getTopTrayBox, getTrayLayout, NO_TRAY_ROOM, type SeatPlace, type ThrowStore } from '../utils/throwables';
 import { AvatarIcon } from './AvatarIcon';
 import type { Throwables } from './ThrowableLayer';
-import { ThrowEffect, useShakeStyle } from './ThrowEffects';
+import { ThrowEffect, useShakeStyle, useSquashStyle } from './ThrowEffects';
 import { THROWABLE_ART } from './throwableArt';
 import { ArcadePressable } from './ui/ArcadePressable';
 
@@ -43,27 +43,28 @@ export const ThrowTargetAvatar: React.FC<{
   const isReady = useCanThrowAt(store, playerId);
   // Opponents shake together with their name, see ThrowSeatPressable
   const shakeStyle = useShakeStyle(store, place === 'me' ? playerId : '');
+  const squashStyle = useSquashStyle(store, playerId);
 
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    avatars.set(playerId, view);
+    avatars.set(playerId, { view, place, size });
     return () => {
-      if (avatars.get(playerId) === view) avatars.delete(playerId);
+      if (avatars.get(playerId)?.view === view) avatars.delete(playerId);
     };
-  }, [avatars, playerId]);
+  }, [avatars, playerId, place, size]);
 
   return (
     <View ref={viewRef} collapsable={false} style={[{ width: size, height: size }, style]}>
       <Animated.View style={shakeStyle}>
-        <AvatarIcon avatarId={avatarId} size={size} />
+        <Animated.View style={[{ transformOrigin: [size / 2, size, 0] }, squashStyle]}>
+          <AvatarIcon avatarId={avatarId} size={size} />
+        </Animated.View>
       </Animated.View>
       {isReady && (
-        <Image
-          source={THROWABLE_ART[THROW_ITEMS[0].id].item}
-          fadeDuration={0}
-          style={[styles.readyBadge, styles.aboveAvatar]}
-        />
+        <View style={[styles.readyBadge, styles.aboveAvatar]} testID="throw-ready-badge">
+          <Ionicons name="add" size={11} color={INK_NAVY} />
+        </View>
       )}
       {splats.map((item) => (
         <ThrowEffect key={item.id} item={item} size={size} place={place} />
@@ -104,33 +105,31 @@ export const ThrowSeatPressable: React.FC<{
   );
 };
 
+/** A square of 2 by 2 slots. When there is more than fits, an arrow shows which way to scroll. */
 const ItemTray: React.FC<{
   store: ThrowStore;
   playerId: string;
   playerName: string;
-  place: 'side' | 'top';
-}> = ({ store, playerId, playerName, place }) => {
+  cell: number;
+  width: number;
+  height: number;
+}> = ({ store, playerId, playerName, cell, width, height }) => {
   const [openedAtMs] = useState(() => Date.now());
-  // Side panels are narrow and tall, the top panel is wide and low. More items than fit can be scrolled to
-  const isRow = place === 'top';
-  const viewRef = useRef<React.ComponentRef<typeof View>>(null);
-  const windowHeight = useWindowDimensions().height;
-  const [top, setTop] = useState(0);
-  useLayoutEffect(() => viewRef.current?.measureInWindow((_x, y) => setTop(y)), []);
-  const { cell, width, height } = getTrayLayout(
-    place,
-    THROW_ITEMS.length,
-    windowHeight - THROW_TRAY.keepFreeBelow - top
-  );
+  const [isAtEnd, setIsAtEnd] = useState(false);
+  const canScroll = THROW_ITEMS.length > THROW_TRAY.perSide ** 2 || height < width;
   return (
-    <View ref={viewRef} collapsable={false} style={[styles.tray, { width, height }]} testID="throw-tray">
+    <View style={[styles.tray, { width, height }]} testID="throw-tray">
       <ScrollView
-        horizontal={isRow}
-        contentContainerStyle={[styles.trayItems, !isRow && styles.trayGrid]}
-        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.trayItems}
         showsVerticalScrollIndicator={false}
-        onScroll={store.keepMenuOpen}
-        scrollEventThrottle={200}
+        scrollEnabled={canScroll}
+        // Stops at whole rows
+        snapToInterval={cell + THROW_TRAY.gap}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          store.keepMenuOpen();
+          setIsAtEnd(contentOffset.y + layoutMeasurement.height >= contentSize.height - cell / 2);
+        }}
+        scrollEventThrottle={100}
       >
         {THROW_ITEMS.map(({ id, name }) => (
           <ArcadePressable
@@ -146,17 +145,36 @@ const ItemTray: React.FC<{
             accessibilityLabel={`Throw ${name} at ${playerName}`}
             testID={`throw-item-${id}`}
           >
-            <Image source={THROWABLE_ART[id].item} fadeDuration={0} resizeMode="contain" style={{ width: cell - 9, height: cell - 6 }} />
+            <Image source={THROWABLE_ART[id].item} fadeDuration={0} resizeMode="contain" style={{ width: cell - 11, height: cell - 8 }} />
           </ArcadePressable>
         ))}
       </ScrollView>
+      {canScroll && (
+        <View pointerEvents="none" style={[styles.scrollHint, isAtEnd ? styles.scrollHintTop : styles.scrollHintBottom]}>
+          <Ionicons name={isAtEnd ? 'chevron-up' : 'chevron-down'} size={12} color="#FACC15" testID="throw-scroll-hint" />
+        </View>
+      )}
+    </View>
+  );
+};
+
+/** At a side seat the tray hangs over the face-down cards. */
+const SideTray: React.FC<{ store: ThrowStore; playerId: string; playerName: string }> = (props) => {
+  const viewRef = useRef<React.ComponentRef<typeof View>>(null);
+  const windowHeight = useWindowDimensions().height;
+  const [top, setTop] = useState(0);
+  // After every redraw: the panel grows and shrinks with its cards, badges and timer
+  useLayoutEffect(() => viewRef.current?.measureInWindow((_x, y) => setTop(y)));
+  return (
+    <View ref={viewRef} collapsable={false}>
+      <ItemTray {...props} {...getTrayLayout(windowHeight - THROW_TRAY.keepFreeBelow - top)} />
     </View>
   );
 };
 
 /**
- * The "+" button and the tray it opens. Both sit over the opponent's face-down cards, inside that player's own
- * panel, so they cover nothing else on the table.
+ * The "+" button and, at the side seats, the tray it opens. Both sit over the opponent's face-down cards, inside
+ * that player's own panel, so they cover nothing else on the table. For the top seat see TopThrowTray.
  */
 export const ThrowMenu: React.FC<{
   throwables: Throwables;
@@ -169,10 +187,7 @@ export const ThrowMenu: React.FC<{
   const isOpen = useSyncExternalStore(store.subscribe, getIsOpen, getIsOpen);
   const isTrayOpen = useSyncExternalStore(store.subscribe, store.getIsTrayOpen, store.getIsTrayOpen);
 
-  useEffect(() => {
-    if (isOpen && isBlocked) store.closeMenu();
-  }, [isOpen, isBlocked, store]);
-
+  // The store closes it for good when CATCH! appears. This hides it in the very same frame
   if (!isOpen || isBlocked) return null;
   return (
     <View
@@ -185,7 +200,7 @@ export const ThrowMenu: React.FC<{
       }}
     >
       {isTrayOpen ? (
-        <ItemTray store={store} playerId={playerId} playerName={playerName} place={place} />
+        place === 'side' && <SideTray store={store} playerId={playerId} playerName={playerName} />
       ) : (
         <ArcadePressable
           pressScale={0.9}
@@ -201,6 +216,44 @@ export const ThrowMenu: React.FC<{
         >
           <Ionicons name="add" size={28} color={INK_NAVY} />
         </ArcadePressable>
+      )}
+    </View>
+  );
+};
+
+/**
+ * The tray of the top player, to the left of their panel. It covers the whole table without catching touches,
+ * because Android can lose touches on something that sticks out of its parent.
+ */
+export const TopThrowTray: React.FC<{
+  throwables: Throwables;
+  playerId: string;
+  playerName: string;
+  hasSideSeats: boolean;
+  isBlocked: boolean;
+}> = ({ throwables: { store }, playerId, playerName, hasSideSeats, isBlocked }) => {
+  const [table, setTable] = useState({ width: 0, height: 0 });
+  const getIsOpen = useCallback(() => store.getOpenSeatId() === playerId && store.getIsTrayOpen(), [store, playerId]);
+  const isOpen = useSyncExternalStore(store.subscribe, getIsOpen, getIsOpen);
+  const room = useSyncExternalStore(store.subscribe, store.getTopTrayRoom, store.getTopTrayRoom);
+  const isShown = isOpen && !isBlocked && room !== null && table.width > 0;
+  const { left, top, ...layout } = getTopTrayBox({ ...table, hasSideSeats }, room ?? NO_TRAY_ROOM);
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.fill, styles.topTrayLayer]}
+      onLayout={({ nativeEvent: { layout } }) => setTable({ width: layout.width, height: layout.height })}
+    >
+      {isShown && (
+        <View
+          style={[styles.topTray, { left, top }]}
+          onStartShouldSetResponderCapture={() => {
+            store.keepMenuOpen();
+            return false;
+          }}
+        >
+          <ItemTray store={store} playerId={playerId} playerName={playerName} {...layout} />
+        </View>
       )}
     </View>
   );
@@ -223,8 +276,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -3,
     right: -4,
-    width: 13,
+    width: 16,
     height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FACC15',
+    borderWidth: 1.5,
+    borderColor: INK_NAVY,
   },
   menuAnchor: {
     alignItems: 'center',
@@ -252,12 +311,33 @@ const styles = StyleSheet.create({
     borderColor: INK_NAVY,
     borderRadius: 13,
   },
-  trayItems: {
-    gap: THROW_TRAY.gap,
+  // Same layer as the top seat: above the table, below the top bar and all popups
+  topTrayLayer: {
+    zIndex: 22,
   },
-  trayGrid: {
+  topTray: {
+    position: 'absolute',
+  },
+  trayItems: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    gap: THROW_TRAY.gap,
+  },
+  scrollHint: {
+    position: 'absolute',
+    alignSelf: 'center',
+    width: 24,
+    height: 14,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: INK_NAVY,
+  },
+  scrollHintTop: {
+    top: 1,
+  },
+  scrollHintBottom: {
+    bottom: 1,
   },
   cell: {
     borderRadius: 9,

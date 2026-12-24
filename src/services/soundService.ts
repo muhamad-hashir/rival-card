@@ -573,6 +573,34 @@ class SoundService {
         const puff = muffle(noise, 0.03 + 0.12 * Math.exp(-t * 18));
         return (body(t) * 0.8 * Math.exp(-t * 8) + puff * 1.8 * Math.exp(-t * 7)) * Math.min(1, t / 0.006);
       }));
+    } else if (sound === 'freeze') {
+      // Small glass bells, one after the other, over a frosty crackle
+      const bells = [[0, 2093], [0.05, 2794], [0.1, 3520], [0.17, 4186]];
+      let crackle = 0;
+      this.soundCache.set(sound, this.synthesize(0.5, 0.55, (t, noise) => {
+        crackle = Math.abs(noise) > 0.996 ? 1 : crackle * 0.985;
+        const ring = bells.reduce((sum, [start, pitch]) => {
+          const age = t - start;
+          return age < 0 ? sum : sum + Math.sin(2 * Math.PI * pitch * age) * Math.min(1, age / 0.002) * Math.exp(-age * 13);
+        }, 0);
+        return ring * 0.4 + (noise - muffle(noise, 0.4)) * crackle * 0.9 * Math.exp(-t * 7);
+      }));
+    } else if (sound === 'whoosh') {
+      // Air only, brightest just before the hit
+      this.soundCache.set(sound, this.synthesize(0.3, 0.4, (t, noise) => {
+        const swell = Math.min(1, t / 0.24) ** 2;
+        return muffle(noise, 0.05 + 0.3 * swell) * swell;
+      }));
+    } else if (sound === 'bonk') {
+      // A hollow knock, then the squeak of a toy
+      const knock = fall(520, 300, 30);
+      let phase = 0;
+      this.soundCache.set(sound, this.synthesize(0.36, 0.75, (t, noise) => {
+        const late = t - 0.07;
+        phase += (2 * Math.PI * (900 + 900 * Math.sin(Math.min(1, Math.max(0, late) / 0.2) * Math.PI))) / THROW_SAMPLE_RATE;
+        const squeak = late < 0 ? 0 : Math.sin(phase + 0.6 * Math.sin(phase * 2)) * Math.min(1, late / 0.015) * Math.exp(-late * 11);
+        return knock(t) * Math.exp(-t * 22) + muffle(noise, 0.5) * 0.4 * Math.exp(-t * 90) + squeak * 0.4;
+      }));
     }
   }
 

@@ -15,9 +15,11 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { THROW_SHAKE } from '../constants/throwables';
+import { THROW_SHAKE, THROW_SQUASH } from '../constants/throwables';
 import {
+  getFrostBox,
   getFuseBox,
+  getHammerPose,
   getSplatBox,
   getStarsBox,
   getThrowItem,
@@ -25,7 +27,7 @@ import {
   type Throw,
   type ThrowStore,
 } from '../utils/throwables';
-import { THROWABLE_ART, type BlastArt, type SplatArt, type WhackArt } from './throwableArt';
+import { THROWABLE_ART, type BlastArt, type BonkArt, type FreezeArt, type SplatArt, type WhackArt } from './throwableArt';
 
 interface EffectProps<Art> {
   item: Throw;
@@ -198,6 +200,86 @@ const Blast: React.FC<EffectProps<BlastArt>> = ({ item, art, size, place }) => {
   );
 };
 
+/** A frosty frame that cracks and bursts. Around the avatar only, so it never looks like the player cannot play. */
+const Freeze: React.FC<EffectProps<FreezeArt>> = ({ item, art, size, place }) => {
+  const reduceMotion = useReducedMotion();
+  const progress = useProgress(item, item.flightMs, item.effectMs);
+  const box = getFrostBox(size);
+  const shardsBox = getSplatBox(place, size);
+  const frostStyle = useAnimatedStyle(() => ({
+    opacity: reduceMotion ? 1 : interpolate(progress.value, [0, 0.001, 0.8, 0.87, 1], [0, 1, 1, 0, 0]),
+    transform: [{ scale: reduceMotion ? 1 : interpolate(progress.value, [0, 0.06, 0.11, 0.16, 1], [0.7, 1, 0.95, 1, 1]) }],
+  }));
+  const cracksStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.64, 0.65, 1], [0, 0, 1, 1]),
+  }));
+  const shardsStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.8, 0.81, 0.9, 1], [0, 0, 1, 1, 0]),
+    transform: [{ scale: interpolate(progress.value, [0, 0.8, 1], [0.6, 0.6, 1]) }],
+  }));
+  const picture = { width: box.width, height: box.height };
+  return (
+    <>
+      <Animated.View style={[styles.box, box, frostStyle]}>
+        <Image source={art.frost} fadeDuration={0} resizeMode="stretch" style={picture} />
+        <Animated.View style={[styles.layer, cracksStyle]}>
+          <Image source={art.cracks} fadeDuration={0} resizeMode="stretch" style={picture} />
+        </Animated.View>
+      </Animated.View>
+      <Animated.View style={[styles.box, shardsBox, shardsStyle]}>
+        <Image source={art.shards} fadeDuration={0} style={{ width: shardsBox.width, height: shardsBox.height }} />
+      </Animated.View>
+    </>
+  );
+};
+
+/** The hammer swings back and hits, then stars circle. For the squashed avatar see useSquashStyle. */
+const Bonk: React.FC<EffectProps<BonkArt>> = ({ item, art, size, place }) => {
+  const reduceMotion = useReducedMotion();
+  const swing = useProgress(item, item.flightMs, item.fuseMs);
+  const progress = useProgress(item, item.flightMs + item.fuseMs, item.effectMs);
+  const { box, pivot, back, hit } = getHammerPose(place, size, getThrowItem(item.item).size);
+  const burstBox = getSplatBox(place, size);
+  const starsBox = getStarsBox(place, size);
+
+  const hammerStyle = useAnimatedStyle(() => {
+    const down = interpolate(swing.value, [0, 0.65, 1], [0, back, hit]);
+    const bounce = interpolate(progress.value, [0, 0.08, 0.2, 0.3, 1], [0, 0, -34, -26, -26]);
+    const isWaiting = swing.value > 0 && progress.value === 0;
+    return {
+      opacity: reduceMotion || isWaiting ? 1 : interpolate(progress.value, [0, 0.001, 0.24, 0.32, 1], [0, 1, 1, 0, 0]),
+      transform: [{ rotate: `${reduceMotion ? hit : down + bounce}deg` }],
+    };
+  });
+  const burstStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.001, 0.4, 0.5, 1], [0, 1, 1, 0, 0]),
+    transform: [{ scale: interpolate(progress.value, [0, 0.07, 0.13, 0.2, 1], [0.3, 1, 0.92, 1, 1]) }],
+  }));
+  const starsStyle = useAnimatedStyle(() => ({
+    opacity: reduceMotion ? 1 : interpolate(progress.value, [0, 0.42, 0.5, 0.88, 1], [0, 0, 1, 1, 0]),
+    transform: [
+      { translateX: Math.sin(progress.value * Math.PI * 2 * 2) * 2 },
+      { rotate: `${Math.cos(progress.value * Math.PI * 2 * 2) * 5}deg` },
+    ],
+  }));
+
+  return (
+    <>
+      <Animated.View style={[styles.box, starsBox, starsStyle]}>
+        <Image source={art.stars} fadeDuration={0} style={{ width: starsBox.width, height: starsBox.height }} />
+      </Animated.View>
+      {!reduceMotion && (
+        <Animated.View style={[styles.box, burstBox, burstStyle]}>
+          <Image source={art.burst} fadeDuration={0} style={{ width: burstBox.width, height: burstBox.height }} />
+        </Animated.View>
+      )}
+      <Animated.View style={[styles.box, box, { transformOrigin: [pivot.x, pivot.y, 0] }, hammerStyle]}>
+        <Image source={THROWABLE_ART[item.item].item} fadeDuration={0} style={{ width: box.width, height: box.height }} />
+      </Animated.View>
+    </>
+  );
+};
+
 /** Lies over the avatar it belongs to. Mounted when the throw starts, visible from the moment it lands. */
 export const ThrowEffect: React.FC<{ item: Throw; size: number; place: SeatPlace }> = ({ item, size, place }) => {
   const { effect } = THROWABLE_ART[item.item];
@@ -207,31 +289,53 @@ export const ThrowEffect: React.FC<{ item: Throw; size: number; place: SeatPlace
       {effect.kind === 'splat' && <Splat art={effect} {...shared} />}
       {effect.kind === 'whack' && <Whack art={effect} {...shared} />}
       {effect.kind === 'blast' && <Blast art={effect} {...shared} />}
+      {effect.kind === 'freeze' && <Freeze art={effect} {...shared} />}
+      {effect.kind === 'bonk' && <Bonk art={effect} {...shared} />}
     </View>
   );
 };
 
-/** Shakes whatever wears the style when a whack lands on this player. */
-export function useShakeStyle(store: ThrowStore, playerId: string) {
+/** Runs from 0 to 1 each time an effect of this kind starts on this player. Always at rest at 0 and at 1. */
+function useHitProgress(store: ThrowStore, playerId: string, kind: 'whack' | 'bonk', durationMs: number) {
   const reduceMotion = useReducedMotion();
-  const shake = useSharedValue(0);
+  const progress = useSharedValue(0);
   // A plain id, so other throws do not redraw anything
-  const getWhackId = useCallback(
-    () => store.getSplats(playerId).findLast((item) => getThrowItem(item.item).effect.kind === 'whack')?.id,
-    [store, playerId]
+  const getHitId = useCallback(
+    () => store.getSplats(playerId).findLast((item) => getThrowItem(item.item).effect.kind === kind)?.id,
+    [store, playerId, kind]
   );
-  const whackId = useSyncExternalStore(store.subscribe, getWhackId, getWhackId);
+  const hitId = useSyncExternalStore(store.subscribe, getHitId, getHitId);
 
   useEffect(() => {
-    const whack = store.getSplats(playerId).find((item) => item.id === whackId);
-    if (!whack || reduceMotion) return;
-    shake.value = 0;
-    shake.value = withDelay(whack.flightMs, withTiming(1, { duration: THROW_SHAKE.ms, easing: Easing.linear }));
+    const hit = store.getSplats(playerId).find((item) => item.id === hitId);
+    if (!hit || reduceMotion) return;
+    progress.value = 0;
+    progress.value = withDelay(
+      hit.flightMs + hit.fuseMs,
+      withTiming(1, { duration: durationMs, easing: Easing.linear })
+    );
     return () => {
-      cancelAnimation(shake);
-      shake.value = 0;
+      cancelAnimation(progress);
+      progress.value = 0;
     };
-  }, [store, playerId, whackId, shake, reduceMotion]);
+  }, [store, playerId, hitId, progress, durationMs, reduceMotion]);
+  return progress;
+}
+
+/** Squashes the avatar when a hammer lands on it. */
+export function useSquashStyle(store: ThrowStore, playerId: string) {
+  const squash = useHitProgress(store, playerId, 'bonk', THROW_SQUASH.ms);
+  return useAnimatedStyle(() => ({
+    transform: [
+      { scaleX: interpolate(squash.value, [0, 0.1, 0.45, 0.7, 1], [1, 1.12, 0.97, 1.01, 1]) },
+      { scaleY: interpolate(squash.value, [0, 0.1, 0.45, 0.7, 1], [1, THROW_SQUASH.scale, 1.05, 0.98, 1]) },
+    ],
+  }));
+}
+
+/** Shakes whatever wears the style when a whack lands on this player. */
+export function useShakeStyle(store: ThrowStore, playerId: string) {
+  const shake = useHitProgress(store, playerId, 'whack', THROW_SHAKE.ms);
 
   // Three swings that die down. Still at 0 and at 1
   return useAnimatedStyle(() => ({

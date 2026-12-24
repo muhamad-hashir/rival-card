@@ -1,8 +1,8 @@
 // src/constants/throwables.ts - Every number you may want to tune for table throwables, in one place
 
 /** Sounds are made in services/soundService.ts, vibrations in services/hapticsService.ts. */
-export type ThrowSound = 'splat' | 'squish' | 'slap' | 'fuse' | 'boom';
-export type ThrowHaptic = 'light' | 'soft' | 'sharp' | 'double';
+export type ThrowSound = 'splat' | 'squish' | 'slap' | 'fuse' | 'boom' | 'freeze' | 'whoosh' | 'bonk';
+export type ThrowHaptic = 'light' | 'soft' | 'sharp' | 'double' | 'ticks' | 'thump';
 
 export interface ThrowItemConfig {
   id: string;
@@ -14,11 +14,12 @@ export interface ThrowItemConfig {
   /**
    * What the avatar shows, including the fade at the end.
    * splat: pictures stacked on the avatar. whack: a comic burst and a shake. blast: smoke, soot and stars.
+   * freeze: a frosty frame that cracks. bonk: a hammer that squashes the avatar, then stars.
    */
-  effect: { kind: 'splat' | 'whack' | 'blast'; ms: number };
+  effect: { kind: 'splat' | 'whack' | 'blast' | 'freeze' | 'bonk'; ms: number };
   sound: ThrowSound;
   haptic: ThrowHaptic;
-  /** The item first sits on the avatar this long. Needs a whole number of spins, so it lands upright. */
+  /** The item first waits at the avatar this long. Needs a whole number of spins, so it arrives upright. */
   fuse?: { ms: number; sound: ThrowSound };
   /** On top of THROW_LIMITS, which all items share. */
   maxPerMatch?: number;
@@ -67,6 +68,28 @@ export const THROW_ITEMS = [
     sound: 'boom',
     haptic: 'double',
     maxPerMatch: 3,
+  },
+  {
+    id: 'ice',
+    name: 'Ice Cube',
+    size: { width: 70, height: 70 },
+    flight: { ms: 600, spins: 1, height: 1.1 },
+    effect: { kind: 'freeze', ms: 1_800 },
+    sound: 'freeze',
+    haptic: 'ticks',
+    // So nobody looks frozen for half the match
+    maxPerMatch: 3,
+  },
+  {
+    id: 'hammer',
+    name: 'Toy Hammer',
+    size: { width: 58, height: 81 },
+    flight: { ms: 550, spins: 2, height: 1.1 },
+    // Swings back, then down
+    fuse: { ms: 300, sound: 'whoosh' },
+    effect: { kind: 'bonk', ms: 1_200 },
+    sound: 'bonk',
+    haptic: 'thump',
   },
 ] as const satisfies readonly ThrowItemConfig[];
 
@@ -122,17 +145,17 @@ export const MAX_FLIGHTS = 3;
 
 /** The shake of a whack: avatar, name and card count of an opponent, only the avatar of the player. */
 export const THROW_SHAKE = { px: 3, ms: 300 } as const;
+/** The hammer presses the avatar down to this height, for a moment. */
+export const THROW_SQUASH = { scale: 0.72, ms: 450 } as const;
 
-/** The tray. Side seats: two columns. Top seat: one row that shows the edge of the next item. */
+/** The tray: a square of 2 by 2 slots. Further items are scrolled to. */
 export const THROW_TRAY = {
-  sideCell: 36,
-  topCell: 32,
-  gap: 3,
-  padding: 3,
+  /** Easy to hit with a thumb. Never smaller: with too little height the tray gets lower and scrolls. */
+  cell: 44,
+  gap: 2,
+  padding: 1.5,
   border: 2,
-  sideColumns: 2,
-  sideRows: 2,
-  topMaxWidth: 132,
-  /** The bottom of the screen belongs to the hand, the RIVAL! button and the name badge: 76 at most, plus air. */
-  keepFreeBelow: 82,
+  perSide: 2,
+  /** The bottom of the screen belongs to the hand, the RIVAL! button and the name badge: 76 at most. */
+  keepFreeBelow: 77,
 } as const;
