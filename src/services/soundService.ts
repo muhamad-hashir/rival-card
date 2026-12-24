@@ -19,7 +19,7 @@ try {
   createAudioPlayer = null;
 }
 
-type SoundType = 'cardSnap' | 'cardDraw' | 'penalty' | 'rivalCallout' | 'winChime' | 'error';
+type SoundType = 'cardSnap' | 'cardDraw' | 'penalty' | 'rivalCallout' | 'winChime' | 'error' | 'splat';
 
 class SoundService {
   private isMuted: boolean = false;
@@ -102,6 +102,7 @@ class SoundService {
     this.soundCache.set('rivalCallout', this.generateRivalCalloutDataUri());
     this.soundCache.set('winChime', this.generateWinChimeDataUri());
     this.soundCache.set('error', this.generateErrorDataUri());
+    this.soundCache.set('splat', this.generateSplatDataUri());
   }
 
   /**
@@ -112,7 +113,7 @@ class SoundService {
     if (!createAudioPlayer && (!ExpoAudio || typeof ExpoAudio.createAudioPlayer !== 'function')) return;
     try {
       await this.ensureAudioMode();
-      const soundTypes: SoundType[] = ['cardSnap', 'cardDraw', 'penalty', 'rivalCallout', 'winChime', 'error'];
+      const soundTypes: SoundType[] = ['cardSnap', 'cardDraw', 'penalty', 'rivalCallout', 'winChime', 'error', 'splat'];
       for (const type of soundTypes) {
         if (this.players.has(type)) continue;
         const uri = this.soundCache.get(type);
@@ -255,6 +256,11 @@ class SoundService {
     return Promise.resolve();
   }
 
+  public playSplat(): Promise<void> {
+    void this.play('splat').catch(() => {});
+    return Promise.resolve();
+  }
+
   // ==========================================================================
   // PROCEDURAL AUDIO SYNTHESIS HELPERS
   // ==========================================================================
@@ -359,6 +365,20 @@ class SoundService {
         osc.stop(ctx.currentTime + 0.15);
         break;
       }
+      case 'splat': {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(240, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(65, ctx.currentTime + 0.16);
+        gain.gain.setValueAtTime(0.5, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.2);
+        break;
+      }
     }
   }
 
@@ -455,6 +475,31 @@ class SoundService {
       samples[i] = wave * decay;
     }
     return this.createWavDataUri(samples, sampleRate);
+  }
+
+  /** A short crack, then a wet, falling "blop". */
+  private generateSplatDataUri(): string {
+    const sampleRate = 22050;
+    const duration = 0.24;
+    const numSamples = Math.floor(sampleRate * duration);
+    const samples: number[] = new Array(numSamples);
+    let seed = 7;
+    let soft = 0;
+    let phase = 0;
+
+    for (let i = 0; i < numSamples; i++) {
+      const t = i / sampleRate;
+      seed = (seed * 16807) % 2147483647;
+      const noise = (seed / 2147483647) * 2 - 1;
+      // Smoothed more and more, so the bright crack turns into a dull squelch
+      soft += (noise - soft) * (0.08 + 0.6 * Math.exp(-t * 70));
+      phase += (2 * Math.PI * (65 + 190 * Math.exp(-t * 22))) / sampleRate;
+      const wobble = 0.75 + 0.25 * Math.sin(2 * Math.PI * 34 * t);
+      const fadeOut = Math.min(1, (duration - t) / 0.03);
+      samples[i] = (soft * 1.1 * Math.exp(-t * 20) * wobble + Math.sin(phase) * 0.5 * Math.exp(-t * 16)) * fadeOut;
+    }
+    const peak = Math.max(...samples.map(Math.abs));
+    return this.createWavDataUri(samples.map((sample) => (sample / peak) * 0.8), sampleRate);
   }
 
   private createWavDataUri(samples: number[], sampleRate: number): string {

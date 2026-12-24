@@ -7,6 +7,7 @@ import {
   computeMatchDealDurationMs,
 } from '../gameEngine';
 import type { GameState, Player } from '../types';
+import type { ThrowMessage } from '../utils/throwables';
 
 /**
  * Ensures an online match carries an aligned `matchStartedAt` timestamp (after dealing)
@@ -305,6 +306,7 @@ export class MultiplayerService {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private isExplicitlyLeaving: boolean = false;
   private onlinePresenceIds: Set<string> = new Set();
+  private throwListeners: Set<(payload: unknown) => void> = new Set();
 
   public getOnlinePresenceIds(): string[] {
     return Array.from(this.onlinePresenceIds);
@@ -564,6 +566,12 @@ export class MultiplayerService {
       if (taunt && taunt.emoji) {
         this.callbacks.onTauntReceived?.(taunt);
       }
+    });
+
+    // 7a. Table Throwables: visual only, never part of the game state. Listeners check the content.
+    // App versions before this event have no listener for it, so for them it does nothing.
+    this.channel.on('broadcast', { event: 'player_throw' }, ({ payload }) => {
+      this.throwListeners.forEach((listener) => listener(payload));
     });
 
     // 7b. Opponent RIVAL! Callout Audio Cue Event
@@ -864,6 +872,33 @@ export class MultiplayerService {
       console.warn('Failed to broadcast taunt:', err?.message || err);
       return null;
     }
+  }
+
+  /**
+   * Send a table throw to everyone else in the room. Fire and forget: a lost one is never sent again.
+   */
+  public async broadcastThrow(message: ThrowMessage): Promise<void> {
+    if (!this.channel || this.connectionStatus !== 'connected') return;
+
+    try {
+      await this.channel.send({
+        type: 'broadcast',
+        event: 'player_throw',
+        payload: message,
+      });
+    } catch (err: any) {
+      console.warn('Failed to broadcast throw:', err?.message || err);
+    }
+  }
+
+  /**
+   * Listen for table throws by others. The payload is unchecked. Returns the unsubscribe function.
+   */
+  public subscribeToThrows(listener: (payload: unknown) => void): () => void {
+    this.throwListeners.add(listener);
+    return () => {
+      this.throwListeners.delete(listener);
+    };
   }
 
   /**

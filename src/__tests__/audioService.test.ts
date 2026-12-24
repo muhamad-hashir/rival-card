@@ -97,6 +97,7 @@ describe('Audio & Music Engine (BGM & SFX)', () => {
         fastBots: false,
         autoPass: true,
         snowfallEnabled: true,
+        throwablesEnabled: true,
       });
     });
 
@@ -109,6 +110,7 @@ describe('Audio & Music Engine (BGM & SFX)', () => {
         fastBots: false,
         autoPass: true,
         snowfallEnabled: true,
+        throwablesEnabled: true,
       });
     });
   });

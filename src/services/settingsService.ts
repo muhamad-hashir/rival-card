@@ -10,6 +10,8 @@ export interface UserSettings {
   fastBots: boolean;
   autoPass: boolean;
   snowfallEnabled: boolean;
+  /** Off hides items thrown by other players and bots. */
+  throwablesEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -19,6 +21,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   fastBots: false,
   autoPass: true,
   snowfallEnabled: true,
+  throwablesEnabled: true,
 };
 
 export const SETTINGS_STORAGE_KEY = '@rivalcard:settings';

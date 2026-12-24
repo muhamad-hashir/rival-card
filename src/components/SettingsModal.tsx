@@ -469,7 +469,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </View>
 
                   {/* Row 5: Auto-Pass on Draw */}
-                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, !showSnowfallToggle && !onOpenRulebook && styles.lastRow]}>
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact]}>
                     <View style={styles.settingTextCol}>
                       <Text style={styles.settingLabel}>Auto-Pass on Draw</Text>
                       {!isLandscape && (
@@ -484,7 +484,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     />
                   </View>
 
-                  {/* Row 6: Snowfall (festive season only) */}
+                  {/* Row 6: Items thrown by others */}
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, !showSnowfallToggle && !onOpenRulebook && styles.lastRow]}>
+                    <View style={styles.settingTextCol}>
+                      <Text style={styles.settingLabel}>Show Throwables</Text>
+                      {!isLandscape && (
+                        <Text style={styles.settingSubtext}>See what other players throw at the table</Text>
+                      )}
+                    </View>
+                    <CartoonToggle
+                      value={settings.throwablesEnabled}
+                      onValueChange={() => handleToggle('throwablesEnabled')}
+                      testID="toggle-throwables"
+                      accessibilityLabel="Show Throwables"
+                    />
+                  </View>
+
+                  {/* Row 7: Snowfall (festive season only) */}
                   {showSnowfallToggle && (
                     <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, !onOpenRulebook && styles.lastRow]}>
                       <View style={styles.settingTextCol}>

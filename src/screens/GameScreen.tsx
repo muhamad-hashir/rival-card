@@ -57,7 +57,6 @@ import {
 } from '../gameEngine';
 import { CardView } from '../components/CardView';
 import { DefenseReactionModal } from '../components/DefenseReactionModal';
-import { AvatarIcon } from '../components/AvatarIcon';
 import { DraggableCard } from '../components/DraggableCard';
 import { ColorPickerModal } from '../components/ColorPickerModal';
 import { PrivacyMaskModal } from '../components/PrivacyMaskModal';
@@ -68,6 +67,8 @@ import { MultiplayerLobbyModal } from '../components/MultiplayerLobbyModal';
 import { ErrorToast } from '../components/ErrorToast';
 import { DirectionArrows } from '../components/DirectionArrows';
 import { SnowfallOverlay } from '../components/SnowfallOverlay';
+import { ThrowMenu, ThrowSeatPressable, ThrowTargetAvatar } from '../components/AvatarThrowTarget';
+import { ThrowableLayer, useThrowables } from '../components/ThrowableLayer';
 import { errorToastService } from '../services/errorToastService';
 import { ModesModal } from '../components/ModesModal';
 import { SettingsModal } from '../components/SettingsModal';
@@ -171,6 +172,7 @@ import {
   NAME_BADGE_RIGHT_FALLBACK,
 } from '../utils/turnHighlight';
 import { addTauntToStack } from '../utils/tauntStack';
+import { areThrowablesAllowed } from '../utils/throwables';
 import { SCENE_BACKGROUND } from '../constants/sceneBackground';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -750,6 +752,21 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     lastTappedTurnRef.current = lastTurnKey;
     if (shouldTap) void hapticsService.cardSnap();
   }, [turnKey, isMyTurnShown, isPrivacyScreenUp]);
+  // Visual only: items thrown between seats. Never part of the game state
+  const throwables = useThrowables({
+    isAllowed: areThrowablesAllowed({
+      gameMode: gameState.gameMode,
+      isTutorial,
+      isDealing,
+      isGameOver: gameState.isGameOver,
+      isReconnecting: isOnlineMode && isReconnecting,
+    }),
+    isOnline: isOnlineMode,
+    showIncoming: settings.throwablesEnabled,
+    isDealing,
+    myId: myPlayer.id,
+    seats: gameState.players.filter((p) => !departedRoomPlayerIds.includes(p.id)),
+  });
   // Right edge of the name badge at its widest so far, so the hand does not change size mid-turn
   const [nameBadgeRight, setNameBadgeRight] = useState(0);
 
@@ -3668,10 +3685,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           ]}
         >
           {/* Side Opponent Header (Avatar, Name, Count Badge, Muted, Rival) */}
-          <View style={styles.sideOpponentInfo}>
-            <AvatarIcon
+          <ThrowSeatPressable
+            throwables={throwables}
+            playerId={opp.id}
+            isBlocked={isCatchable}
+            style={styles.sideOpponentInfo}
+          >
+            <ThrowTargetAvatar
+              throwables={throwables}
+              playerId={opp.id}
               avatarId={opp.avatarId}
               size={32}
+              place="side"
               style={{ marginBottom: 2 }}
             />
             <Text style={styles.sideOpponentName} numberOfLines={1}>
@@ -3704,7 +3729,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <Text style={styles.rivalDeclaredText}>RIVAL!</Text>
               </View>
             )}
-          </View>
+          </ThrowSeatPressable>
 
           {/* Cards fanned along diagonal */}
           <View style={styles.sideOpponentFanContainer}>
@@ -3749,6 +3774,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </Text>
               </View>
             )}
+            <ThrowMenu
+              throwables={throwables}
+              playerId={opp.id}
+              playerName={opp.name}
+              place="side"
+              isBlocked={isCatchable}
+            />
           </View>
 
           {/* Catch Rival Button */}
@@ -3780,10 +3812,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         ]}
       >
         {/* Opponent Top Row (Avatar, Name, Count Badge, Muted, Rival) */}
-        <View style={styles.opponentTopRow}>
-          <AvatarIcon
+        <ThrowSeatPressable
+          throwables={throwables}
+          playerId={opp.id}
+          isBlocked={isCatchable}
+          style={styles.opponentTopRow}
+        >
+          <ThrowTargetAvatar
+            throwables={throwables}
+            playerId={opp.id}
             avatarId={opp.avatarId}
             size={34}
+            place="top"
             style={{ marginRight: 5 }}
           />
           <Text style={styles.opponentName} numberOfLines={1}>
@@ -3816,7 +3856,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <Text style={styles.rivalDeclaredText}>RIVAL!</Text>
             </View>
           )}
-        </View>
+        </ThrowSeatPressable>
 
         {/* Physical Face-Down Cards Fan Horizontal */}
         <View style={styles.opponentFanContainer}>
@@ -3855,6 +3895,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </Text>
             </View>
           )}
+          <ThrowMenu
+            throwables={throwables}
+            playerId={opp.id}
+            playerName={opp.name}
+            place="top"
+            isBlocked={isCatchable}
+          />
         </View>
 
         {/* Catch Rival Button */}
@@ -3884,7 +3931,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         style={styles.scenicBackground}
         resizeMode="cover"
       >
-        <View style={styles.scenicOverlay}>
+        <View
+          style={styles.scenicOverlay}
+          onStartShouldSetResponderCapture={() => {
+            // Only listens, so a tap anywhere closes the throw menu and still does its own job
+            throwables.store.handleTouch();
+            return false;
+          }}
+        >
           <DirectionArrows
             direction={gameState.direction}
             hasSideSeats={!isTwoPlayer}
@@ -3896,7 +3950,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             {/* ================================================================= */}
             {/* 1. TOP HEADER & STATUS BAR */}
             {/* ================================================================= */}
-            <View style={styles.header}>
+            <View style={styles.header} pointerEvents="box-none">
               <View style={styles.headerLeft}>
                 <View style={styles.headerLeftTopRow}>
                   {Boolean(onGoHome) && !isTutorial && (
@@ -4162,6 +4216,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             />
           </View>
 
+          {/* Thrown items in flight: above the pile, below the seats, hand, top bar and popups */}
+          <ThrowableLayer throwables={throwables} />
+
           {/* Opponent 3 (Right Edge, Diagonal Fan) */}
           {opponentRight && (
             <View style={styles.clockPositionRight}>
@@ -4223,7 +4280,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 }}
               >
                 <TurnGlow active={isMyTurnShown} parentBorder={2.5} parentRadius={18} />
-                <AvatarIcon avatarId={myPlayer.avatarId} size={42} />
+                <ThrowTargetAvatar
+                  throwables={throwables}
+                  playerId={myPlayer.id}
+                  avatarId={myPlayer.avatarId}
+                  size={42}
+                  place="me"
+                />
                 <View style={styles.playerInfoColumn}>
                   <View style={styles.playerNameCoinsRow}>
                     <Text style={styles.playerBottomName} numberOfLines={1}>
