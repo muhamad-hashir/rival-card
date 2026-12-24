@@ -14,10 +14,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { CardView } from '../components/CardView';
+import { SCENE_BACKGROUND } from '../constants/sceneBackground';
 import type { Card } from '../types';
 import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 
-const SCENIC_BG = require('../../assets/background1.png');
 const RIVAL_LOGO = require('../../assets/logo.png');
 const STAR_5PT = require('../../assets/home/star-5pt.png');
 const SPARKLE_4PT = require('../../assets/home/sparkle-4pt.png');
@@ -428,9 +428,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
   return (
     <View style={styles.container} onLayout={handleRootLayout}>
-      {/* Official Painted Scenic Sunset Valley Background (`assets/background1.png`) */}
+      {/* Seasonal Painted Valley Background (`src/constants/sceneBackground.ts`) */}
       <Image
-        source={SCENIC_BG}
+        source={SCENE_BACKGROUND}
         fadeDuration={0}
         resizeMode="cover"
         style={styles.bgImage}

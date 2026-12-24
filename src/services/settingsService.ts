@@ -9,6 +9,7 @@ export interface UserSettings {
   hapticsEnabled: boolean;
   fastBots: boolean;
   autoPass: boolean;
+  snowfallEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -17,6 +18,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   hapticsEnabled: true,
   fastBots: false,
   autoPass: true,
+  snowfallEnabled: true,
 };
 
 export const SETTINGS_STORAGE_KEY = '@rivalcard:settings';

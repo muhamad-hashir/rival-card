@@ -66,6 +66,7 @@ import { PrivateSeriesModal } from '../components/PrivateSeriesModal';
 import { LeaveConfirmationModal } from '../components/LeaveConfirmationModal';
 import { MultiplayerLobbyModal } from '../components/MultiplayerLobbyModal';
 import { ErrorToast } from '../components/ErrorToast';
+import { SnowfallOverlay } from '../components/SnowfallOverlay';
 import { errorToastService } from '../services/errorToastService';
 import { ModesModal } from '../components/ModesModal';
 import { SettingsModal } from '../components/SettingsModal';
@@ -161,9 +162,9 @@ import {
   shouldDelayFinalCardReveal,
 } from '../utils/matchEndPacing';
 import { getPairAutoRivalPlayerId } from '../utils/pairRivalCue';
+import { SCENE_BACKGROUND } from '../constants/sceneBackground';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const SCENIC_BACKGROUND = require('../../assets/background1.png');
 const CARD_BACK_IMAGE = require('../../assets/store/card_backs/classic_back.png');
 
 export type SetupPreset = 'vs_bot_2p' | 'vs_bot_3p' | 'vs_bot_4p' | 'pass_play_2p' | 'pass_play_3p';
@@ -3873,11 +3874,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   return (
     <SafeAreaView style={styles.safeArea}>
       <ImageBackground
-        source={SCENIC_BACKGROUND}
+        source={SCENE_BACKGROUND}
         style={styles.scenicBackground}
         resizeMode="cover"
       >
         <View style={styles.scenicOverlay}>
+          <SnowfallOverlay scene="game" paused={gameState.isGameOver} />
           <View style={styles.container}>
             {/* ================================================================= */}
             {/* 1. TOP HEADER & STATUS BAR */}

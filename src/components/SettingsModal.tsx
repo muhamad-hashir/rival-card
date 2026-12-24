@@ -31,6 +31,7 @@ import { audioService } from '../services/audioService';
 import { supabase } from '../services/supabase';
 import { signOutNativeGoogle } from '../services/authService';
 import { openStoreReviewPage } from '../services/reviewService';
+import { isSnowSeason } from '../utils/snowfall';
 
 function getAppVersion(): string {
   try {
@@ -61,6 +62,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [sessionUser, setSessionUser] = useState<any | null>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const isLandscape = screenWidth > screenHeight;
+  const showSnowfallToggle = isSnowSeason(new Date());
   const modalCardWidth = isLandscape ? Math.min(screenWidth - 36, 740) : 400;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -467,7 +469,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </View>
 
                   {/* Row 5: Auto-Pass on Draw */}
-                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, !onOpenRulebook && styles.lastRow]}>
+                  <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, !showSnowfallToggle && !onOpenRulebook && styles.lastRow]}>
                     <View style={styles.settingTextCol}>
                       <Text style={styles.settingLabel}>Auto-Pass on Draw</Text>
                       {!isLandscape && (
@@ -481,6 +483,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       accessibilityLabel="Auto-Pass on Draw"
                     />
                   </View>
+
+                  {/* Row 6: Snowfall (festive season only) */}
+                  {showSnowfallToggle && (
+                    <View style={[styles.settingRow, isLandscape && styles.settingRowCompact, !onOpenRulebook && styles.lastRow]}>
+                      <View style={styles.settingTextCol}>
+                        <Text style={styles.settingLabel}>Snowfall</Text>
+                        {!isLandscape && (
+                          <Text style={styles.settingSubtext}>Festive snow on the home screen and table</Text>
+                        )}
+                      </View>
+                      <CartoonToggle
+                        value={settings.snowfallEnabled}
+                        onValueChange={() => handleToggle('snowfallEnabled')}
+                        testID="toggle-snowfall"
+                        accessibilityLabel="Snowfall"
+                      />
+                    </View>
+                  )}
 
                   {Boolean(onOpenRulebook) && (
                     <TouchableOpacity

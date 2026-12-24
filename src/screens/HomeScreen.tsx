@@ -28,6 +28,7 @@ import { SettingsModal } from '../components/SettingsModal';
 import { OnboardingAuthModal } from '../components/OnboardingAuthModal';
 import { TutorialWelcomeModal } from '../components/TutorialWelcomeModal';
 import { ErrorToast } from '../components/ErrorToast';
+import { SnowfallOverlay } from '../components/SnowfallOverlay';
 import { authService } from '../services/authService';
 import { tutorialService } from '../services/tutorialService';
 import {
@@ -484,6 +485,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <Image source={SPARKLE_4PT} style={styles.sparkleLowerRight} resizeMode="contain" />
         <Image source={SPARKLE_4PT} style={styles.sparkleBottomLeft} resizeMode="contain" />
         <Image source={SPARKLE_4PT} style={styles.sparkleBottomRight} resizeMode="contain" />
+        <SnowfallOverlay scene="home" paused={isShopOpen} />
       </View>
 
       {/* Top Safe-Area HUD Bar: Balanced 2-Row Layout (No Collisions or Clipping) */}

@@ -42,6 +42,7 @@ try {
 }
 import { playerProfileService } from './src/services/playerProfileService';
 import { AVATAR_ASSET_LIST } from './src/constants/avatars';
+import { SCENE_BACKGROUND } from './src/constants/sceneBackground';
 import type { GameState } from './src/types';
 
 // Prevent splash screen auto-hiding until assets and fonts are ready
@@ -250,7 +251,7 @@ function MainAppContent() {
               ...MaterialCommunityIcons.font,
             }),
             Asset.loadAsync([
-              require('./assets/background1.png'),
+              SCENE_BACKGROUND,
               require('./assets/home/bg-pattern.png'),
               require('./assets/home/icon-howtoplay.png'),
               require('./assets/home/icon-store.png'),

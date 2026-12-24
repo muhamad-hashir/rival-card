@@ -23,6 +23,7 @@ describe('Settings Service & Account Management', () => {
     assert.strictEqual(DEFAULT_SETTINGS.hapticsEnabled, true);
     assert.strictEqual(DEFAULT_SETTINGS.fastBots, false);
     assert.strictEqual(DEFAULT_SETTINGS.autoPass, true);
+    assert.strictEqual(DEFAULT_SETTINGS.snowfallEnabled, true);
   });
 
   test('getSettings returns default settings when no preferences are saved', async () => {

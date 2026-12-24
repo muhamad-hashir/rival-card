@@ -133,7 +133,9 @@ describe('App Initialization & Crash Protections', () => {
 
     // Uses official game assets + real animated CardView cards instead of knockoff SVG art
     assert.match(loadingSrc, /\.\.\/\.\.\/assets\/logo\.png/);
-    assert.match(loadingSrc, /\.\.\/\.\.\/assets\/background1\.png/);
+    const sceneSrc = fs.readFileSync(path.join(root, 'src/constants/sceneBackground.ts'), 'utf8');
+    assert.match(loadingSrc, /source=\{SCENE_BACKGROUND\}/);
+    assert.match(sceneSrc, /require\('\.\.\/\.\.\/assets\/background(1|-winter)\.png'\)/);
     assert.match(loadingSrc, /CardView/);
     assert.match(loadingSrc, /FloatingGameCard/);
     assert.match(loadingSrc, /goldFill/);
