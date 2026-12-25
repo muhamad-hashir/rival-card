@@ -657,7 +657,7 @@ class PlayerProfileService {
    */
   public async grantVipAvatarUnlock(
     vipAvatarId: string,
-    options?: { equip?: boolean }
+    options?: { equip?: boolean; isReturned?: boolean }
   ): Promise<{
     success: boolean;
     newlyUnlocked: boolean;
@@ -693,7 +693,8 @@ class PlayerProfileService {
 
       this.cachedProfile = updated;
       await persistProfile(updated);
-      await markGuestUnsyncedIfApplicable(updated);
+      // An avatar given back by Google Play is not new progress, so an online save still wins at sign-in
+      if (!options?.isReturned) await markGuestUnsyncedIfApplicable(updated);
       this.notify();
       if (!updated.isGuest) {
         this.performSyncProfileToCloud(updated, true).catch(() => {});

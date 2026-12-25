@@ -348,7 +348,8 @@ function MainAppContent() {
 
         // Preload Google AdMob SDK & initialize Google Play Billing (expo-iap) silently in background
         adService.initialize().catch(() => {});
-        iapService.initialize(bootUserId).catch(() => {});
+        // then give back any paid avatar this profile is missing
+        iapService.initialize(bootUserId).then(() => iapService.keepOwnedAvatars()).catch(() => {});
 
         // Step 4: Finalize & Ready Transition (Instantaneous once real resources resolve)
         if (isMounted) {

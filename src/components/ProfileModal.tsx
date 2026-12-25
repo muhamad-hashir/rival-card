@@ -420,7 +420,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     }
   };
 
-  const layout = usePagedLayout({ portraitPageHeight: PAGE_HEIGHT, hasStepButtons: false });
+  const layout = usePagedLayout({ portraitPageHeight: PAGE_HEIGHT, hasFooter: false });
   const pages: ModalPage[] = [
     {
       key: 'account',
@@ -498,7 +498,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         </View>
       }
       pages={pages}
-      hasStepButtons={false}
+      footer={null}
       testIDPrefix="profile"
       overlay={
         pendingUnlockAvatar && (

@@ -15,6 +15,7 @@ import {
   VIP_AVATAR_CATALOG,
   isAvatarUnlocked,
   isVipAvatarUnlocked,
+  type VipAvatarKey,
 } from '../../constants/avatars';
 import { iapService, IAP_UNAVAILABLE_LAUNCH_MESSAGE } from '../iapService';
 import { shopService, SHOP_CATALOG } from '../shopService';
@@ -343,6 +344,103 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
     profile = await playerProfileService.getProfile();
     assert.strictEqual(isVipAvatarUnlocked(profile.unlockedAvatars, 'golden_phoenix'), true);
     assert.strictEqual(profile.coins, 250, 'Consumable packs must never be restored');
+  });
+
+  test('Paid avatars come back by themselves after a reinstall, a sign-out or another account', async () => {
+    const phoenix = 'GPA.OWNED-PHOENIX';
+    const mock = createMockExpoIapSdk({
+      availablePurchases: [
+        {
+          id: phoenix,
+          productId: 'rivalcard_avatar_golden_phoenix',
+          transactionId: phoenix,
+          purchaseToken: 'tok-phoenix',
+          purchaseState: 'purchased',
+          isAcknowledgedAndroid: false,
+        },
+        {
+          id: 'GPA.PENDING',
+          productId: 'rivalcard_avatar_robo_king',
+          purchaseState: 'pending',
+        },
+        {
+          id: 'GPA.COINS',
+          productId: 'rivalcard_coins_6000',
+          purchaseToken: 'tok-coin',
+          purchaseState: 'purchased',
+          isAcknowledgedAndroid: true,
+        },
+      ],
+    });
+    iapService.__setTestOverrides({ platformOS: 'android', isExpoGo: false, expoIapModule: mock.sdk });
+
+    // A new install: the profile knows nothing, Google Play knows the purchase
+    await iapService.initialize();
+    await iapService.keepOwnedAvatars();
+    const afterInstall = await playerProfileService.getProfile();
+    assert.deepStrictEqual(afterInstall.unlockedAvatars, ['fox', 'bot', 'golden_phoenix']);
+    assert.strictEqual(afterInstall.avatarId, 'fox', 'the avatar in use is not changed');
+    assert.strictEqual(afterInstall.coins, 250, 'coin packs are never given twice');
+    assert.ok(mock.finishCalls.some((c) => c.purchase.id === phoenix && c.isConsumable === false));
+
+    const comesBack = async (avatarId: VipAvatarKey) => {
+      for (let i = 0; i < 50; i++) {
+        const profile = await playerProfileService.getProfile();
+        if (isVipAvatarUnlocked(profile.unlockedAvatars, avatarId)) return profile;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return assert.fail(`${avatarId} did not come back`);
+    };
+
+    // Signing out starts a clean guest profile
+    await playerProfileService.signOut();
+    await comesBack('golden_phoenix');
+
+    // Signing in takes the online save, which may have lost the avatar. It keeps its own coins and gems.
+    const service = playerProfileService as any;
+    const originalUpsert = service.upsertProfileToSupabase;
+    const saved: any[] = [];
+    service.upsertProfileToSupabase = async (row: any) => {
+      saved.push(row);
+      return true;
+    };
+    try {
+      await playerProfileService.migrateAndLinkGuestAccount(
+        { id: 'user-with-online-save', email: 'player@example.com' },
+        {
+          nickname: 'Online',
+          coins: 40,
+          gems: 3,
+          level: 5,
+          unlocked_avatars: ['fox', 'bot', 'panda'],
+          updated_at: new Date().toISOString(),
+        }
+      );
+      const signedIn = await comesBack('golden_phoenix');
+      assert.strictEqual(signedIn.isGuest, false);
+      assert.strictEqual(signedIn.coins, 40);
+      assert.strictEqual(signedIn.gems, 3);
+      assert.ok(isAvatarUnlocked(signedIn.unlockedAvatars, 'panda'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.ok(saved.at(-1)?.unlocked_avatars.includes('golden_phoenix'), 'the online save is repaired too');
+    } finally {
+      service.upsertProfileToSupabase = originalUpsert;
+    }
+
+    // An avatar bought while playing is protected from then on
+    await playerProfileService.resetProfile();
+    assert.strictEqual((await iapService.purchaseIapProduct('rivalcard_avatar_robo_king')).success, true);
+    await playerProfileService.resetProfile();
+    await comesBack('robo_king');
+    await comesBack('golden_phoenix');
+  });
+
+  test('Without Google Play nothing is given, and the game asks for owned avatars at every start', async () => {
+    iapService.__setTestOverrides({ platformOS: 'android', isExpoGo: true, expoIapModule: null });
+    await iapService.keepOwnedAvatars();
+    assert.deepStrictEqual((await playerProfileService.getProfile()).unlockedAvatars, ['fox', 'bot']);
+    const appTsx = fs.readFileSync(path.resolve(process.cwd(), 'App.tsx'), 'utf8');
+    assert.match(appTsx, /iapService\s*\.initialize\(bootUserId\)\s*\.then\(\(\) => iapService\.keepOwnedAvatars\(\)\)/);
   });
 
   test('Handles E_USER_CANCELLED / user-cancelled silently and pending payment without crediting or finishing', async () => {

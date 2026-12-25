@@ -4351,7 +4351,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               )}
 
               {/* Hand anchored strictly centered in bottom slot regardless of card count */}
-              <View style={styles.handTrayWrapper} pointerEvents="box-none">
+              {/* Out of sight until the next Pass & Play player has the phone, also while the cover fades in */}
+              <View
+                style={[styles.handTrayWrapper, gameState.privacyMask.isActive && styles.handHidden]}
+                pointerEvents="box-none"
+              >
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -5681,6 +5685,9 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 12,
     color: '#FFFFFF',
+  },
+  handHidden: {
+    opacity: 0,
   },
   handTrayWrapper: {
     width: '100%',

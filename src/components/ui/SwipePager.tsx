@@ -2,7 +2,7 @@
 //
 // Every page is mounted from the start and the native ScrollView does the moving, so a page change
 // never swaps content halfway. Dots and tabs follow `position` on the UI thread.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { ComponentRef, ReactNode, Ref, RefObject } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
@@ -27,6 +27,7 @@ export interface SwipePagerState {
   goTo: (page: number) => void;
   scrollRef: RefObject<ScrollViewRef | null>;
   onScroll: ScrollHandlerProcessed;
+  onContentSizeChange: () => void;
 }
 
 export function useSwipePager(
@@ -74,16 +75,13 @@ export function useSwipePager(
     scrollRef.current?.scrollTo({ x: (nextPage - 1) * pageWidth, animated: !reduceMotion });
   };
 
-  // Stay on the same page when the width changes (for example when the phone is turned)
-  const pageRef = useRef(page);
-  useEffect(() => {
-    pageRef.current = page;
-  }, [page]);
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ x: (pageRef.current - 1) * pageWidth, animated: false });
-  }, [pageWidth]);
+  // Runs once the pages have their size: opens on the first page to show, and stays on the same page
+  // when the width changes (for example when the phone is turned)
+  const onContentSizeChange = () => {
+    scrollRef.current?.scrollTo({ x: (page - 1) * pageWidth, animated: false });
+  };
 
-  return { page, position, goTo, scrollRef, onScroll };
+  return { page, position, goTo, scrollRef, onScroll, onContentSizeChange };
 }
 
 interface SwipePagerProps {
@@ -92,10 +90,19 @@ interface SwipePagerProps {
   pageWidth: number;
   height: number;
   onScroll: ScrollHandlerProcessed;
+  onContentSizeChange: () => void;
   children: ReactNode;
 }
 
-export const SwipePager: React.FC<SwipePagerProps> = ({ ref, page, pageWidth, height, onScroll, children }) => (
+export const SwipePager: React.FC<SwipePagerProps> = ({
+  ref,
+  page,
+  pageWidth,
+  height,
+  onScroll,
+  onContentSizeChange,
+  children,
+}) => (
   <Animated.ScrollView
     ref={ref}
     horizontal
@@ -106,6 +113,7 @@ export const SwipePager: React.FC<SwipePagerProps> = ({ ref, page, pageWidth, he
     keyboardShouldPersistTaps="handled"
     scrollEventThrottle={16}
     onScroll={onScroll}
+    onContentSizeChange={onContentSizeChange}
     style={{ width: pageWidth, height, flexGrow: 0 }}
   >
     {React.Children.map(children, (child, i) => (

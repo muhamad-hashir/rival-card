@@ -15,6 +15,7 @@ import { formatBalance } from '../utils/homeLayout';
 import { AvatarIcon } from './AvatarIcon';
 import { PAGE_PADDING } from './PagedModal';
 import { COMIC_NAVY } from './ui/ComicButton';
+import { SectionTitle } from './ui/SectionTitle';
 
 const COIN = require('../../assets/home/comic/coin.png');
 const GEM = require('../../assets/home/comic/gem.png');
@@ -108,16 +109,6 @@ const LockedCard: React.FC<
   );
 };
 
-const SectionTitle: React.FC<{ title: string; count: number; color: string }> = ({ title, count, color }) => (
-  <View style={styles.sectionTitle} accessibilityRole="header">
-    <Text style={styles.sectionText}>{title}</Text>
-    <View style={[styles.sectionCount, { backgroundColor: color }]}>
-      <Text style={styles.sectionCountText}>{count}</Text>
-    </View>
-    <View style={styles.sectionLine} />
-  </View>
-);
-
 interface ProfileAvatarsPageProps {
   pageWidth: number;
   equippedAvatarId: AnyAvatarKey;
@@ -185,7 +176,7 @@ export const ProfileAvatarsPage: React.FC<ProfileAvatarsPageProps> = ({
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
       >
-        <SectionTitle title="Unlocked" count={unlocked.length} color="#1B9A4B" />
+        <SectionTitle title="Unlocked" badge={unlocked.length} color="#1B9A4B" />
         <View style={styles.grid}>
           {unlocked.map(({ id, label }) => (
             <UnlockedCard
@@ -200,7 +191,7 @@ export const ProfileAvatarsPage: React.FC<ProfileAvatarsPageProps> = ({
         </View>
         {locked.length > 0 && (
           <>
-            <SectionTitle title="Still to unlock" count={locked.length} color="#8B46D6" />
+            <SectionTitle title="Still to unlock" badge={locked.length} color="#8B46D6" />
             <View style={styles.grid}>
               {locked.map((avatar) => (
                 <LockedCard
@@ -282,38 +273,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingBottom: 4,
-  },
-  sectionTitle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    marginTop: 11,
-    marginBottom: 8,
-  },
-  sectionText: {
-    ...FONT_DISPLAY,
-    fontSize: 15,
-    lineHeight: 19,
-    color: COMIC_NAVY,
-  },
-  sectionCount: {
-    minWidth: 22,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  sectionCountText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 12,
-    lineHeight: 15,
-    color: '#FFFFFF',
-  },
-  sectionLine: {
-    flex: 1,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: '#E8DCC4',
   },
   grid: {
     flexDirection: 'row',

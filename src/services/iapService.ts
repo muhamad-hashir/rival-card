@@ -1,5 +1,6 @@
 // src/services/iapService.ts - Direct Client-Side Google Play Billing Service via expo-iap
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isVipAvatarUnlocked } from '../constants/avatars';
 import type { VipAvatarKey } from '../constants/avatars';
 import {
   getIapProductById,
@@ -247,6 +248,9 @@ class IapService {
   private errorSub: ExpoIapSubscriptionLike | null = null;
   private activePurchase: PendingPurchaseResolver | null = null;
   private purchaseListeners: Set<PurchaseOutcomeListener> = new Set();
+  private ownedAvatarProductIds: Set<string> = new Set();
+  private profileUnsubscribe: (() => void) | null = null;
+  private returningAvatars: Promise<void> | null = null;
 
   private getPlatformOS(): string {
     return this.testOverrides?.platformOS ?? defaultPlatformOS();
@@ -534,7 +538,7 @@ class IapService {
 
   private async fulfillOwnedVipAvatars(
     productIds: string[],
-    options: { equipFirst?: boolean } = {}
+    options: { equipFirst?: boolean; isReturned?: boolean } = {}
   ): Promise<{ restoredAvatarIds: VipAvatarKey[]; restoredProductIds: string[]; profile?: PlayerProfile }> {
     const restoredAvatarIds: VipAvatarKey[] = [];
     const restoredProductIds: string[] = [];
@@ -548,6 +552,7 @@ class IapService {
       }
       const grantRes = await playerProfileService.grantVipAvatarUnlock(def.reward.avatarId, {
         equip: Boolean(options.equipFirst && restoredAvatarIds.length === 0),
+        isReturned: options.isReturned,
       });
       if (grantRes.success) {
         restoredAvatarIds.push(def.reward.avatarId);
@@ -664,6 +669,7 @@ class IapService {
         return;
       }
 
+      this.ownedAvatarProductIds.add(def.productId);
       const shop = getShopService();
       if (shop && typeof shop.mergeInventory === 'function') {
         await shop.mergeInventory([def.shopItemId]).catch(() => {});
@@ -912,24 +918,10 @@ class IapService {
     }
 
     try {
-      const available = await expoIap.getAvailablePurchases();
-      const nonPendingPurchases = Array.isArray(available)
-        ? available.filter((p) => p && p.purchaseState !== 'pending')
-        : [];
-
-      const ownedNonConsumableIds: string[] = [];
-      for (const purchase of nonPendingPurchases) {
-        const sku = getPurchaseSku(purchase);
-        const def = getIapProductById(sku);
-        if (!def || def.type !== 'non_consumable') {
-          continue;
-        }
-        ownedNonConsumableIds.push(def.productId);
-        await this.finalizePlayTransaction(expoIap, purchase, false);
-      }
+      const ownedNonConsumableIds = await this.fetchOwnedAvatarProductIds(expoIap);
 
       const { restoredAvatarIds, restoredProductIds, profile } =
-        await this.fulfillOwnedVipAvatars(Array.from(new Set(ownedNonConsumableIds)), {
+        await this.fulfillOwnedVipAvatars(ownedNonConsumableIds, {
           equipFirst: false,
         });
 
@@ -962,6 +954,70 @@ class IapService {
     }
   }
 
+  /** Paid avatars that belong to the Google Play account on this phone. Also confirms them, or Google refunds them. */
+  private async fetchOwnedAvatarProductIds(expoIap: ExpoIapModuleLike): Promise<string[]> {
+    const available = await expoIap.getAvailablePurchases();
+    const owned = new Set<string>();
+    for (const purchase of Array.isArray(available) ? available : []) {
+      if (!purchase || purchase.purchaseState === 'pending') continue;
+      const def = getIapProductById(getPurchaseSku(purchase));
+      if (def?.type !== 'non_consumable') continue;
+      owned.add(def.productId);
+      await this.finalizePlayTransaction(expoIap, purchase, false);
+    }
+    return [...owned];
+  }
+
+  /**
+   * Makes sure a player never loses an avatar they paid for. Asks Google Play what they own, gives back what
+   * the profile is missing, and does so again whenever the profile is replaced (sign-out, sign-in).
+   */
+  public async keepOwnedAvatars(): Promise<void> {
+    const expoIap = this.resolveExpoIapModule();
+    if (!(await this.initialize()) || !expoIap) return;
+    try {
+      const owned = await this.fetchOwnedAvatarProductIds(expoIap);
+      owned.forEach((productId) => this.ownedAvatarProductIds.add(productId));
+    } catch (err) {
+      console.warn('[IapService] Could not read owned avatars:', err);
+    }
+    this.profileUnsubscribe ??= playerProfileService.subscribe(() => {
+      void this.returnMissingAvatars();
+    });
+    await this.returnMissingAvatars();
+  }
+
+  private returnMissingAvatars(): Promise<void> {
+    if (this.ownedAvatarProductIds.size === 0) return Promise.resolve();
+    this.returningAvatars ??= this.grantMissingAvatars().finally(() => {
+      this.returningAvatars = null;
+    });
+    return this.returningAvatars;
+  }
+
+  private async grantMissingAvatars(): Promise<void> {
+    try {
+      // The profile can be replaced once more while an avatar is being given back
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { unlockedAvatars } = await playerProfileService.getProfile();
+        const missing = [...this.ownedAvatarProductIds].filter((productId) => {
+          const reward = getIapProductById(productId)?.reward;
+          return reward && isIapAvatarReward(reward) && !isVipAvatarUnlocked(unlockedAvatars, reward.avatarId);
+        });
+        if (missing.length === 0) return;
+        await this.fulfillOwnedVipAvatars(missing, { isReturned: true });
+      }
+    } catch (err) {
+      console.warn('[IapService] Could not give back an owned avatar:', err);
+    }
+  }
+
+  private forgetOwnedAvatars(): void {
+    this.profileUnsubscribe?.();
+    this.profileUnsubscribe = null;
+    this.ownedAvatarProductIds.clear();
+  }
+
   /**
    * Test-only helper to inject mock expo-iap module & platform OS cleanly.
    */
@@ -971,6 +1027,7 @@ class IapService {
       this.activePurchase = null;
     }
     this.detachListeners();
+    this.forgetOwnedAvatars();
     this.testOverrides = overrides;
     this.isConnected = false;
     this.connectPromise = null;
@@ -984,6 +1041,7 @@ class IapService {
       this.activePurchase = null;
     }
     this.detachListeners();
+    this.forgetOwnedAvatars();
     this.testOverrides = null;
     this.isConnected = false;
     this.connectPromise = null;

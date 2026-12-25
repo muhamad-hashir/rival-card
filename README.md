@@ -132,7 +132,8 @@ rival-card/
 │   │   ├── PrivateSeriesModal.tsx   # 5-match private room scorecard & rematch hub
 │   │   ├── ProfileModal.tsx         # Profile in 3 tabs: account, avatars & career stats
 │   │   ├── SettingsModal.tsx        # Audio presets, gameplay toggles & cloud/guest account UI
-│   │   ├── ShopModal.tsx            # Store catalog & starter inventory
+│   │   ├── ShopModal.tsx            # Store in four tabs: card backs, avatars, emotes, coins & gems
+│   │   ├── ShopItemCard.tsx         # One item in the store: picture, name and button
 │   │   ├── SpecialCardsModal.tsx    # 4-portion interactive Special Cards catalogue
 │   │   └── ...
 │   ├── screens/

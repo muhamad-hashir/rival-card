@@ -1,21 +1,8 @@
-// src/components/ShopModal.tsx - Interactive Cosmetics & Currency Shop Modal for Rival Card
+// src/components/ShopModal.tsx - Store in four tabs: card backs, avatars, emotes, coins and gems
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  ActivityIndicator,
-  Animated,
-  Image,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  TouchableOpacityProps,
-  View,
-} from 'react-native';
+import type { ReactNode } from 'react';
+import { ActivityIndicator, Animated, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { ArcadePressable, ArcadePressableProps } from './ui/ArcadePressable';
-import { PopInView } from './ui/PopInView';
-import { StatIcon } from './ui/StatIcon';
 import {
   ShopCategory,
   ShopItem,
@@ -24,7 +11,6 @@ import {
   PlayerInventory,
   DEFAULT_INVENTORY,
   IAP_UNAVAILABLE_MESSAGE,
-  getShopItemImageSource,
 } from '../services/shopService';
 import {
   playerProfileService,
@@ -38,7 +24,15 @@ import { IapCatalogProduct, iapService } from '../services/iapService';
 import { getIapProductByShopItemId } from '../constants/iapProducts';
 import { AvatarIcon } from './AvatarIcon';
 import { ModalConfettiBurst } from './ModalConfettiBurst';
+import { PAGE_PADDING, PagedModal, usePagedLayout } from './PagedModal';
+import type { ModalPage } from './PagedModal';
+import { COIN, GEM, ShopItemCard } from './ShopItemCard';
+import type { PackSize, ShopAction } from './ShopItemCard';
+import { ArcadePressable } from './ui/ArcadePressable';
+import { COMIC_NAVY, ComicButton } from './ui/ComicButton';
+import { SectionTitle } from './ui/SectionTitle';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
+import { formatBalance } from '../utils/homeLayout';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -48,26 +42,43 @@ import {
   RewardedAdCooldownStatus,
 } from '../services/adService';
 
-interface TactileButtonProps extends Omit<ArcadePressableProps, 'pressScale'> {
-  scaleTo?: number;
+const CART = require('../../assets/home/comic/icon-cart.png');
+const PAGE_HEIGHT = 520;
+const GAP = 8;
+
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const TABS: Record<ShopCategory, { tab: string; color: string; icon: IconName }> = {
+  card_backs: { tab: 'Cards', color: '#2F7FE0', icon: 'albums' },
+  avatars: { tab: 'Avatars', color: '#8B46D6', icon: 'person' },
+  emotes: { tab: 'Emotes', color: '#D9480F', icon: 'chatbubble-ellipses' },
+  currency: { tab: 'Coins', color: '#1B7F40', icon: 'cash' },
+};
+
+const Balance: React.FC<{ type: 'coins' | 'gems'; amount: number }> = ({ type, amount }) => (
+  <View style={styles.balance} accessible accessibilityLabel={`${amount.toLocaleString()} ${type}`}>
+    <Image source={type === 'gems' ? GEM : COIN} fadeDuration={0} style={styles.balanceIcon} />
+    <Text style={styles.balanceText}>{formatBalance(amount)}</Text>
+  </View>
+);
+
+interface PageProps {
+  children: ReactNode;
+  ref?: React.Ref<React.ComponentRef<typeof ScrollView>>;
+  onScrollBeginDrag?: () => void;
 }
 
-const TactileButton: React.FC<TactileButtonProps> = React.memo(({
-  children,
-  style,
-  scaleTo = 0.95,
-  ...props
-}) => (
-  <ArcadePressable
-    pressScale={scaleTo}
-    pressOpacity={0.9}
-    inScrollView
-    style={style}
-    {...props}
+const Page: React.FC<PageProps> = ({ children, ...scroll }) => (
+  <ScrollView
+    {...scroll}
+    style={styles.page}
+    contentContainerStyle={styles.pageContent}
+    showsVerticalScrollIndicator={false}
+    nestedScrollEnabled
   >
     {children}
-  </ArcadePressable>
-));
+  </ScrollView>
+);
 
 export interface ShopModalProps {
   visible: boolean;
@@ -91,7 +102,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   initialCategory = 'card_backs',
   initialPacks,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<ShopCategory>(initialCategory);
+  const layout = usePagedLayout({ portraitPageHeight: PAGE_HEIGHT });
   const [inventory, setInventory] = useState<PlayerInventory>(DEFAULT_INVENTORY);
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -113,11 +124,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   });
 
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const toastFadeAnim = useRef(new Animated.Value(0)).current;
+  const [toastFadeAnim] = useState(() => new Animated.Value(0));
 
-  // Opens on the gem packs, and stays there while prices load, until the player scrolls or switches
+  // Opens on the gem packs, and stays there while prices load, until the player scrolls
   const itemsScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const categoryRowRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const gemPacksY = useRef<number | null>(null);
   const isHoldingGemPacks = useRef(false);
   const showGemPacks = () => {
@@ -134,7 +144,6 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   // Sync inventory, profile, live IAP products, and rewarded ad cooldown on open
   useEffect(() => {
     if (visible) {
-      setSelectedCategory(initialCategory);
       setIapEnabled(iapService.isIapConfigured());
       shopService.getInventory().then(setInventory);
       playerProfileService.getProfile().then(setProfile);
@@ -200,13 +209,6 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         useNativeDriver: true,
       }).start(() => setToastMessage(null));
     }, 2600);
-  };
-
-  const handleSelectCategory = (category: ShopCategory) => {
-    isHoldingGemPacks.current = false;
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    setSelectedCategory(category);
   };
 
   const handleEquipItem = async (item: ShopItem) => {
@@ -458,1791 +460,609 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     }
   };
 
-  const handleClose = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    onClose();
-  };
-
-  const categoryItems = shopService.getItemsByCategory(selectedCategory);
-  const vipAvatarItems =
-    selectedCategory === 'avatars'
-      ? categoryItems.filter((item) => item.isRealMoneyExclusive || item.unlockType === 'iap')
-      : [];
-  const progressionAvatarItems =
-    selectedCategory === 'avatars'
-      ? categoryItems.filter((item) => item.unlockType === 'level_coins')
-      : [];
-  const coinPackItems =
-    selectedCategory === 'currency'
-      ? categoryItems.filter((item) => item.packType === 'coins')
-      : [];
-  const gemPackItems =
-    selectedCategory === 'currency'
-      ? categoryItems.filter((item) => item.packType === 'gems')
-      : [];
-
   const currentLevel = profile?.level ?? 1;
   const currentCoins = profile?.coins ?? 250;
   const currentGems = profile?.gems ?? 10;
   const equippedAvatarKey = normalizeAnyAvatarKey(profile?.avatarId) || 'fox';
   const unlockedAvatars = profile?.unlockedAvatars ?? ['fox', 'bot'];
+  const cardWidth = (columns: number) =>
+    Math.floor((layout.pageWidth - PAGE_PADDING * 2 - GAP * (columns - 1)) / columns);
+  const twoColumns = cardWidth(2);
+  const threeColumns = cardWidth(3);
+
+  // Card backs and emotes
+  const getItemAction = (item: ShopItem): ShopAction => {
+    if (inventory.equippedItems[item.category] === item.id) return 'equipped';
+    if (inventory.ownedItemIds.includes(item.id)) {
+      return {
+        look: 'equip',
+        text: 'Equip',
+        onPress: () => handleEquipItem(item),
+        accessibilityLabel: `Equip ${item.name}`,
+        testID: `item-equip-btn-${item.id}`,
+      };
+    }
+    const { amount } = item.price;
+    const currency = item.price.currency === 'gems' ? 'gems' : 'coins';
+    const isUnavailable = Boolean(item.purchasesUnavailable || item.isLocked);
+    const canAfford = (currency === 'gems' ? currentGems : currentCoins) >= amount;
+    return {
+      look: isUnavailable ? 'locked' : canAfford ? currency : 'short',
+      text: amount.toLocaleString(),
+      currency,
+      isLocked: isUnavailable,
+      onPress: () => handleBuyItem(item),
+      disabled: isProcessing,
+      accessibilityLabel: isUnavailable
+        ? `${item.name}, purchases unavailable`
+        : `Buy ${item.name} for ${amount} ${currency}`,
+      testID: `item-${isUnavailable ? 'unavailable' : 'buy-btn'}-${item.id}`,
+    };
+  };
+
+  const getEquipAvatarAction = (item: ShopItem): ShopAction =>
+    equippedAvatarKey === normalizeAnyAvatarKey(item.avatarKey || item.id)
+      ? 'equipped'
+      : {
+          look: 'equip',
+          text: 'Equip',
+          onPress: () => handleEquipProgressionAvatar(item),
+          accessibilityLabel: `Equip ${item.name}`,
+          testID: `item-equip-btn-${item.id}`,
+        };
+
+  // VIP avatars, coin packs and gem packs are paid with real money
+  const getIapAction = (item: ShopItem): ShopAction => {
+    const productId =
+      item.googlePlayProductId || getIapProductByShopItemId(item.id)?.productId || item.id;
+    const { displayPrice, isSkuActive } = resolveIapItemState(item);
+    const isInactiveSku = iapEnabled && isIapCatalogLoaded && !isSkuActive;
+    const isVip = item.category === 'avatars';
+    const isComingSoon = isInactiveSku || (isVip && !iapEnabled);
+    return {
+      look: isComingSoon || !iapEnabled ? 'locked' : 'buy',
+      text: isComingSoon ? 'Coming Soon' : displayPrice,
+      isBusy: purchasingProductId === productId,
+      onPress: () => handleBuyItem(item),
+      disabled: iapEnabled && (isInactiveSku || Boolean(purchasingProductId) || isRestoringPurchases),
+      accessibilityLabel: isComingSoon
+        ? `${item.name}, coming soon`
+        : iapEnabled
+        ? `Buy ${item.name} for ${displayPrice}`
+        : `${item.name} for ${displayPrice}, payments enabled after launch`,
+      testID: `item-${isComingSoon && isVip ? 'coming-soon' : 'iap-btn'}-${item.id}`,
+    };
+  };
+
+  const renderVipAvatar = (item: ShopItem) => {
+    const isUnlocked = isVipAvatarUnlocked(unlockedAvatars, (item.avatarKey || item.id) as VipAvatarKey);
+    return (
+      <ShopItemCard
+        key={item.id}
+        item={item}
+        width={twoColumns}
+        avatarSize={86}
+        description={isUnlocked ? undefined : item.description}
+        action={isUnlocked ? getEquipAvatarAction(item) : getIapAction(item)}
+      />
+    );
+  };
+
+  const renderLevelAvatar = (item: ShopItem) => {
+    const isUnlocked = isAvatarUnlocked(unlockedAvatars, item.avatarKey || item.id);
+    const reqLevel = item.requiredLevel ?? 1;
+    const coinCost = item.price.amount;
+    const gemCost = item.gemCost ?? 0;
+    const isLevelLocked = currentLevel < reqLevel;
+    const canAfford = currentCoins >= coinCost && currentGems >= gemCost;
+    const price = `${coinCost} coins${gemCost > 0 ? ` and ${gemCost} gems` : ''}`;
+    const costStyle = [styles.costText, !isLevelLocked && !canAfford && styles.costTextShort];
+    const action: ShopAction = isUnlocked
+      ? getEquipAvatarAction(item)
+      : {
+          look: isLevelLocked ? 'locked' : canAfford ? 'buy' : 'short',
+          text: isLevelLocked ? `Lv. ${reqLevel}` : 'Unlock',
+          isLocked: isLevelLocked,
+          onPress: () => handleBuyItem(item),
+          disabled: !isLevelLocked && isProcessing,
+          accessibilityLabel: isLevelLocked
+            ? `${item.name} locked until Level ${reqLevel}, costs ${price}`
+            : `Unlock ${item.name} for ${price}`,
+          testID: `item-${isLevelLocked ? 'level-locked' : 'buy-btn'}-${item.id}`,
+        };
+    return (
+      <ShopItemCard
+        key={item.id}
+        item={item}
+        width={threeColumns}
+        isDimmed={!isUnlocked && isLevelLocked}
+        action={action}
+      >
+        <View style={styles.cost}>
+          {isUnlocked && <Text style={styles.ownedText}>Yours</Text>}
+          {!isUnlocked && (
+            <>
+              <Image source={COIN} fadeDuration={0} style={styles.costIcon} />
+              <Text style={costStyle}>{formatBalance(coinCost)}</Text>
+              {gemCost > 0 && (
+                <>
+                  <Image source={GEM} fadeDuration={0} style={[styles.costIcon, styles.costIconGem]} />
+                  <Text style={costStyle}>{gemCost}</Text>
+                </>
+              )}
+            </>
+          )}
+        </View>
+      </ShopItemCard>
+    );
+  };
+
+  // The packs are listed from small to large, and the largest gives the most for its price
+  const renderPack = (item: ShopItem, index: number, packs: ShopItem[]) => (
+    <ShopItemCard
+      key={item.id}
+      item={item}
+      width={threeColumns}
+      packSize={Math.min(2, index) as PackSize}
+      tag={index === packs.length - 1 ? 'BEST VALUE' : undefined}
+      action={getIapAction(item)}
+    />
+  );
+
+  const cardBacks = shopService.getItemsByCategory('card_backs');
+  const avatars = shopService.getItemsByCategory('avatars');
+  const packs = shopService.getItemsByCategory('currency');
+
+  const pageContent: Record<ShopCategory, ReactNode> = {
+    card_backs: (
+      <Page>
+        <View style={styles.grid}>
+          {cardBacks.map((item) => (
+            <ShopItemCard
+              key={item.id}
+              item={item}
+              width={twoColumns}
+              description={item.description}
+              action={getItemAction(item)}
+            />
+          ))}
+        </View>
+      </Page>
+    ),
+    avatars: (
+      <Page>
+        <SectionTitle title="VIP avatars" badge={iapEnabled ? 'One payment' : 'Coming soon'} color="#A16207" />
+        <View style={styles.grid}>
+          {avatars.filter((item) => item.unlockType === 'iap').map(renderVipAvatar)}
+        </View>
+        {iapEnabled && (
+          <View style={styles.forever}>
+            <Ionicons name="shield-checkmark" size={24} color="#1B7F40" />
+            <Text style={styles.foreverText}>
+              Bought avatars stay yours, also on a new phone with the same Google Play account.
+            </Text>
+            <ArcadePressable
+              onPress={handleRestorePurchases}
+              disabled={isRestoringPurchases || Boolean(purchasingProductId)}
+              inScrollView
+              hitSlop={8}
+              style={styles.restore}
+              accessibilityRole="button"
+              accessibilityLabel="Restore Purchases"
+              testID="shop-restore-purchases-btn"
+            >
+              {isRestoringPurchases ? (
+                <ActivityIndicator size="small" color={COMIC_NAVY} />
+              ) : (
+                <Text style={styles.restoreText}>Restore</Text>
+              )}
+            </ArcadePressable>
+          </View>
+        )}
+        <SectionTitle title="Level avatars" badge={`You are level ${currentLevel}`} color="#8B46D6" />
+        <View style={styles.grid}>
+          {avatars.filter((item) => item.unlockType === 'level_coins').map(renderLevelAvatar)}
+        </View>
+      </Page>
+    ),
+    emotes: (
+      <Page>
+        <View style={styles.grid}>
+          {shopService.getItemsByCategory('emotes').map((item) => (
+            <ShopItemCard key={item.id} item={item} width={threeColumns} action={getItemAction(item)} />
+          ))}
+        </View>
+      </Page>
+    ),
+    currency: (
+      <Page
+        ref={itemsScrollRef}
+        onScrollBeginDrag={() => {
+          isHoldingGemPacks.current = false;
+        }}
+      >
+        <View style={styles.notice}>
+          <Ionicons name={iapEnabled ? 'shield-checkmark' : 'time'} size={20} color="#1B7F40" />
+          <Text style={styles.noticeText}>
+            {iapEnabled
+              ? 'Secure payment with Google Play. You get your coins and gems right away.'
+              : 'Coming soon: buying opens on Google Play after launch.'}
+          </Text>
+        </View>
+        <SectionTitle title="Coin packs" />
+        <View style={styles.grid}>{packs.filter((item) => item.packType === 'coins').map(renderPack)}</View>
+        <SectionTitle
+          title="Gem packs"
+          onLayout={({ nativeEvent }) => {
+            gemPacksY.current = nativeEvent.layout.y;
+            showGemPacks();
+          }}
+        />
+        <View style={styles.grid}>{packs.filter((item) => item.packType === 'gems').map(renderPack)}</View>
+      </Page>
+    ),
+  };
+
+  const pages: ModalPage[] = SHOP_CATEGORIES.map(({ key, label }) => {
+    const { tab, color, icon } = TABS[key];
+    return {
+      key,
+      tab,
+      accessibilityLabel: label,
+      color,
+      renderIcon: (iconColor) => <Ionicons name={icon} size={14} color={iconColor} />,
+      content: pageContent[key],
+    };
+  });
+
+  const adButton = (
+    <ComicButton
+      width={layout.pageWidth - PAGE_PADDING * 2}
+      height={50}
+      radius={16}
+      faceColor={adCooldown.canWatch ? '#FFC629' : '#E6DBC5'}
+      lipColor={adCooldown.canWatch ? '#D99400' : '#C9BB9C'}
+      onPress={handleWatchRewardedAd}
+      disabled={isWatchingAd}
+      accessibilityLabel={`Watch Ad for +${REWARDED_AD_COIN_PAYOUT} Coins`}
+      testID="shop-watch-ad-btn"
+    >
+      <View style={styles.ad}>
+        <Ionicons name="play-circle" size={30} color={COMIC_NAVY} />
+        <View style={styles.adTexts}>
+          <Text style={styles.adTitle} numberOfLines={1}>
+            Free coins
+          </Text>
+          <Text style={styles.adSubtitle} numberOfLines={1}>
+            {isWatchingAd
+              ? 'Loading ad...'
+              : adCooldown.canWatch
+              ? 'Watch a short video'
+              : 'No more ads available for today'}
+          </Text>
+        </View>
+        {isWatchingAd ? (
+          <ActivityIndicator size="small" color={COMIC_NAVY} />
+        ) : (
+          adCooldown.canWatch && (
+            <View style={styles.adReward}>
+              <Image source={COIN} fadeDuration={0} style={styles.adRewardIcon} />
+              <Text style={styles.adRewardText}>+{REWARDED_AD_COIN_PAYOUT}</Text>
+            </View>
+          )
+        )}
+      </View>
+    </ComicButton>
+  );
 
   return (
-    <Modal
-      transparent
-      animationType="fade"
+    <PagedModal
       visible={visible}
-      onRequestClose={handleClose}
-      statusBarTranslucent
-      navigationBarTranslucent
-    >
-      <View style={styles.backdrop}>
-        <PopInView style={styles.shopCard}>
-          {/* Header Row */}
-          <View style={styles.headerRow}>
-            <View style={styles.headerTitleRow}>
-              <Ionicons name="bag-handle" size={20} color="#0F172A" />
-              <Text style={styles.headerTitle}>RIVAL SHOP</Text>
-            </View>
-
-            {/* Currency Pill Cluster */}
-            <View style={styles.currencyHeaderCluster}>
-              <View style={styles.headerCoinPill}>
-                <Text style={styles.currencyIcon}>🪙</Text>
-                <Text style={styles.headerCoinText}>
-                  {(profile?.coins ?? 250).toLocaleString()}
-                </Text>
-              </View>
-              <View style={styles.headerGemPill}>
-                <Text style={styles.currencyIcon}>💎</Text>
-                <Text style={styles.headerGemText}>
-                  {(profile?.gems ?? 10).toLocaleString()}
-                </Text>
-              </View>
-
-              {/* Close Button */}
-              <TouchableOpacity
-                onPress={handleClose}
-                style={styles.closeBtn}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Close Shop"
-              >
-                <Ionicons name="close" size={16} color="#475569" />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Toast Notification Banner */}
+      onClose={onClose}
+      layout={layout}
+      title="STORE"
+      art={CART}
+      pages={pages}
+      initialPage={SHOP_CATEGORIES.findIndex(({ key }) => key === initialCategory) + 1}
+      headerAction={
+        <>
+          <Balance type="coins" amount={currentCoins} />
+          <Balance type="gems" amount={currentGems} />
+        </>
+      }
+      footer={adButton}
+      testIDPrefix="shop"
+      overlay={
+        <>
           {toastMessage && (
-            <Animated.View style={[styles.toastBanner, { opacity: toastFadeAnim }]}>
+            <Animated.View
+              style={[styles.toast, { opacity: toastFadeAnim }]}
+              pointerEvents="none"
+              accessibilityLiveRegion="polite"
+            >
               <Text style={styles.toastText}>{toastMessage}</Text>
             </Animated.View>
           )}
-
-          {/* Category Selection Row */}
-          <View style={styles.categoryRowWrapper}>
-            <ScrollView
-              ref={categoryRowRef}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoryScrollContent}
-              onContentSizeChange={() => {
-                // Coins & Gems is the last tab, out of view on phones
-                if (initialCategory === 'currency') {
-                  categoryRowRef.current?.scrollToEnd({ animated: false });
-                }
-              }}
-            >
-              {SHOP_CATEGORIES.map((cat) => {
-                const isActive = cat.key === selectedCategory;
-                return (
-                  <TouchableOpacity
-                    key={cat.key}
-                    onPress={() => handleSelectCategory(cat.key)}
-                    activeOpacity={0.8}
-                    style={[
-                      styles.categoryBox,
-                      isActive ? styles.categoryBoxActive : styles.categoryBoxInactive,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={cat.label}
-                    testID={`shop-category-${cat.key}`}
-                  >
-                    {cat.key === 'card_backs' ? (
-                      <StatIcon
-                        name="cards"
-                        size={15}
-                        framed={false}
-                        color={isActive ? '#FFFFFF' : '#2563EB'}
-                      />
-                    ) : cat.key === 'avatars' ? (
-                      <Ionicons
-                        name="person"
-                        size={15}
-                        color={isActive ? '#FFFFFF' : '#7C3AED'}
-                      />
-                    ) : cat.key === 'emotes' ? (
-                      <Ionicons
-                        name="chatbubble-ellipses"
-                        size={15}
-                        color={isActive ? '#FFFFFF' : '#EA580C'}
-                      />
-                    ) : (
-                      <Text style={styles.categoryIcon}>🪙</Text>
-                    )}
-                    <Text
-                      style={[
-                        styles.categoryLabel,
-                        isActive ? styles.categoryLabelActive : styles.categoryLabelInactive,
-                      ]}
-                    >
-                      {cat.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          {/* Non-Intrusive Rewarded Ad Banner (+100 Coins, max 5/day) */}
-          <TactileButton
-            onPress={handleWatchRewardedAd}
-            disabled={isWatchingAd}
-            style={[
-              styles.rewardedAdBanner,
-              !adCooldown.canWatch && styles.rewardedAdBannerCooldown,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={`Watch Ad for +${REWARDED_AD_COIN_PAYOUT} Coins`}
-            testID="shop-watch-ad-btn"
-          >
-            <View style={styles.rewardedAdLeft}>
-              <Ionicons name="play-circle" size={24} color="#F59E0B" />
-              <View style={styles.rewardedAdTextCol}>
-                <Text style={styles.rewardedAdTitle} numberOfLines={1}>
-                  Watch Ad for +{REWARDED_AD_COIN_PAYOUT} Coins
-                </Text>
-                <Text style={styles.rewardedAdSub} numberOfLines={1}>
-                  {isWatchingAd
-                    ? 'Loading ad...'
-                    : adCooldown.canWatch
-                    ? 'Free Coins • Watch a short video'
-                    : 'No more ads available for today'}
-                </Text>
-              </View>
-            </View>
-            <View
-              style={[
-                styles.rewardedAdActionPill,
-                !adCooldown.canWatch && styles.rewardedAdActionPillCooldown,
-              ]}
-            >
-              {isWatchingAd ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                  <Text style={styles.rewardedAdActionText}>Loading ad...</Text>
-                </View>
-              ) : (
-                <Text style={styles.rewardedAdActionText}>
-                  {adCooldown.canWatch ? '🪙 +100' : 'DONE'}
-                </Text>
-              )}
-            </View>
-          </TactileButton>
-
-          {/* Store Items Scroll Container */}
-          <ScrollView
-            ref={itemsScrollRef}
-            onScrollBeginDrag={() => {
-              isHoldingGemPacks.current = false;
-            }}
-            style={styles.itemsScrollContainer}
-            contentContainerStyle={styles.itemsScrollWrap}
-            showsVerticalScrollIndicator={false}
-          >
-            {selectedCategory === 'avatars' ? (
-              <>
-                {/* VIP Real-Money Store Exclusives */}
-                <View style={styles.sectionHeaderRow}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <StatIcon name="crown" size={14} badgeSize={22} />
-                    <Text style={styles.sectionHeaderTitle}>VIP STORE EXCLUSIVES</Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.vipSeasonPill,
-                      iapEnabled && styles.vipSeasonPillLive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.vipSeasonPillText,
-                        iapEnabled && styles.vipSeasonPillLiveText,
-                      ]}
-                    >
-                      {iapEnabled ? 'GOOGLE PLAY LIVE' : 'COMING SOON • v1.2.0'}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.itemsGridContent}>
-                  {vipAvatarItems.map((item) => {
-                    const vipKey = (item.avatarKey || item.id) as VipAvatarKey;
-                    const productDef = getIapProductByShopItemId(item.id);
-                    const productId = item.googlePlayProductId || productDef?.productId || item.id;
-                    const isVipUnlocked = isVipAvatarUnlocked(unlockedAvatars, vipKey);
-                    const isVipEquipped = isVipUnlocked && equippedAvatarKey === vipKey;
-                    const isItemPurchasing = purchasingProductId === productId;
-                    const { displayPrice, isSkuActive } = resolveIapItemState(item);
-                    const canBuyVip = iapEnabled && (!isIapCatalogLoaded || isSkuActive);
-
-                    return (
-                      <View
-                        key={item.id}
-                        style={[styles.itemCard, styles.vipItemCard]}
-                        testID={`shop-item-${item.id}`}
-                      >
-                        <View style={styles.vipCrownTag}>
-                          <Text style={styles.vipCrownTagText}>VIP EXCLUSIVE</Text>
-                        </View>
-
-                        <ItemPreviewBox item={item} />
-
-                        <Text style={styles.itemTitle} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        {!isVipUnlocked && item.description ? (
-                          <Text style={styles.itemDescription} numberOfLines={2}>
-                            {item.description}
-                          </Text>
-                        ) : null}
-
-                        <View style={styles.itemActionWrapper}>
-                          {isVipEquipped ? (
-                            <View
-                              style={[styles.equippedBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
-                              testID={`item-equipped-${item.id}`}
-                            >
-                              <Ionicons name="checkmark-circle" size={13} color="#15803D" />
-                              <Text style={styles.equippedBadgeText}>EQUIPPED</Text>
-                            </View>
-                          ) : isVipUnlocked ? (
-                            <TactileButton
-                              onPress={() => handleEquipProgressionAvatar(item)}
-                              style={styles.equipBtn}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Equip ${item.name}`}
-                              testID={`item-equip-btn-${item.id}`}
-                            >
-                              <Text style={styles.equipBtnText}>EQUIP</Text>
-                            </TactileButton>
-                          ) : canBuyVip ? (
-                            <TactileButton
-                              onPress={() => handleBuyItem(item)}
-                              disabled={Boolean(purchasingProductId) || isRestoringPurchases}
-                              style={styles.vipBuyBtn}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Buy ${item.name} for ${displayPrice}`}
-                              testID={`item-iap-btn-${item.id}`}
-                            >
-                              {isItemPurchasing ? (
-                                <ActivityIndicator size="small" color="#FFFFFF" />
-                              ) : (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
-                                  <StatIcon name="crown" size={13} framed={false} color="#FDE047" />
-                                  <Text style={styles.vipBuyBtnText}>{displayPrice}</Text>
-                                </View>
-                              )}
-                            </TactileButton>
-                          ) : (
-                            <TactileButton
-                              onPress={() => handleBuyItem(item)}
-                              disabled={iapEnabled && isIapCatalogLoaded && !isSkuActive}
-                              style={[
-                                styles.comingSoonBtn,
-                                iapEnabled && isIapCatalogLoaded && !isSkuActive && styles.disabledBtn,
-                              ]}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${item.name} Coming Soon VIP Exclusive`}
-                              testID={`item-coming-soon-${item.id}`}
-                            >
-                              <Text style={styles.comingSoonBtnText}>COMING SOON</Text>
-                            </TactileButton>
-                          )}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-
-                {/* Level + Coin Unlockable Avatars (Excludes Guest Fox & Guest Bot starters) */}
-                <View style={[styles.sectionHeaderRow, { marginTop: 10 }]}>
-                  <Text style={styles.sectionHeaderTitle}>🪙 LEVEL + COIN / GEM AVATARS</Text>
-                  <View style={styles.levelHeaderPill}>
-                    <Text style={styles.levelHeaderPillText}>LVL {currentLevel} / 40</Text>
-                  </View>
-                </View>
-
-                <View style={styles.itemsGridContent}>
-                  {progressionAvatarItems.map((item) => {
-                    const key = item.avatarKey || item.id;
-                    const isUnlocked = isAvatarUnlocked(unlockedAvatars, key);
-                    const isEquipped = isUnlocked && equippedAvatarKey === key;
-                    const reqLevel = item.requiredLevel ?? 1;
-                    const gemCost = item.gemCost ?? 0;
-                    const isLevelLocked = !isUnlocked && currentLevel < reqLevel;
-                    const canAfford =
-                      currentCoins >= item.price.amount && currentGems >= gemCost;
-
-                    return (
-                      <View key={item.id} style={styles.itemCard} testID={`shop-item-${item.id}`}>
-                        <View style={styles.itemCardShine} pointerEvents="none" />
-                        <ItemPreviewBox item={item} />
-
-                        <Text style={styles.itemTitle} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        {!isUnlocked && (
-                          <Text style={styles.itemDescription} numberOfLines={2}>
-                            {isLevelLocked
-                              ? `Reach Level ${reqLevel} to unlock`
-                              : item.description}
-                          </Text>
-                        )}
-
-                        <View style={styles.itemActionWrapper}>
-                          {isEquipped ? (
-                            <View
-                              style={[styles.equippedBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
-                              testID={`item-equipped-${item.id}`}
-                            >
-                              <Ionicons name="checkmark-circle" size={13} color="#15803D" />
-                              <Text style={styles.equippedBadgeText}>EQUIPPED</Text>
-                            </View>
-                          ) : isUnlocked ? (
-                            <TactileButton
-                              onPress={() => handleEquipProgressionAvatar(item)}
-                              style={styles.equipBtn}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Equip ${item.name}`}
-                              testID={`item-equip-btn-${item.id}`}
-                            >
-                              <Text style={styles.equipBtnText}>EQUIP</Text>
-                            </TactileButton>
-                          ) : isLevelLocked ? (
-                            <TactileButton
-                              onPress={() => handleBuyItem(item)}
-                              style={styles.unavailableBadge}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${item.name} locked until Level ${reqLevel}`}
-                              testID={`item-level-locked-${item.id}`}
-                            >
-                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                                <Ionicons name="lock-closed" size={11} color="#475569" />
-                                <Text style={styles.unavailableBadgeText}>{`LV. ${reqLevel}`}</Text>
-                              </View>
-                            </TactileButton>
-                          ) : (
-                            <TactileButton
-                              onPress={() => handleBuyItem(item)}
-                              disabled={isProcessing}
-                              style={[
-                                styles.buyBtn,
-                                canAfford ? styles.buyBtnCoin : styles.buyBtnInsufficient,
-                              ]}
-                              accessibilityRole="button"
-                              accessibilityLabel={
-                                gemCost > 0
-                                  ? `Unlock ${item.name} for ${item.price.amount} coins and ${gemCost} gems`
-                                  : `Unlock ${item.name} for ${item.price.amount} coins`
-                              }
-                              testID={`item-buy-btn-${item.id}`}
-                            >
-                              <View style={styles.dualCostRow}>
-                                <Text style={styles.buyBtnPrice}>
-                                  🪙 {item.price.amount.toLocaleString()}
-                                </Text>
-                                {gemCost > 0 && (
-                                  <View style={styles.dualGemBadge}>
-                                    <Text style={styles.dualGemText}>💎 {gemCost}</Text>
-                                  </View>
-                                )}
-                              </View>
-                            </TactileButton>
-                          )}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              </>
-            ) : selectedCategory === 'currency' ? (
-              <>
-                <View
-                  style={[
-                    styles.treasuryNoticeBanner,
-                    iapEnabled && styles.treasuryLiveBanner,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.treasuryNoticeTitle,
-                      iapEnabled && styles.treasuryLiveTitle,
-                    ]}
-                  >
-                    {iapEnabled
-                      ? 'SECURED BY GOOGLE PLAY BILLING'
-                      : 'GOOGLE PLAY BILLING • COMING SOON (v1.2.0)'}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.treasuryNoticeSubtitle,
-                      iapEnabled && styles.treasuryLiveSubtitle,
-                    ]}
-                  >
-                    {iapEnabled
-                      ? 'Coins & Gems credit immediately to your profile and cloud save.'
-                      : 'Payments enabled after launch. Preview upcoming Coin & Gem bundles below.'}
-                  </Text>
-                </View>
-
-                {/* Coin Packs Section */}
-                <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeaderTitle}>🪙 COIN PACKS</Text>
-                  <View style={[styles.vipSeasonPill, iapEnabled && styles.vipSeasonPillLive]}>
-                    <Text
-                      style={[
-                        styles.vipSeasonPillText,
-                        iapEnabled && styles.vipSeasonPillLiveText,
-                      ]}
-                    >
-                      {iapEnabled ? 'INSTANT CREDIT' : 'COMING SOON'}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.itemsGridContent}>
-                  {coinPackItems.map((item) => {
-                    const productDef = getIapProductByShopItemId(item.id);
-                    const productId = item.googlePlayProductId || productDef?.productId || item.id;
-                    const isItemPurchasing = purchasingProductId === productId;
-                    const { displayPrice, isSkuActive } = resolveIapItemState(item);
-                    const isInactiveSku = iapEnabled && isIapCatalogLoaded && !isSkuActive;
-
-                    return (
-                      <View
-                        key={item.id}
-                        style={[styles.itemCard, styles.coinPackCard]}
-                        testID={`shop-item-${item.id}`}
-                      >
-                        <View style={styles.comingSoonTag}>
-                          <Text style={styles.comingSoonTagText}>
-                            {iapEnabled && !isInactiveSku ? 'COIN PACK' : 'COMING SOON'}
-                          </Text>
-                        </View>
-
-                        <ItemPreviewBox item={item} />
-
-                        <Text style={styles.itemTitle} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        {item.description ? (
-                          <Text style={styles.itemDescription} numberOfLines={2}>
-                            {item.description}
-                          </Text>
-                        ) : null}
-
-                        <View style={styles.itemActionWrapper}>
-                          <TactileButton
-                            onPress={() => handleBuyItem(item)}
-                            disabled={
-                              iapEnabled &&
-                              (isInactiveSku || Boolean(purchasingProductId) || isRestoringPurchases)
-                            }
-                            style={[styles.usdPriceBtn, isInactiveSku && styles.disabledBtn]}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                              iapEnabled
-                                ? isInactiveSku
-                                  ? `${item.name} Coming Soon`
-                                  : `Buy ${item.name} for ${displayPrice}`
-                                : `${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`
-                            }
-                            testID={`item-iap-btn-${item.id}`}
-                          >
-                            {isItemPurchasing ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : (
-                              <Text style={styles.usdPriceBtnText}>
-                                {iapEnabled
-                                  ? displayPrice
-                                  : item.usdPrice || `$${item.price.amount.toFixed(2)} USD`}
-                              </Text>
-                            )}
-                          </TactileButton>
-                          {!iapEnabled && (
-                            <Text style={styles.paymentsLaunchCaption}>
-                              Payments enabled after launch
-                            </Text>
-                          )}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-
-                {/* Gem Packs Section */}
-                <View
-                  style={[styles.sectionHeaderRow, { marginTop: 10 }]}
-                  onLayout={({ nativeEvent }) => {
-                    gemPacksY.current = nativeEvent.layout.y;
-                    showGemPacks();
-                  }}
-                >
-                  <Text style={styles.sectionHeaderTitle}>💎 GEM PACKS</Text>
-                  <View style={styles.gemPackHeaderPill}>
-                    <Text style={styles.gemPackHeaderPillText}>
-                      {iapEnabled ? 'INSTANT CREDIT' : 'v1.2.0'}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.itemsGridContent}>
-                  {gemPackItems.map((item) => {
-                    const productDef = getIapProductByShopItemId(item.id);
-                    const productId = item.googlePlayProductId || productDef?.productId || item.id;
-                    const isItemPurchasing = purchasingProductId === productId;
-                    const { displayPrice, isSkuActive } = resolveIapItemState(item);
-                    const isInactiveSku = iapEnabled && isIapCatalogLoaded && !isSkuActive;
-
-                    return (
-                      <View
-                        key={item.id}
-                        style={[styles.itemCard, styles.gemPackCard]}
-                        testID={`shop-item-${item.id}`}
-                      >
-                        <View style={styles.comingSoonTagGem}>
-                          <Text style={styles.comingSoonTagGemText}>
-                            {iapEnabled && !isInactiveSku ? 'GEM PACK' : 'COMING SOON'}
-                          </Text>
-                        </View>
-
-                        <ItemPreviewBox item={item} />
-
-                        <Text style={styles.itemTitle} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        {item.description ? (
-                          <Text style={styles.itemDescription} numberOfLines={2}>
-                            {item.description}
-                          </Text>
-                        ) : null}
-
-                        <View style={styles.itemActionWrapper}>
-                          <TactileButton
-                            onPress={() => handleBuyItem(item)}
-                            disabled={
-                              iapEnabled &&
-                              (isInactiveSku || Boolean(purchasingProductId) || isRestoringPurchases)
-                            }
-                            style={[styles.usdPriceBtnGem, isInactiveSku && styles.disabledBtn]}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                              iapEnabled
-                                ? isInactiveSku
-                                  ? `${item.name} Coming Soon`
-                                  : `Buy ${item.name} for ${displayPrice}`
-                                : `${item.name} for ${item.usdPrice || '$0.99 USD'}, payments enabled after launch`
-                            }
-                            testID={`item-iap-btn-${item.id}`}
-                          >
-                            {isItemPurchasing ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : (
-                              <Text style={styles.usdPriceBtnText}>
-                                {iapEnabled
-                                  ? displayPrice
-                                  : item.usdPrice || `$${item.price.amount.toFixed(2)} USD`}
-                              </Text>
-                            )}
-                          </TactileButton>
-                          {!iapEnabled && (
-                            <Text style={styles.paymentsLaunchCaption}>
-                              Payments enabled after launch
-                            </Text>
-                          )}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              </>
-            ) : (
-              <View style={styles.itemsGridContent}>
-                {categoryItems.map((item) => {
-                  const isOwned = inventory.ownedItemIds.includes(item.id);
-                  const isEquipped = inventory.equippedItems[item.category] === item.id;
-
-                  return (
-                    <View key={item.id} style={styles.itemCard} testID={`shop-item-${item.id}`}>
-                      {/* Glossy top shine highlight */}
-                      <View style={styles.itemCardShine} pointerEvents="none" />
-
-                      {/* Item Preview Box */}
-                      <ItemPreviewBox item={item} />
-
-                      {/* Title & Description */}
-                      <Text style={styles.itemTitle} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      {item.description ? (
-                        <Text style={styles.itemDescription} numberOfLines={2}>
-                          {item.description}
-                        </Text>
-                      ) : null}
-
-                      {/* Dynamic Action Button */}
-                      <View style={styles.itemActionWrapper}>
-                        {isEquipped ? (
-                          <View
-                            style={[styles.equippedBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
-                            testID={`item-equipped-${item.id}`}
-                          >
-                            <Ionicons name="checkmark-circle" size={13} color="#15803D" />
-                            <Text style={styles.equippedBadgeText}>EQUIPPED</Text>
-                          </View>
-                        ) : isOwned ? (
-                          <TactileButton
-                            onPress={() => handleEquipItem(item)}
-                            style={styles.equipBtn}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Equip ${item.name}`}
-                            testID={`item-equip-btn-${item.id}`}
-                          >
-                            <Text style={styles.equipBtnText}>EQUIP</Text>
-                          </TactileButton>
-                        ) : item.purchasesUnavailable || item.isLocked ? (
-                          <View style={styles.lockedItemCol}>
-                            <Text style={styles.pricePlaceholderText}>
-                              {item.price.currency === 'gems' ? '💎' : '🪙'}{' '}
-                              {item.price.amount.toLocaleString()}
-                            </Text>
-                            <TactileButton
-                              onPress={() => handleBuyItem(item)}
-                              style={styles.unavailableBadge}
-                              accessibilityRole="button"
-                              accessibilityLabel="Purchases Unavailable"
-                              testID={`item-unavailable-${item.id}`}
-                            >
-                              <Text style={styles.unavailableBadgeText}>UNAVAILABLE</Text>
-                            </TactileButton>
-                          </View>
-                        ) : (
-                          <TactileButton
-                            onPress={() => handleBuyItem(item)}
-                            disabled={isProcessing}
-                            style={[
-                              styles.buyBtn,
-                              item.price.currency === 'gems' ? styles.buyBtnGem : styles.buyBtnCoin,
-                            ]}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Buy ${item.name} for ${item.price.amount} ${item.price.currency}`}
-                            testID={`item-buy-btn-${item.id}`}
-                          >
-                            <Text style={styles.buyBtnPrice}>
-                              {item.price.currency === 'gems' ? '💎' : '🪙'}{' '}
-                              {item.price.amount.toLocaleString()}
-                            </Text>
-                          </TactileButton>
-                        )}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </ScrollView>
-
-          {/* Store Footer: Restore Purchases (shown cleanly when IAP billing is configured) */}
-          {iapEnabled && (
-            <View style={styles.shopFooterRow}>
-              <TactileButton
-                onPress={handleRestorePurchases}
-                disabled={isRestoringPurchases || Boolean(purchasingProductId)}
-                style={styles.restorePurchasesBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Restore Purchases"
-                testID="shop-restore-purchases-btn"
-              >
-                {isRestoringPurchases ? (
-                  <ActivityIndicator size="small" color="#4338CA" />
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Ionicons name="refresh" size={14} color="#4338CA" />
-                    <Text style={styles.restorePurchasesText}>Restore Purchases</Text>
-                  </View>
-                )}
-              </TactileButton>
-            </View>
-          )}
-
-          {/* Purchase Success Celebration Overlay */}
           {celebration && (
-            <View style={styles.celebrationOverlay} testID="shop-purchase-celebration">
-              <ModalConfettiBurst active={Boolean(celebration)} />
-              <View style={styles.celebrationCard}>
+            <View style={styles.celebrationBackdrop} accessibilityViewIsModal testID="shop-purchase-celebration">
+              <ModalConfettiBurst active />
+              <View style={styles.celebration}>
                 <View style={styles.celebrationBadge}>
                   <Text style={styles.celebrationBadgeText}>{celebration.badgeText}</Text>
                 </View>
                 {celebration.unlockedAvatarId ? (
-                  <AvatarIcon
-                    avatarId={celebration.unlockedAvatarId}
-                    size={84}
-                    style={{ marginVertical: 10 }}
-                  />
+                  <AvatarIcon avatarId={celebration.unlockedAvatarId} size={104} borderWidth={3} />
                 ) : (
-                  <View style={{ marginVertical: 10 }}>
-                    {celebration.celebrationKind === 'crown' ? (
-                      <StatIcon name="crown" size={44} framed={false} />
-                    ) : celebration.celebrationKind === 'gems' ? (
-                      <Text style={{ fontSize: 44 }}>💎</Text>
-                    ) : celebration.celebrationKind === 'restore' ? (
-                      <Ionicons name="sparkles" size={44} color="#7C3AED" />
-                    ) : (
-                      <Text style={{ fontSize: 44 }}>🪙</Text>
-                    )}
-                  </View>
+                  <Image
+                    source={celebration.celebrationKind === 'gems' ? GEM : COIN}
+                    fadeDuration={0}
+                    style={styles.celebrationArt}
+                  />
                 )}
                 <Text style={styles.celebrationTitle}>{celebration.title}</Text>
                 <Text style={styles.celebrationSubtitle}>{celebration.subtitle}</Text>
-                <TactileButton
+                <ComicButton
+                  width={170}
+                  height={48}
+                  radius={16}
+                  faceColor="#22B45A"
+                  lipColor="#15803D"
                   onPress={() => setCelebration(null)}
-                  style={styles.celebrationDoneBtn}
-                  accessibilityRole="button"
                   accessibilityLabel="Awesome"
                   testID="shop-celebration-done-btn"
                 >
-                  <Text style={styles.celebrationDoneBtnText}>AWESOME!</Text>
-                </TactileButton>
+                  <View style={styles.celebrationButton}>
+                    <Text style={styles.celebrationButtonText}>Awesome!</Text>
+                  </View>
+                </ComicButton>
               </View>
             </View>
           )}
-        </PopInView>
-      </View>
-    </Modal>
-  );
-};
-
-// Item Preview Thumbnail based on Category
-const ItemPreviewBox: React.FC<{ item: ShopItem }> = ({ item }) => {
-  const { previewStyle, category } = item;
-  const imageSource = item.image || getShopItemImageSource(item.id);
-
-  if (category === 'avatars') {
-    const knownAvatarKey = normalizeAnyAvatarKey(item.avatarKey || item.id);
-    if (knownAvatarKey) {
-      return (
-        <AvatarIcon
-          avatarId={knownAvatarKey}
-          size={72}
-          style={{ marginBottom: 8 }}
-        />
-      );
-    }
-    return (
-      <View
-        style={[
-          styles.previewAvatarCircle,
-          {
-            backgroundColor: previewStyle.primaryColor,
-            borderColor: previewStyle.borderColor || '#0F1142',
-          },
-        ]}
-      >
-        <Ionicons name="person" size={26} color="#FFFFFF" />
-      </View>
-    );
-  }
-
-  if (category === 'card_backs') {
-    if (imageSource) {
-      return (
-        <View style={styles.previewCardBackImageFrame}>
-          <Image
-            source={imageSource}
-            style={styles.previewArtworkImage}
-            resizeMode="contain"
-            accessibilityLabel={`${item.name} card back preview`}
-          />
-        </View>
-      );
-    }
-
-    return (
-      <View
-        style={[
-          styles.previewCardBack,
-          {
-            backgroundColor: previewStyle.primaryColor,
-            borderColor: previewStyle.borderColor || '#CBD5E1',
-          },
-        ]}
-      >
-        <View style={styles.previewCardInner}>
-          <StatIcon name="cards" size={22} framed={false} color="#FFFFFF" />
-        </View>
-      </View>
-    );
-  }
-
-  if (category === 'currency') {
-    const isGems = item.packType === 'gems';
-    return (
-      <View
-        style={[
-          styles.previewCurrencyBox,
-          {
-            backgroundColor: previewStyle.primaryColor,
-            borderColor: previewStyle.borderColor || (isGems ? '#0284C7' : '#D97706'),
-          },
-        ]}
-      >
-        <Text style={styles.previewCurrencyEmoji}>{isGems ? '💎' : '🪙'}</Text>
-        <View
-          style={[
-            styles.previewCurrencyAmountPill,
-            { backgroundColor: previewStyle.secondaryColor || (isGems ? '#0284C7' : '#F59E0B') },
-          ]}
-        >
-          <Text style={styles.previewCurrencyAmountText}>
-            {previewStyle.text || item.name}
-          </Text>
-        </View>
-      </View>
-    );
-  }
-
-  // Clean standard emoji + quick-chat bubble styling for Emotes
-  return (
-    <View style={styles.previewEmoteWrapper}>
-      <View
-        style={[
-          styles.previewEmoteBubble,
-          {
-            backgroundColor: previewStyle.primaryColor,
-            borderColor: previewStyle.borderColor || '#1E293B',
-          },
-        ]}
-      >
-        {previewStyle.emoji ? (
-          <Text style={styles.previewEmoteEmoji}>{previewStyle.emoji}</Text>
-        ) : null}
-        <Text style={styles.previewEmoteText} numberOfLines={1}>
-          {previewStyle.text || item.name}
-        </Text>
-      </View>
-      <View
-        style={[
-          styles.previewEmoteTail,
-          {
-            backgroundColor: previewStyle.primaryColor,
-            borderColor: previewStyle.borderColor || '#1E293B',
-          },
-        ]}
-      />
-    </View>
+        </>
+      }
+    />
   );
 };
 
 const styles = StyleSheet.create({
-  backdrop: {
+  balance: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 28,
+    paddingLeft: 4,
+    paddingRight: 8,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
+  },
+  balanceIcon: {
+    width: 18,
+    height: 18,
+    resizeMode: 'contain',
+  },
+  balanceText: {
+    ...FONT_LABEL_HEAVY,
+    fontSize: 13,
+    lineHeight: 16,
+    color: COMIC_NAVY,
+  },
+
+  page: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    paddingHorizontal: PAGE_PADDING,
+  },
+  pageContent: {
+    paddingBottom: 6,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: GAP,
+  },
+  cost: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    height: 16,
+  },
+  costIcon: {
+    width: 14,
+    height: 14,
+    resizeMode: 'contain',
+  },
+  costIconGem: {
+    marginLeft: 3,
+  },
+  costText: {
+    ...FONT_LABEL_HEAVY,
+    fontSize: 12.5,
+    lineHeight: 16,
+    color: '#3B4A6B',
+  },
+  costTextShort: {
+    color: '#C81E1E',
+  },
+  ownedText: {
+    ...FONT_LABEL_HEAVY,
+    fontSize: 12.5,
+    lineHeight: 16,
+    color: '#1B7F40',
+  },
+  forever: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: GAP,
+    padding: 9,
+    borderRadius: 14,
+    backgroundColor: '#E2F5E8',
+  },
+  foreverText: {
+    ...FONT_BODY,
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 15.5,
+    color: '#1F4D31',
+  },
+  restore: {
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
+    minWidth: 72,
+    height: 34,
+    paddingHorizontal: 9,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
   },
-  shopCard: {
-    width: '100%',
-    maxWidth: 400,
-    maxHeight: '90%',
-    backgroundColor: '#FEF6E9', // Warm cream matching design system
-    borderRadius: 24,
-    borderWidth: 3,
-    borderColor: '#E2D9C8',
-    padding: 16,
-    shadowColor: '#1E293B',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.28,
-    shadowRadius: 20,
-    elevation: 8,
+  restoreText: {
+    ...FONT_DISPLAY,
+    fontSize: 13.5,
+    lineHeight: 17,
+    color: COMIC_NAVY,
   },
-  headerRow: {
+  notice: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: 10,
-    borderBottomWidth: 2,
-    borderBottomColor: '#E2D9C8',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 14,
+    backgroundColor: '#E2F5E8',
   },
-  headerTitleRow: {
+  noticeText: {
+    ...FONT_BODY,
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 15.5,
+    color: '#1F4D31',
+  },
+
+  ad: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 9,
+    paddingHorizontal: 12,
   },
-  headerIcon: {
-    fontSize: 18,
+  adTexts: {
+    flex: 1,
   },
-  headerTitle: {
+  adTitle: {
     ...FONT_DISPLAY,
     fontSize: 16,
-    lineHeight: 19.5,
-    color: '#0F172A',
-    letterSpacing: 0.6,
+    lineHeight: 19,
+    color: COMIC_NAVY,
   },
-  currencyHeaderCluster: {
+  adSubtitle: {
+    ...FONT_LABEL,
+    fontSize: 12.5,
+    lineHeight: 15,
+    color: COMIC_NAVY,
+  },
+  adReward: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-  },
-  headerCoinPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1.5,
-    borderBottomWidth: 2.5,
-    borderColor: '#F59E0B',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    gap: 4,
-  },
-  headerCoinText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 11.5,
-    lineHeight: 14,
-    color: '#92400E',
-    fontVariant: ['tabular-nums'],
-  },
-  headerGemPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#E0F2FE',
-    borderWidth: 1.5,
-    borderBottomWidth: 2.5,
-    borderColor: '#38BDF8',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    gap: 4,
-  },
-  headerGemText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 11.5,
-    lineHeight: 14,
-    color: '#0369A1',
-    fontVariant: ['tabular-nums'],
-  },
-  currencyIcon: {
-    fontSize: 11,
-  },
-  closeBtn: {
-    width: 28,
+    gap: 3,
     height: 28,
+    paddingLeft: 4,
+    paddingRight: 9,
     borderRadius: 14,
-    backgroundColor: '#E2D9C8',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 2,
+    backgroundColor: '#FFFFFF',
   },
-  closeBtnText: {
-    fontSize: 13,
-    color: '#475569',
-    fontWeight: '900',
+  adRewardIcon: {
+    width: 20,
+    height: 20,
+    resizeMode: 'contain',
   },
-  toastBanner: {
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    marginTop: 8,
-    alignItems: 'center',
+  adRewardText: {
+    ...FONT_DISPLAY,
+    fontSize: 15,
+    lineHeight: 19,
+    color: COMIC_NAVY,
+  },
+
+  // Just above the button for free coins
+  toast: {
+    position: 'absolute',
+    left: PAGE_PADDING,
+    right: PAGE_PADDING,
+    bottom: 70,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: COMIC_NAVY,
   },
   toastText: {
     ...FONT_LABEL,
-    fontSize: 12,
-    lineHeight: 14.5,
-    color: '#FACC15',
-    textAlign: 'center',
-  },
-  categoryRowWrapper: {
-    marginVertical: 10,
-  },
-  categoryScrollContent: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 2,
-  },
-  categoryBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 16,
-    borderWidth: 2,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    gap: 6,
-  },
-  categoryBoxInactive: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#CBD5E1',
-    borderBottomWidth: 3.5,
-  },
-  categoryBoxActive: {
-    backgroundColor: '#10B981',
-    borderColor: '#059669',
-    borderBottomWidth: 4,
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  categoryIcon: {
-    fontSize: 14,
-  },
-  categoryLabel: {
-    ...FONT_DISPLAY,
-    fontSize: 12,
-    lineHeight: 14.5,
-  },
-  categoryLabelInactive: {
-    color: '#334155',
-  },
-  categoryLabelActive: {
+    fontSize: 13.5,
+    lineHeight: 17,
     color: '#FFFFFF',
-  },
-  rewardedAdBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFBEB',
-    borderWidth: 2,
-    borderBottomWidth: 3.5,
-    borderColor: '#F59E0B',
-    borderRadius: 16,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    marginBottom: 10,
-    gap: 8,
-  },
-  rewardedAdBannerCooldown: {
-    backgroundColor: '#F1F5F9',
-    borderColor: '#CBD5E1',
-  },
-  rewardedAdLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    gap: 8,
-  },
-  rewardedAdIcon: {
-    fontSize: 20,
-  },
-  rewardedAdTextCol: {
-    flex: 1,
-  },
-  rewardedAdTitle: {
-    ...FONT_DISPLAY,
-    fontSize: 12.5,
-    lineHeight: 15,
-    color: '#92400E',
-  },
-  rewardedAdSub: {
-    ...FONT_BODY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#B45309',
-  },
-  rewardedAdActionPill: {
-    backgroundColor: '#10B981',
-    borderBottomWidth: 2.5,
-    borderColor: '#059669',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    minWidth: 66,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rewardedAdActionPillCooldown: {
-    backgroundColor: '#94A3B8',
-    borderColor: '#64748B',
-  },
-  rewardedAdActionText: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
-  },
-  itemsScrollContainer: {
-    maxHeight: 380,
-  },
-  itemsScrollWrap: {
-    paddingBottom: 10,
-  },
-  itemsGridContent: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingBottom: 4,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-    paddingHorizontal: 2,
-  },
-  sectionHeaderTitle: {
-    ...FONT_DISPLAY,
-    fontSize: 11.5,
-    lineHeight: 14,
-    color: '#0F172A',
-    letterSpacing: 0.5,
-  },
-  vipSeasonPill: {
-    backgroundColor: '#EDE9FE',
-    borderWidth: 1.5,
-    borderColor: '#C4B5FD',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  vipSeasonPillText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 9,
-    lineHeight: 11,
-    color: '#5B21B6',
-    letterSpacing: 0.4,
-  },
-  vipSeasonPillLive: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#86EFAC',
-  },
-  vipSeasonPillLiveText: {
-    color: '#15803D',
-  },
-  gemPackHeaderPill: {
-    backgroundColor: '#E0F2FE',
-    borderWidth: 1.5,
-    borderColor: '#7DD3FC',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  gemPackHeaderPillText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 9,
-    lineHeight: 11,
-    color: '#0369A1',
-    letterSpacing: 0.4,
-  },
-  levelHeaderPill: {
-    backgroundColor: '#DCFCE7',
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  levelHeaderPillText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 9.5,
-    lineHeight: 11.5,
-    color: '#15803D',
-  },
-  treasuryNoticeBanner: {
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1.5,
-    borderColor: '#FDE68A',
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 10,
-    alignItems: 'center',
-  },
-  treasuryNoticeTitle: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 10.5,
-    lineHeight: 12.5,
-    color: '#92400E',
-    letterSpacing: 0.4,
     textAlign: 'center',
   },
-  treasuryNoticeSubtitle: {
-    ...FONT_BODY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#B45309',
-    textAlign: 'center',
-    marginTop: 2,
+  celebrationBackdrop: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 14,
+    borderRadius: 23,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(13, 22, 50, 0.72)',
   },
-  treasuryLiveBanner: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#6EE7B7',
-  },
-  treasuryLiveTitle: {
-    color: '#047857',
-  },
-  treasuryLiveSubtitle: {
-    color: '#065F46',
-  },
-  vipBuyBtn: {
+  celebration: {
+    alignItems: 'center',
+    gap: 12,
     width: '100%',
-    backgroundColor: '#4F46E5',
-    borderBottomWidth: 3.5,
-    borderColor: '#3730A3',
-    borderRadius: 14,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#4338CA',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  vipBuyBtnText: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#FDE047',
-    letterSpacing: 0.4,
-  },
-  shopFooterRow: {
-    marginTop: 8,
-    paddingTop: 8,
-    borderTopWidth: 1.5,
-    borderTopColor: '#E2D9C8',
-    alignItems: 'center',
-  },
-  restorePurchasesBtn: {
-    backgroundColor: '#EEF2FF',
-    borderWidth: 1.5,
-    borderColor: '#C7D2FE',
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    minWidth: 158,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  restorePurchasesText: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#4338CA',
-    letterSpacing: 0.4,
-  },
-  celebrationOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.82)',
-    borderRadius: 21,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-    zIndex: 40,
-  },
-  celebrationCard: {
-    width: '100%',
-    maxWidth: 310,
-    backgroundColor: '#FFFDF7',
+    maxWidth: 300,
+    padding: 18,
     borderRadius: 22,
     borderWidth: 3,
-    borderColor: '#FACC15',
-    padding: 20,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 10,
-    zIndex: 35,
+    borderBottomWidth: 6,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFF8ED',
   },
   celebrationBadge: {
-    backgroundColor: '#312E81',
-    borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 4,
-    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: '#8B46D6',
   },
   celebrationBadgeText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#FDE047',
-    letterSpacing: 0.7,
+    ...FONT_DISPLAY,
+    fontSize: 14,
+    lineHeight: 18,
+    color: '#FFFFFF',
   },
-  celebrationEmoji: {
-    fontSize: 52,
-    marginVertical: 8,
+  celebrationArt: {
+    width: 92,
+    height: 92,
+    resizeMode: 'contain',
   },
   celebrationTitle: {
     ...FONT_DISPLAY,
-    fontSize: 18,
-    lineHeight: 22,
-    color: '#0F172A',
+    fontSize: 21,
+    lineHeight: 26,
+    color: COMIC_NAVY,
     textAlign: 'center',
-    marginBottom: 4,
   },
   celebrationSubtitle: {
     ...FONT_BODY,
-    fontSize: 12.5,
-    lineHeight: 15,
-    color: '#475569',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  celebrationDoneBtn: {
-    width: '100%',
-    minWidth: 190,
-    backgroundColor: '#10B981',
-    borderBottomWidth: 4,
-    borderColor: '#047857',
-    borderRadius: 16,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  celebrationDoneBtnText: {
-    ...FONT_DISPLAY,
     fontSize: 14,
-    lineHeight: 17,
-    color: '#FFFFFF',
-    letterSpacing: 0.6,
-  },
-  vipItemCard: {
-    backgroundColor: '#FFFDF5',
-    borderColor: '#F59E0B',
-    borderTopColor: '#FDE047',
-  },
-  coinPackCard: {
-    backgroundColor: '#FFFDF5',
-    borderColor: '#F59E0B',
-    borderTopColor: '#FDE68A',
-  },
-  gemPackCard: {
-    backgroundColor: '#F8FDFF',
-    borderColor: '#38BDF8',
-    borderTopColor: '#BAE6FD',
-  },
-  vipCrownTag: {
-    backgroundColor: '#312E81',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    marginBottom: 6,
-  },
-  vipCrownTagText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 8.5,
-    lineHeight: 10.5,
-    color: '#FDE047',
-    letterSpacing: 0.6,
-  },
-  comingSoonTag: {
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    marginBottom: 6,
-  },
-  comingSoonTagText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 8.5,
-    lineHeight: 10.5,
-    color: '#92400E',
-    letterSpacing: 0.5,
-  },
-  comingSoonTagGem: {
-    backgroundColor: '#E0F2FE',
-    borderWidth: 1,
-    borderColor: '#38BDF8',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    marginBottom: 6,
-  },
-  comingSoonTagGemText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 8.5,
-    lineHeight: 10.5,
-    color: '#0369A1',
-    letterSpacing: 0.5,
-  },
-  comingSoonBtn: {
-    width: '100%',
-    backgroundColor: '#EDE9FE',
-    borderWidth: 1.5,
-    borderColor: '#C4B5FD',
-    borderRadius: 999,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  comingSoonBtnText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#5B21B6',
-    letterSpacing: 0.5,
-  },
-  usdPriceBtn: {
-    width: '100%',
-    backgroundColor: '#F59E0B',
-    borderBottomWidth: 3.5,
-    borderColor: '#B45309',
-    borderRadius: 14,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  usdPriceBtnGem: {
-    width: '100%',
-    backgroundColor: '#0284C7',
-    borderBottomWidth: 3.5,
-    borderColor: '#0369A1',
-    borderRadius: 14,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  usdPriceBtnText: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
-  },
-  paymentsLaunchCaption: {
-    ...FONT_BODY,
-    fontSize: 8.5,
-    lineHeight: 10.5,
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  buyBtnInsufficient: {
-    backgroundColor: '#F87171',
-    borderColor: '#B91C1C',
-  },
-  itemCard: {
-    width: '48%',
-    backgroundColor: '#FFFDF9',
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: '#E2D9C8',
-    borderTopWidth: 2.5,
-    borderTopColor: '#FFFFFF',
-    padding: 10,
-    alignItems: 'center',
-    shadowColor: '#1E293B',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 4,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  itemCardShine: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.7)',
-  },
-  previewCardBackImageFrame: {
-    width: 72,
-    height: 96,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-    borderRadius: 10,
-    overflow: 'hidden',
-    backgroundColor: '#0F172A',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  previewArtworkImage: {
-    width: '100%',
-    height: '100%',
-  },
-  previewCardBack: {
-    width: 64,
-    height: 88,
-    borderRadius: 10,
-    borderWidth: 2,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  previewCardInner: {
-    width: 48,
-    height: 70,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  previewCardBackIcon: {
-    fontSize: 20,
-  },
-  previewAvatarCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    borderWidth: 2.5,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  previewAvatarEmoji: {
-    fontSize: 28,
-  },
-  previewCurrencyBox: {
-    width: '100%',
-    minHeight: 74,
-    borderRadius: 14,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    marginBottom: 8,
-    gap: 5,
-  },
-  previewCurrencyEmoji: {
-    fontSize: 26,
-  },
-  previewCurrencyAmountPill: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 2,
-  },
-  previewCurrencyAmountText: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
-  },
-  previewEmoteWrapper: {
-    height: 66,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  previewEmoteBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderBottomWidth: 3.5,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  previewEmoteEmoji: {
-    fontSize: 16,
-  },
-  previewEmoteText: {
-    ...FONT_DISPLAY,
-    fontSize: 12.5,
-    lineHeight: 15,
-    color: '#FFFFFF',
-  },
-  previewEmoteTail: {
-    width: 10,
-    height: 10,
-    borderRightWidth: 2,
-    borderBottomWidth: 2,
-    transform: [{ rotate: '45deg' }],
-    marginTop: -6,
-  },
-  itemTitle: {
-    ...FONT_DISPLAY,
-    fontSize: 12,
-    lineHeight: 14.5,
-    color: '#0F172A',
-    textAlign: 'center',
-    marginBottom: 2,
-  },
-  itemDescription: {
-    ...FONT_BODY,
-    fontSize: 9.5,
-    lineHeight: 12,
-    color: '#64748B',
-    textAlign: 'center',
-    minHeight: 26,
-    marginBottom: 6,
-  },
-  itemActionWrapper: {
-    width: '100%',
-    marginTop: 4,
-  },
-  equippedBadge: {
-    backgroundColor: '#DCFCE7',
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    borderRadius: 999,
-    paddingVertical: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  equippedBadgeText: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#15803D',
-    letterSpacing: 0.4,
-  },
-  equipBtn: {
-    backgroundColor: '#2563EB',
-    borderBottomWidth: 3.5,
-    borderColor: '#1D4ED8',
-    borderRadius: 14,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#1D4ED8',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  equipBtnText: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.4,
-  },
-  buyBtn: {
-    borderRadius: 14,
-    borderBottomWidth: 3.5,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  buyBtnCoin: {
-    backgroundColor: '#F59E0B',
-    borderColor: '#B45309',
-    shadowColor: '#D97706',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  buyBtnGem: {
-    backgroundColor: '#0284C7',
-    borderColor: '#0369A1',
-    shadowColor: '#0284C7',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  buyBtnPrice: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
-  },
-  dualCostRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    gap: 5,
-    paddingHorizontal: 4,
-  },
-  dualGemBadge: {
-    backgroundColor: '#0284C7',
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#BAE6FD',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  dualGemText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#FFFFFF',
-  },
-  lockedItemCol: {
-    width: '100%',
-    alignItems: 'center',
-  },
-  pricePlaceholderText: {
-    ...FONT_LABEL,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#94A3B8',
-    marginBottom: 3,
+    lineHeight: 18,
+    color: '#3B4A6B',
     textAlign: 'center',
   },
-  unavailableBadge: {
-    width: '100%',
-    backgroundColor: '#E2E8F0',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 999,
-    paddingVertical: 5,
+  celebrationButton: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unavailableBadgeText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#64748B',
-    letterSpacing: 0.4,
-  },
-  disabledBtn: {
-    opacity: 0.55,
+  celebrationButtonText: {
+    ...FONT_DISPLAY,
+    fontSize: 17,
+    lineHeight: 21,
+    color: '#FFFFFF',
   },
 });

@@ -1,4 +1,4 @@
-// src/components/PagedModal.tsx - Shared popup with tabs and swipeable pages: How to Play, Special Cards, Profile
+// src/components/PagedModal.tsx - Shared popup with tabs and swipeable pages: How to Play, Special Cards, Profile, Store
 //
 // The page area has one fixed size, so the popup and its buttons never move between pages.
 import React from 'react';
@@ -53,13 +53,14 @@ export interface PagedLayout {
 interface PagedLayoutOptions {
   /** Height of a page in portrait when the screen is tall enough. */
   portraitPageHeight?: number;
-  hasStepButtons?: boolean;
+  /** False for a popup whose pages reach down to its edge (`footer={null}`). */
+  hasFooter?: boolean;
 }
 
 /** The same numbers for every page: that is what keeps them equal. */
 export function usePagedLayout({
   portraitPageHeight = GUIDE_PAGE_HEIGHT,
-  hasStepButtons = true,
+  hasFooter = true,
 }: PagedLayoutOptions = {}): PagedLayout {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
@@ -68,7 +69,7 @@ export function usePagedLayout({
   const pageHeight = isLandscape ? LANDSCAPE_PAGE_HEIGHT : portraitPageHeight;
   const margin = isCompact ? COMPACT_MARGIN : normalMargin;
   const chrome =
-    HEADER_HEIGHT + (hasStepButtons ? FOOTER_HEIGHT : PAGE_PADDING) + BORDER + BOTTOM_BORDER + (isLandscape ? 0 : TAB_HEIGHT + PAGE_PADDING);
+    HEADER_HEIGHT + (hasFooter ? FOOTER_HEIGHT : PAGE_PADDING) + BORDER + BOTTOM_BORDER + (isLandscape ? 0 : TAB_HEIGHT + PAGE_PADDING);
   const maxCardHeight = isLandscape ? height - margin * 2 : height * 0.9;
   return {
     isLandscape,
@@ -168,8 +169,8 @@ interface PagedCardProps {
   initialPage: number;
   onClose: () => void;
   headerAction?: ReactNode;
-  /** Back and Next under the pages, for popups that are read from start to end. */
-  hasStepButtons?: boolean;
+  /** Stands under the pages. Left out, it is Back and Next, for popups that are read from start to end. */
+  footer?: ReactNode;
   testIDPrefix: string;
 }
 
@@ -181,13 +182,18 @@ const PagedCard: React.FC<PagedCardProps> = ({
   initialPage,
   onClose,
   headerAction,
-  hasStepButtons = true,
+  footer,
   testIDPrefix,
 }) => {
-  const { page, position, goTo, scrollRef, onScroll } = useSwipePager(pages.length, pageWidth, initialPage, () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-  });
+  const { page, position, goTo, scrollRef, onScroll, onContentSizeChange } = useSwipePager(
+    pages.length,
+    pageWidth,
+    initialPage,
+    () => {
+      hapticsService.cardSelection();
+      soundService.playCardSnap();
+    }
+  );
   const isLastPage = page === pages.length;
   const tabs = (
     <PageTabs
@@ -231,14 +237,22 @@ const PagedCard: React.FC<PagedCardProps> = ({
       </View>
       {!isLandscape && <View style={styles.tabsRow}>{tabs}</View>}
 
-      <SwipePager ref={scrollRef} page={page} pageWidth={pageWidth} height={pageHeight} onScroll={onScroll}>
+      <SwipePager
+        ref={scrollRef}
+        page={page}
+        pageWidth={pageWidth}
+        height={pageHeight}
+        onScroll={onScroll}
+        onContentSizeChange={onContentSizeChange}
+      >
         {pages.map(({ key, content }) => (
           <React.Fragment key={key}>{typeof content === 'function' ? content(goTo) : content}</React.Fragment>
         ))}
       </SwipePager>
 
-      {!hasStepButtons && <View style={styles.footerSpace} />}
-      {hasStepButtons && (
+      {footer === null && <View style={styles.footerSpace} />}
+      {footer && <View style={styles.footer}>{footer}</View>}
+      {footer === undefined && (
       <View style={styles.footer}>
         <View style={page === 1 && styles.hidden} aria-hidden={page === 1}>
           <ComicButton

@@ -1,15 +1,21 @@
-// src/components/PrivacyMaskModal.tsx - Pass-and-Play privacy screen masking
+// src/components/PrivacyMaskModal.tsx - Pass & Play: the page that covers the table while the phone changes hands
 import React from 'react';
-import {
-  Modal,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
+import { Image, Modal, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { FONT_BODY, FONT_DISPLAY, FONT_LABEL_HEAVY } from '../styles/typography';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
+import { CREAM_BG } from './ComicBackdrop';
+import { COMIC_NAVY, ComicButton } from './ui/ComicButton';
+
+const PASS_ART = require('../../assets/home/comic/icon-pass.png');
+const PAGE_BACKGROUND = require('../../assets/home/comic/bg-suits.png');
+const MAX_CARD_WIDTH = 520;
+const SCREEN_MARGIN = 16;
+const CARD_PADDING = 18;
+const BORDER = 3;
+const ART_WIDTH = 150;
+const ART_GAP = 18;
 
 interface PrivacyMaskModalProps {
   visible: boolean;
@@ -22,6 +28,12 @@ export const PrivacyMaskModal: React.FC<PrivacyMaskModalProps> = ({
   targetPlayerName,
   onDismiss,
 }) => {
+  const { width, height } = useWindowDimensions();
+  // Sideways the picture stands beside the text, so everything fits on a low screen
+  const isLandscape = width > height;
+  const cardWidth = Math.min(width - SCREEN_MARGIN * 2, MAX_CARD_WIDTH);
+  const contentWidth = cardWidth - (CARD_PADDING + BORDER) * 2 - (isLandscape ? ART_WIDTH + ART_GAP : 0);
+
   const handleReveal = () => {
     hapticsService.cardSnap();
     soundService.playCardDraw();
@@ -36,145 +48,139 @@ export const PrivacyMaskModal: React.FC<PrivacyMaskModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.container}>
-        <View style={styles.cardContainer}>
-          {/* Clean Pass & Play Badge */}
-          <View style={styles.passBadge}>
-            <Text style={styles.passBadgeText}>PASS & PLAY</Text>
-          </View>
-
-          <Text style={styles.mainTitle}>Pass Device To</Text>
-          <Text style={styles.playerName}>{targetPlayerName}</Text>
-
-          {/* Clean Alert Warning Banner (without lock icon or eye emoji) */}
-          <View style={styles.warningBox}>
-            <Text style={styles.warningText}>
-              Keep the screen hidden from opponents to protect your hand!
+      {/* Solid, so nobody sees the next player's cards through it */}
+      <View style={styles.page}>
+        <Image source={PAGE_BACKGROUND} fadeDuration={0} style={styles.pageBackground} resizeMode="cover" />
+        <Text style={styles.brand} numberOfLines={1}>
+          RIVAL CARD • LOCAL MULTIPLAYER
+        </Text>
+        <View style={[styles.card, { width: cardWidth }, isLandscape && styles.cardLandscape]}>
+          <Image
+            source={PASS_ART}
+            fadeDuration={0}
+            style={isLandscape ? styles.artLandscape : styles.art}
+            resizeMode="contain"
+          />
+          <View style={[styles.content, { width: contentWidth }]}>
+            <Text style={styles.title}>Pass the phone to</Text>
+            <Text style={styles.playerName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+              {targetPlayerName}
             </Text>
+            <View style={styles.warning}>
+              <Ionicons name="eye-off" size={20} color="#B45309" />
+              <Text style={styles.warningText}>Keep the screen hidden from the others, so nobody sees your cards!</Text>
+            </View>
+            <ComicButton
+              width={contentWidth}
+              height={50}
+              radius={16}
+              faceColor="#22B45A"
+              lipColor="#15803D"
+              onPress={handleReveal}
+              accessibilityLabel={`I am ${targetPlayerName}, show my cards`}
+              testID="privacy-mask-reveal-btn"
+            >
+              <View style={styles.buttonContent}>
+                <Text style={styles.buttonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                  I am {targetPlayerName}, show my cards
+                </Text>
+              </View>
+            </ComicButton>
           </View>
-
-          {/* Punchy Emerald Green Pill Button */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handleReveal}
-            style={styles.readyButton}
-          >
-            <Text style={styles.readyButtonText}>
-              I am {targetPlayerName} — Reveal Hand
-            </Text>
-          </TouchableOpacity>
         </View>
-
-        <Text style={styles.footerBrand}>RIVAL CARD • LOCAL MULTIPLAYER</Text>
       </View>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  page: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
+    gap: 12,
+    backgroundColor: CREAM_BG,
   },
-  cardContainer: {
+  pageBackground: {
+    position: 'absolute',
     width: '100%',
-    maxWidth: 360,
-    backgroundColor: '#FEF6E9', // Warm cream surface matching design system
-    borderRadius: 24,
-    padding: 24,
+    height: '100%',
+  },
+  brand: {
+    ...FONT_LABEL_HEAVY,
+    fontSize: 13,
+    lineHeight: 16,
+    letterSpacing: 1.5,
+    color: COMIC_NAVY,
+  },
+  card: {
     alignItems: 'center',
-    borderWidth: 3,
-    borderColor: '#E2D9C8',
-    shadowColor: '#1E293B',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 8,
+    gap: 12,
+    padding: CARD_PADDING,
+    borderRadius: 26,
+    borderWidth: BORDER,
+    borderBottomWidth: 7,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
   },
-  passBadge: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    marginBottom: 14,
+  cardLandscape: {
+    flexDirection: 'row',
+    gap: ART_GAP,
   },
-  passBadgeText: {
-    ...FONT_LABEL,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#475569',
-    letterSpacing: 1.2,
+  art: {
+    width: 170,
+    height: 142,
   },
-  mainTitle: {
+  artLandscape: {
+    width: ART_WIDTH,
+    height: 126,
+  },
+  content: {
+    alignItems: 'center',
+  },
+  title: {
     ...FONT_DISPLAY,
-    fontSize: 15,
-    lineHeight: 18,
-    color: '#64748B',
-    marginBottom: 6,
-    letterSpacing: 0.5,
+    fontSize: 17,
+    lineHeight: 21,
+    color: '#5B6785',
   },
   playerName: {
     ...FONT_DISPLAY,
-    fontSize: 28,
-    lineHeight: 34,
-    color: '#0F172A',
-    marginBottom: 18,
-    textAlign: 'center',
+    fontSize: 32,
+    lineHeight: 39,
+    color: COMIC_NAVY,
   },
-  warningBox: {
-    width: '100%',
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1.5,
-    borderColor: '#FDE68A',
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    marginBottom: 20,
+  warning: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: 'stretch',
+    gap: 9,
+    marginTop: 8,
+    marginBottom: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: '#F5C542',
+    backgroundColor: '#FFF6D8',
   },
   warningText: {
-    ...FONT_LABEL,
-    fontSize: 12.5,
-    color: '#92400E',
-    textAlign: 'center',
-    lineHeight: 18,
+    ...FONT_BODY,
+    flex: 1,
+    fontSize: 13.5,
+    lineHeight: 17,
+    color: '#7A3E06',
   },
-  readyButton: {
-    width: '100%',
-    backgroundColor: '#10B981', // Modern vibrant emerald green
-    borderRadius: 14,
-    borderBottomWidth: 4,
-    borderColor: '#059669', // Tactile edge
-    paddingVertical: 14,
-    paddingHorizontal: 16,
+  buttonContent: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 4,
+    paddingHorizontal: 10,
   },
-  readyButtonText: {
+  buttonText: {
     ...FONT_DISPLAY,
+    fontSize: 17,
+    lineHeight: 21,
     color: '#FFFFFF',
-    fontSize: 15,
-    lineHeight: 18,
-    letterSpacing: 0.5,
-  },
-  footerBrand: {
-    position: 'absolute',
-    bottom: 24,
-    ...FONT_LABEL,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#94A3B8',
-    letterSpacing: 1.5,
   },
 });

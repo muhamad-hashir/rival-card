@@ -355,11 +355,11 @@ describe('Streamlined Shop Catalog, Card Backs, Emotes & Currency Packs', () => 
       path.resolve(process.cwd(), 'src/components/ProfileModal.tsx'),
       'utf8'
     );
-    assert.ok(shopModalSrc.includes('dualGemBadge'));
+    assert.match(shopModalSrc, /\{gemCost > 0 && \([\s\S]{0,160}source=\{GEM\}/, 'the price also shows the gems');
     assert.ok(shopModalSrc.includes('currentGems >= gemCost'));
     assert.ok(
       shopModalSrc.includes('{!isUnlocked && ('),
-      'Unlocked/equipped avatars must hide "Unlocks at Level X for Y Coins" description'
+      'Unlocked/equipped avatars must hide their price'
     );
     assert.ok(profileModalSrc.includes('pendingUnlockAvatar.gemCost'));
     assert.ok(profileModalSrc.includes('missingGems'));
