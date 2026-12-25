@@ -130,7 +130,7 @@ rival-card/
 │   │   ├── MultiplayerLobbyModal.tsx# Quick Match & 4-digit Custom Room hub
 │   │   ├── OnboardingAuthModal.tsx  # Google Sign-In, Email OTP & Guest welcome modal
 │   │   ├── PrivateSeriesModal.tsx   # 5-match private room scorecard & rematch hub
-│   │   ├── ProfileModal.tsx         # Avatar picker, profanity-filtered name & career stats
+│   │   ├── ProfileModal.tsx         # Profile in 3 tabs: account, avatars & career stats
 │   │   ├── SettingsModal.tsx        # Audio presets, gameplay toggles & cloud/guest account UI
 │   │   ├── ShopModal.tsx            # Store catalog & starter inventory
 │   │   ├── SpecialCardsModal.tsx    # 4-portion interactive Special Cards catalogue
@@ -138,7 +138,7 @@ rival-card/
 │   ├── screens/
 │   │   ├── HomeScreen.tsx           # Portrait main menu hub & Special Cards trigger
 │   │   ├── GameScreen.tsx           # Landscape match arena, timers, Pair Play & sync loop
-│   │   └── LoadingScreen.tsx        # Animated sunburst boot loader
+│   │   └── LoadingScreen.tsx        # Boot screen: sun rays, flipping cards & tips
 │   ├── services/
 │   │   ├── audioService.ts          # Dual-channel BGM & SFX engine
 │   │   ├── authService.ts           # Native Google Sign-In, Email OTP & session sync

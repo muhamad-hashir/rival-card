@@ -1,8 +1,8 @@
-// src/components/GuideModal.tsx - Shared popup for How to Play and Special Cards: tabs, swipeable pages, footer
+// src/components/PagedModal.tsx - Shared popup with tabs and swipeable pages: How to Play, Special Cards, Profile
 //
 // The page area has one fixed size, so the popup and its buttons never move between pages.
 import React from 'react';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Image, Modal, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,45 +17,58 @@ import { PagerDots, SwipePager, useSwipePager } from './ui/SwipePager';
 
 const BORDER = 3;
 const BOTTOM_BORDER = 7;
-export const GUIDE_PADDING = 14;
+export const PAGE_PADDING = 14;
 const TAB_GAP = 6;
 const TAB_HEIGHT = 36;
 const HEADER_HEIGHT = 54;
 const FOOTER_HEIGHT = 66;
-const PORTRAIT = { maxWidth: 430, margin: 14, pageHeight: 436 };
-const LANDSCAPE = { maxWidth: 740, margin: 10, pageHeight: 250 };
+const PORTRAIT = { maxWidth: 430, margin: 14 };
+const LANDSCAPE = { maxWidth: 740, margin: 10 };
+const GUIDE_PAGE_HEIGHT = 436;
+const LANDSCAPE_PAGE_HEIGHT = 250;
 /** Phones narrower than this get slimmer margins, tabs and buttons. */
 const COMPACT_WIDTH = 345;
 const COMPACT_MARGIN = 8;
 /** Book, title and close button beside the tabs when the phone lies on its side. */
 const LANDSCAPE_HEADER_USED = 238;
 
-export interface GuidePage {
+export interface ModalPage {
   key: string;
   tab: string;
   /** Read out by screen readers, for example "Chapter 2, Action Cards". */
   accessibilityLabel: string;
   color: string;
   renderIcon: (color: string) => ReactNode;
-  content: ReactNode;
+  /** A page that opens another page takes `goTo`. Pages are counted from 1. */
+  content: ReactNode | ((goTo: (page: number) => void) => ReactNode);
 }
 
-export interface GuideLayout {
+export interface PagedLayout {
   isLandscape: boolean;
   isCompact: boolean;
   pageWidth: number;
   pageHeight: number;
 }
 
+interface PagedLayoutOptions {
+  /** Height of a page in portrait when the screen is tall enough. */
+  portraitPageHeight?: number;
+  hasStepButtons?: boolean;
+}
+
 /** The same numbers for every page: that is what keeps them equal. */
-export function useGuideLayout(): GuideLayout {
+export function usePagedLayout({
+  portraitPageHeight = GUIDE_PAGE_HEIGHT,
+  hasStepButtons = true,
+}: PagedLayoutOptions = {}): PagedLayout {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const isCompact = width < COMPACT_WIDTH;
-  const { maxWidth, margin: normalMargin, pageHeight } = isLandscape ? LANDSCAPE : PORTRAIT;
+  const { maxWidth, margin: normalMargin } = isLandscape ? LANDSCAPE : PORTRAIT;
+  const pageHeight = isLandscape ? LANDSCAPE_PAGE_HEIGHT : portraitPageHeight;
   const margin = isCompact ? COMPACT_MARGIN : normalMargin;
   const chrome =
-    HEADER_HEIGHT + FOOTER_HEIGHT + BORDER + BOTTOM_BORDER + (isLandscape ? 0 : TAB_HEIGHT + GUIDE_PADDING);
+    HEADER_HEIGHT + (hasStepButtons ? FOOTER_HEIGHT : PAGE_PADDING) + BORDER + BOTTOM_BORDER + (isLandscape ? 0 : TAB_HEIGHT + PAGE_PADDING);
   const maxCardHeight = isLandscape ? height - margin * 2 : height * 0.9;
   return {
     isLandscape,
@@ -65,8 +78,8 @@ export function useGuideLayout(): GuideLayout {
   };
 }
 
-interface GuideTabProps {
-  page: GuidePage;
+interface PageTabProps {
+  page: ModalPage;
   index: number;
   width: number;
   isSelected: boolean;
@@ -75,7 +88,7 @@ interface GuideTabProps {
   testID: string;
 }
 
-const GuideTab: React.FC<GuideTabProps> = ({ page, index, width, isSelected, position, onPress, testID }) => {
+const PageTab: React.FC<PageTabProps> = ({ page, index, width, isSelected, position, onPress, testID }) => {
   const textStyle = useAnimatedStyle(() => ({
     color: interpolateColor(Math.min(1, Math.abs(position.value - index)), [0, 1], ['#FFFFFF', COMIC_NAVY]),
   }));
@@ -103,8 +116,8 @@ const GuideTab: React.FC<GuideTabProps> = ({ page, index, width, isSelected, pos
   );
 };
 
-const GuideTabs: React.FC<{
-  pages: GuidePage[];
+const PageTabs: React.FC<{
+  pages: ModalPage[];
   width: number;
   currentPage: number;
   position: SharedValue<number>;
@@ -130,7 +143,7 @@ const GuideTabs: React.FC<{
       <Animated.View style={[styles.tabTile, { width: tabWidth }, tileStyle]} />
       <View style={styles.tabLabels}>
         {pages.map((page, i) => (
-          <GuideTab
+          <PageTab
             key={page.key}
             page={page}
             index={i}
@@ -146,18 +159,21 @@ const GuideTabs: React.FC<{
   );
 };
 
-interface GuideCardProps {
-  layout: GuideLayout;
+interface PagedCardProps {
+  layout: PagedLayout;
   title: string;
-  art: ImageSourcePropType;
-  pages: GuidePage[];
+  /** Picture that stands a little above the edge, at the left of the title. */
+  art: ImageSourcePropType | ReactElement;
+  pages: ModalPage[];
   initialPage: number;
   onClose: () => void;
   headerAction?: ReactNode;
+  /** Back and Next under the pages, for popups that are read from start to end. */
+  hasStepButtons?: boolean;
   testIDPrefix: string;
 }
 
-const GuideCard: React.FC<GuideCardProps> = ({
+const PagedCard: React.FC<PagedCardProps> = ({
   layout: { isLandscape, isCompact, pageWidth, pageHeight },
   title,
   art,
@@ -165,6 +181,7 @@ const GuideCard: React.FC<GuideCardProps> = ({
   initialPage,
   onClose,
   headerAction,
+  hasStepButtons = true,
   testIDPrefix,
 }) => {
   const { page, position, goTo, scrollRef, onScroll } = useSwipePager(pages.length, pageWidth, initialPage, () => {
@@ -173,9 +190,9 @@ const GuideCard: React.FC<GuideCardProps> = ({
   });
   const isLastPage = page === pages.length;
   const tabs = (
-    <GuideTabs
+    <PageTabs
       pages={pages}
-      width={pageWidth - GUIDE_PADDING * 2 - (isLandscape ? LANDSCAPE_HEADER_USED : 0)}
+      width={pageWidth - PAGE_PADDING * 2 - (isLandscape ? LANDSCAPE_HEADER_USED : 0)}
       currentPage={page}
       position={position}
       onSelect={goTo}
@@ -186,7 +203,11 @@ const GuideCard: React.FC<GuideCardProps> = ({
   return (
     <>
       <View style={styles.header}>
-        <Image source={art} fadeDuration={0} style={styles.art} resizeMode="contain" />
+        {React.isValidElement(art) ? (
+          art
+        ) : (
+          <Image source={art as ImageSourcePropType} fadeDuration={0} style={styles.art} resizeMode="contain" />
+        )}
         <Text
           style={[styles.title, isCompact && styles.titleCompact]}
           numberOfLines={1}
@@ -212,10 +233,12 @@ const GuideCard: React.FC<GuideCardProps> = ({
 
       <SwipePager ref={scrollRef} page={page} pageWidth={pageWidth} height={pageHeight} onScroll={onScroll}>
         {pages.map(({ key, content }) => (
-          <React.Fragment key={key}>{content}</React.Fragment>
+          <React.Fragment key={key}>{typeof content === 'function' ? content(goTo) : content}</React.Fragment>
         ))}
       </SwipePager>
 
+      {!hasStepButtons && <View style={styles.footerSpace} />}
+      {hasStepButtons && (
       <View style={styles.footer}>
         <View style={page === 1 && styles.hidden} aria-hidden={page === 1}>
           <ComicButton
@@ -252,16 +275,19 @@ const GuideCard: React.FC<GuideCardProps> = ({
           </View>
         </ComicButton>
       </View>
+      )}
     </>
   );
 };
 
-export interface GuideModalProps extends Omit<GuideCardProps, 'initialPage'> {
+export interface PagedModalProps extends Omit<PagedCardProps, 'initialPage'> {
   visible: boolean;
   initialPage?: number;
+  /** Drawn over the whole popup, for example a question to confirm. */
+  overlay?: ReactNode;
 }
 
-export const GuideModal: React.FC<GuideModalProps> = ({ visible, onClose, initialPage = 1, ...card }) => {
+export const PagedModal: React.FC<PagedModalProps> = ({ visible, onClose, initialPage = 1, overlay, ...card }) => {
   const handleClose = () => {
     hapticsService.cardSelection();
     soundService.playCardSnap();
@@ -278,7 +304,8 @@ export const GuideModal: React.FC<GuideModalProps> = ({ visible, onClose, initia
     >
       <View style={styles.backdrop}>
         <PopInView style={[styles.card, { width: card.layout.pageWidth + BORDER * 2 }]}>
-          <GuideCard {...card} initialPage={initialPage} onClose={handleClose} />
+          <PagedCard {...card} initialPage={initialPage} onClose={handleClose} />
+          {overlay}
         </PopInView>
       </View>
     </Modal>
@@ -303,7 +330,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: HEADER_HEIGHT,
-    paddingHorizontal: GUIDE_PADDING,
+    paddingHorizontal: PAGE_PADDING,
     gap: 6,
   },
   // Stands a little above the edge of the popup
@@ -335,8 +362,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabsRow: {
-    height: TAB_HEIGHT + GUIDE_PADDING,
-    paddingHorizontal: GUIDE_PADDING,
+    height: TAB_HEIGHT + PAGE_PADDING,
+    paddingHorizontal: PAGE_PADDING,
   },
   tabs: {
     flexDirection: 'row',
@@ -391,7 +418,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     height: FOOTER_HEIGHT,
-    paddingHorizontal: GUIDE_PADDING,
+    paddingHorizontal: PAGE_PADDING,
+  },
+  footerSpace: {
+    height: PAGE_PADDING,
   },
   hidden: {
     opacity: 0,

@@ -136,7 +136,8 @@ describe('Festive snowfall', () => {
 
     const home = read('src/screens/HomeScreen.tsx');
     const homeSnowAt = home.indexOf('<SnowfallOverlay scene="home" paused={isShopOpen} />');
-    assert.ok(homeSnowAt > home.indexOf('style={styles.decorLayer}'));
+    assert.ok(homeSnowAt > home.indexOf('<ComicBackdrop layout={layout}>'));
+    assert.ok(homeSnowAt < home.indexOf('</ComicBackdrop>'));
     assert.ok(homeSnowAt < home.indexOf('styles.topHeaderContainer'));
 
     const settings = read('src/components/SettingsModal.tsx');

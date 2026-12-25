@@ -185,6 +185,26 @@ describe('12-Avatar Level + Coin Progression System', () => {
     assert.ok(reloaded.unlockedAvatars.includes('dragon'));
   });
 
+  test('unlocking an avatar with coins keeps every paid avatar the player owns', async () => {
+    seedStoredProfile({ ...(await playerProfileService.getProfile()), level: 40, coins: 15000, gems: 30 });
+    await playerProfileService.getProfile(true);
+    for (const { id } of VIP_AVATAR_CATALOG) {
+      assert.strictEqual((await playerProfileService.grantVipAvatarUnlock(id)).success, true);
+    }
+
+    const paid = VIP_AVATAR_CATALOG.map(({ id }) => id);
+    const unlock = await playerProfileService.unlockAvatar('panda');
+    assert.strictEqual(unlock.success, true);
+    assert.strictEqual(unlock.profile.coins, 14500);
+    assert.strictEqual(unlock.profile.avatarId, 'panda');
+    assert.deepStrictEqual(unlock.profile.unlockedAvatars, ['fox', 'bot', 'panda', ...paid]);
+
+    // Still there after a restart, and still free to equip
+    const reloaded = await playerProfileService.getProfile(true);
+    assert.deepStrictEqual(reloaded.unlockedAvatars, ['fox', 'bot', 'panda', ...paid]);
+    assert.strictEqual((await playerProfileService.updateAvatar('golden_phoenix')).avatarId, 'golden_phoenix');
+  });
+
   test('Legacy equipped avatar preservation automatically unlocks previously-free equipped avatars on load', async () => {
     // Simulate existing Level-1 player upgrading from older app version wearing 'avatar_6' (Champ)
     seedStoredProfile({

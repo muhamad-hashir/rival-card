@@ -123,7 +123,7 @@ describe('App Initialization & Crash Protections', () => {
     assert.strictEqual(onResetTriggered, true);
   });
 
-  test('Animated Splash & LoadingScreen uses official assets, CardView cards, golden bar, and rotating tips', async () => {
+  test('LoadingScreen uses official assets, real cards, golden bar and rotating tips, on the same page as Home', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const root = process.cwd();
@@ -134,14 +134,18 @@ describe('App Initialization & Crash Protections', () => {
     // Uses official game assets + real animated CardView cards instead of knockoff SVG art
     assert.match(loadingSrc, /\.\.\/\.\.\/assets\/logo\.png/);
     const sceneSrc = fs.readFileSync(path.join(root, 'src/constants/sceneBackground.ts'), 'utf8');
-    assert.match(loadingSrc, /source=\{SCENE_BACKGROUND\}/);
+    // The same page and logo place as Home, so the game opens without a jump
+    const homeSrc = fs.readFileSync(path.join(root, 'src/screens/HomeScreen.tsx'), 'utf8');
+    for (const src of [loadingSrc, homeSrc]) assert.match(src, /<ComicBackdrop\s+layout=\{layout\}/);
+    assert.match(loadingSrc, /layout\.logoCenterY/);
+    assert.match(appSrc, /SCENE_BACKGROUND,/);
     assert.match(sceneSrc, /require\('\.\.\/\.\.\/assets\/background(1|-winter)\.png'\)/);
     assert.match(loadingSrc, /CardView/);
-    assert.match(loadingSrc, /FloatingGameCard/);
+    assert.match(loadingSrc, /FlippingGameCard/);
     assert.match(loadingSrc, /goldFill/);
     assert.match(loadingSrc, /goldShimmerSweep/);
     assert.match(loadingSrc, /LOADING_TIPS/);
-    assert.match(loadingSrc, /AccessibilityInfo/);
+    assert.match(loadingSrc, /useReducedMotion/);
     assert.match(loadingSrc, /onReady/);
     assert.match(appSrc, /onReady=\{handleLoadingScreenReady\}/);
   });

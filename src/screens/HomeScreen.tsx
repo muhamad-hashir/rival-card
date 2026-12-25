@@ -24,6 +24,7 @@ import { ResumeMatchModal } from '../components/ResumeMatchModal';
 import { HowToPlayModal } from '../components/HowToPlayModal';
 import { SpecialCardsModal } from '../components/SpecialCardsModal';
 import { AvatarIcon } from '../components/AvatarIcon';
+import { ComicBackdrop, CREAM_BG } from '../components/ComicBackdrop';
 import { ShopModal } from '../components/ShopModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { OnboardingAuthModal } from '../components/OnboardingAuthModal';
@@ -61,13 +62,7 @@ import type { GameState } from '../types';
 
 const RIVAL_LOGO = require('../../assets/logo.png');
 const ART = {
-  background: require('../../assets/home/comic/bg-suits.png'),
-  halftone: require('../../assets/home/comic/halftone-corner.png'),
-  speedLines: require('../../assets/home/comic/speed-lines.png'),
   logoHalo: require('../../assets/home/comic/logo-halo.png'),
-  cardsTopRight: require('../../assets/home/comic/cards-top-right.png'),
-  cardsBottomLeft: require('../../assets/home/comic/cards-bottom-left.png'),
-  cardsBottomRight: require('../../assets/home/comic/cards-bottom-right.png'),
   levelRibbon: require('../../assets/home/comic/ribbon-level.png'),
   specialCards: require('../../assets/home/comic/special-fan.png'),
   coin: require('../../assets/home/comic/coin.png'),
@@ -82,9 +77,7 @@ const ART = {
   gear: require('../../assets/home/comic/icon-gear.png'),
 };
 const SPARKLE_4PT = require('../../assets/home/sparkle-4pt.png');
-const STAR_5PT = require('../../assets/home/star-5pt.png');
 
-const CREAM_BG = '#FDF3DA';
 const GOLD = '#FFC93C';
 
 /** The SALE tag on the Store button. Set to true only while the shop has a real offer. */
@@ -552,92 +545,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <View style={styles.container}>
-      <Image source={ART.background} style={styles.bgPattern} resizeMode="cover" />
-
-      {/* Decoration and snow, all behind the buttons */}
-      <View style={styles.decorLayer} pointerEvents="none">
-        {(['topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const).map((corner) => (
-          <Image
-            key={corner}
-            source={ART.halftone}
-            style={[styles.halftone, styles[corner], { width: 250 * d, height: 250 * d }]}
-          />
-        ))}
-        <View style={styles.frameBorder} />
-
-        {(['Left', 'Right'] as const).map((side) => {
-          const edge = side === 'Left' ? { left: 9 } : { right: 9 };
-          const flip = side === 'Left' ? 1 : -1;
-          const size = { width: 72 * d, height: 84 * d };
-          return (
-            <React.Fragment key={side}>
-              <Image
-                source={ART.speedLines}
-                style={[
-                  styles.decor,
-                  edge,
-                  size,
-                  { top: layout.headerTop + 184 * h, transform: [{ scaleX: flip }] },
-                ]}
-              />
-              <Image
-                source={ART.speedLines}
-                style={[
-                  styles.decor,
-                  edge,
-                  size,
-                  { bottom: 146 * d, transform: [{ scaleX: flip }, { scaleY: -1 }] },
-                ]}
-              />
-            </React.Fragment>
-          );
-        })}
-
-        <Image
-          source={ART.cardsTopRight}
-          style={[styles.decor, { top: 0, right: 0, width: 90 * d, height: 80 * d }]}
-        />
-        <Image
-          source={ART.cardsBottomLeft}
-          style={[styles.decor, { bottom: 0, left: 0, width: 246 * d, height: 136 * d }]}
-        />
-        <Image
-          source={ART.cardsBottomRight}
-          style={[styles.decor, { bottom: 0, right: 0, width: 246 * d, height: 136 * d }]}
-        />
-
-        <Image
-          source={STAR_5PT}
-          style={[styles.decor, { top: 12 * d, right: 156 * d, width: 36 * d, height: 36 * d }]}
-        />
-        <Image
-          source={STAR_5PT}
-          style={[
-            styles.decor,
-            { top: layout.headerTop + 222 * h, right: 28 * d, width: 42 * d, height: 42 * d },
-          ]}
-        />
-        <Image
-          source={SPARKLE_4PT}
-          style={[
-            styles.decor,
-            { top: layout.headerTop + 176 * h, right: 66 * d, width: 36 * d, height: 36 * d },
-          ]}
-        />
-        <Image
-          source={SPARKLE_4PT}
-          style={[styles.decor, { bottom: 184 * d, left: 92 * d, width: 32 * d, height: 32 * d }]}
-        />
-        <Image
-          source={SPARKLE_4PT}
-          style={[styles.decor, { bottom: 192 * d, right: 98 * d, width: 36 * d, height: 36 * d }]}
-        />
-        <Image
-          source={SPARKLE_4PT}
-          style={[styles.decor, { bottom: 32 * d, right: 222 * d, width: 32 * d, height: 32 * d }]}
-        />
+      <ComicBackdrop layout={layout}>
         <SnowfallOverlay scene="home" paused={isShopOpen} />
-      </View>
+      </ComicBackdrop>
 
       {/* Header: profile on the left, special cards and balances on the right */}
       <View
@@ -999,20 +909,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  bgPattern: {
-    position: 'absolute',
-    width: '100%',
-    height: '100%',
-  },
-  decorLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: 'hidden',
-    zIndex: 2,
-  },
   decor: {
     position: 'absolute',
     resizeMode: 'contain',
@@ -1020,23 +916,6 @@ const styles = StyleSheet.create({
   decorBox: {
     position: 'absolute',
   },
-  frameBorder: {
-    position: 'absolute',
-    top: 7,
-    bottom: 7,
-    left: 7,
-    right: 7,
-    borderRadius: 3,
-    borderWidth: 2.5,
-    borderColor: COMIC_NAVY,
-  },
-  halftone: {
-    position: 'absolute',
-  },
-  topLeft: { top: 9, left: 9 },
-  topRight: { top: 9, right: 9, transform: [{ scaleX: -1 }] },
-  bottomLeft: { bottom: 9, left: 9, transform: [{ scaleY: -1 }] },
-  bottomRight: { bottom: 9, right: 9, transform: [{ scaleX: -1 }, { scaleY: -1 }] },
   halfTurn: { transform: [{ rotate: '180deg' }] },
 
   // Header

@@ -4,8 +4,8 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SPECIAL_CARDS_CATALOG } from '../services/specialCardsService';
 import type { SpecialCardCatalogItem, SpecialCardKey } from '../services/specialCardsService';
 import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
-import { GUIDE_PADDING, GuideModal, useGuideLayout } from './GuideModal';
-import type { GuideLayout } from './GuideModal';
+import { PAGE_PADDING, PagedModal, usePagedLayout } from './PagedModal';
+import type { PagedLayout } from './PagedModal';
 import { COMIC_NAVY } from './ui/ComicButton';
 import { StatIcon } from './ui/StatIcon';
 
@@ -28,7 +28,7 @@ export interface SpecialCardsModalProps {
   initialPage?: number;
 }
 
-const SpecialCardPage: React.FC<{ item: SpecialCardCatalogItem; layout: GuideLayout }> = ({ item, layout }) => {
+const SpecialCardPage: React.FC<{ item: SpecialCardCatalogItem; layout: PagedLayout }> = ({ item, layout }) => {
   const { isLandscape, pageHeight } = layout;
   // On low screens the picture gets smaller, so the rules still fit without scrolling
   const showcaseHeight = Math.max(SHOWCASE.min, Math.min(SHOWCASE.max, pageHeight - GAP - RULES_HEIGHT));
@@ -86,9 +86,9 @@ const SpecialCardPage: React.FC<{ item: SpecialCardCatalogItem; layout: GuideLay
 };
 
 export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({ visible, onClose, initialPage }) => {
-  const layout = useGuideLayout();
+  const layout = usePagedLayout();
   return (
-    <GuideModal
+    <PagedModal
       visible={visible}
       onClose={onClose}
       initialPage={initialPage}
@@ -111,7 +111,7 @@ export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({ visible, o
 const styles = StyleSheet.create({
   page: {
     gap: GAP,
-    paddingHorizontal: GUIDE_PADDING,
+    paddingHorizontal: PAGE_PADDING,
   },
   pageRow: {
     flexDirection: 'row',

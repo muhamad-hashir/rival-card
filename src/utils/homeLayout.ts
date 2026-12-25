@@ -24,6 +24,8 @@ export interface HomeLayout {
   headerTop: number;
   bottomSpace: number;
   logoWidth: number;
+  /** Middle of the logo, from the top of the screen. The loading screen puts its logo in the same place. */
+  logoCenterY: number;
   /** Everything below the logo: three modes and the dock. */
   controlsHeight: number;
 }
@@ -58,7 +60,9 @@ export function getHomeLayout(
   const logoRoom = height - headerTop - HEADER_HEIGHT * header - controlsHeight - bottomSpace - 20;
   const logoWidth = Math.max(120, Math.min(width * 0.72, 400, logoRoom / LOGO_ASPECT));
 
-  return { column, header, decor, headerTop, bottomSpace, logoWidth, controlsHeight };
+  const logoCenterY = (headerTop + HEADER_HEIGHT * header + height - controlsHeight - bottomSpace) / 2;
+
+  return { column, header, decor, headerTop, bottomSpace, logoWidth, logoCenterY, controlsHeight };
 }
 
 /** Balance for the small header pills. Rounds down, so it never shows more than the player has. */

@@ -9,8 +9,8 @@ import { soundService } from '../services/soundService';
 import { FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 import type { Card } from '../types';
 import { CardView } from './CardView';
-import { GUIDE_PADDING, GuideModal, useGuideLayout } from './GuideModal';
-import type { GuideLayout, GuidePage } from './GuideModal';
+import { PAGE_PADDING, PagedModal, usePagedLayout } from './PagedModal';
+import type { PagedLayout, ModalPage } from './PagedModal';
 import { HighlightedText } from './TutorialCoach';
 import { COMIC_NAVY, ComicButton } from './ui/ComicButton';
 
@@ -196,7 +196,7 @@ const CHAPTERS: Chapter[] = [
   },
 ];
 
-const RuleCard: React.FC<{ rule: Rule; chapter: Chapter; layout: GuideLayout }> = ({
+const RuleCard: React.FC<{ rule: Rule; chapter: Chapter; layout: PagedLayout }> = ({
   rule: { title, art, text, tip, pills },
   chapter,
   layout: { isLandscape, pageHeight },
@@ -231,7 +231,7 @@ const RuleCard: React.FC<{ rule: Rule; chapter: Chapter; layout: GuideLayout }> 
   </View>
 );
 
-const ChapterPage: React.FC<{ chapter: Chapter; layout: GuideLayout }> = ({ chapter, layout }) => (
+const ChapterPage: React.FC<{ chapter: Chapter; layout: PagedLayout }> = ({ chapter, layout }) => (
   // Only scrolls when a small screen or a large system font needs more room
   <ScrollView showsVerticalScrollIndicator={false} bounces={false} overScrollMode="never">
     <View style={[styles.rules, layout.isLandscape && styles.rulesRow]}>
@@ -248,8 +248,8 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
   initialPage,
   onStartTutorial,
 }) => {
-  const layout = useGuideLayout();
-  const pages: GuidePage[] = CHAPTERS.map((chapter, i) => ({
+  const layout = usePagedLayout();
+  const pages: ModalPage[] = CHAPTERS.map((chapter, i) => ({
     key: chapter.key,
     tab: chapter.tab,
     accessibilityLabel: `Chapter ${i + 1}, ${RULEBOOK_CHAPTERS[i].title}`,
@@ -266,7 +266,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
   };
 
   return (
-    <GuideModal
+    <PagedModal
       visible={visible}
       onClose={onClose}
       initialPage={initialPage}
@@ -301,7 +301,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
 const styles = StyleSheet.create({
   rules: {
     gap: CARD_GAP,
-    paddingHorizontal: GUIDE_PADDING,
+    paddingHorizontal: PAGE_PADDING,
   },
   rulesRow: {
     flexDirection: 'row',

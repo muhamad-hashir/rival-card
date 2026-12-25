@@ -241,7 +241,7 @@ function MainAppContent() {
         // Step 1: Custom Typography (Safe Font Loading) & Asset Prefetching
         if (isMounted) {
           setLoadProgress(35);
-          setStatusText('Checking cards & assets...');
+          setStatusText('Getting the cards ready...');
         }
         try {
           await Promise.allSettled([

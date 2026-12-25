@@ -1,26 +1,37 @@
-// src/screens/LoadingScreen.tsx - Animated Splash & Boot Loader using Official Rival Card Assets
+// src/screens/LoadingScreen.tsx - Boot screen: the home page with sun rays, a flipping hand of cards and a tip
+//
+// The page and the logo stand exactly where the home screen has them, so the game opens without a jump.
+// Every animation runs on the UI thread, because the JS thread is busy starting the game.
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Animated,
+import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useFonts } from 'expo-font';
+import Animated, {
   Easing,
-  Image,
-  StyleSheet,
-  Text,
-  TextStyle,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { CardView } from '../components/CardView';
-import { SCENE_BACKGROUND } from '../constants/sceneBackground';
+import { ComicBackdrop, CREAM_BG } from '../components/ComicBackdrop';
+import { CoachMascot } from '../components/TutorialCoach';
+import { COMIC_NAVY } from '../components/ui/ComicButton';
+import { FONT_ASSETS, FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
 import type { Card } from '../types';
-import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
+import { LOGO_ASPECT, getHomeLayout } from '../utils/homeLayout';
 
 const RIVAL_LOGO = require('../../assets/logo.png');
-const STAR_5PT = require('../../assets/home/star-5pt.png');
-const SPARKLE_4PT = require('../../assets/home/sparkle-4pt.png');
+const LOGO_HALO = require('../../assets/home/comic/logo-halo.png');
+const STAR = require('../../assets/home/star-5pt.png');
 
 export interface LoadingScreenProps {
   progress?: number;
@@ -33,7 +44,9 @@ export const LOADING_TIPS: readonly string[] = [
   'Call RIVAL before playing your second-to-last card!',
   'Stack +2 on +2 or +4 on +4 to turn up the heat!',
   'Wild Swap and Mute cards can flip any match in one turn!',
+  'Level up to unlock new avatars in your profile!',
 ];
+const TIP_TIME = 3600;
 
 export function clampProgress(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -45,541 +58,347 @@ export function getNextLoadingTipIndex(currentIndex: number, totalTips: number =
   return (currentIndex + 1) % totalTips;
 }
 
-interface FloatingCardSpec {
-  id: string;
-  card: Card;
-  side: 'left' | 'right';
-  topPct: `${number}%`;
-  horizontalOffset: number;
-  baseRotateDeg: number;
-  driftY: number;
-  duration: number;
-  delay: number;
-  opacity: number;
-  scale: number;
-}
+// ---------------------------------------------------------------- Sun rays
 
-const FLOATING_CARDS: readonly FloatingCardSpec[] = [
-  {
-    id: 'splash-card-7',
-    card: { id: 'splash-red-7', color: 'red', value: '7', scoreValue: 7 },
-    side: 'left',
-    topPct: '14%',
-    horizontalOffset: -6,
-    baseRotateDeg: -16,
-    driftY: 7,
-    duration: 2800,
-    delay: 0,
-    opacity: 0.92,
-    scale: 0.92,
-  },
-  {
-    id: 'splash-card-8',
-    card: { id: 'splash-blue-8', color: 'blue', value: '8', scoreValue: 8 },
-    side: 'right',
-    topPct: '13%',
-    horizontalOffset: -6,
-    baseRotateDeg: 15,
-    driftY: -7,
-    duration: 3100,
-    delay: 350,
-    opacity: 0.92,
-    scale: 0.92,
-  },
-  {
-    id: 'splash-card-shield',
-    card: { id: 'splash-shield', color: 'wild', value: 'shield', scoreValue: 50 },
-    side: 'left',
-    topPct: '56%',
-    horizontalOffset: -10,
-    baseRotateDeg: 14,
-    driftY: -6,
-    duration: 3300,
-    delay: 600,
-    opacity: 0.85,
-    scale: 0.86,
-  },
-  {
-    id: 'splash-card-mirror',
-    card: { id: 'splash-mirror', color: 'wild', value: 'mirror', scoreValue: 50 },
-    side: 'right',
-    topPct: '57%',
-    horizontalOffset: -10,
-    baseRotateDeg: -14,
-    driftY: 6,
-    duration: 2950,
-    delay: 200,
-    opacity: 0.85,
-    scale: 0.86,
-  },
-];
+const RAY_COUNT = 12;
 
-const OUTLINE_COLOR = '#0D1322';
-const OUTLINE_OFFSETS: readonly { dx: number; dy: number }[] = [
-  { dx: -2, dy: 0 },
-  { dx: 2, dy: 0 },
-  { dx: 0, dy: -2 },
-  { dx: 0, dy: 2 },
-  { dx: -1.5, dy: -1.5 },
-  { dx: 1.5, dy: -1.5 },
-  { dx: -1.5, dy: 1.5 },
-  { dx: 1.5, dy: 1.5 },
-];
-
-const OutlinedLabel: React.FC<{
-  text: string;
-  style: TextStyle;
-  numberOfLines?: number;
-}> = ({ text, style, numberOfLines = 1 }) => (
-  <View style={styles.outlinedWrap}>
-    {OUTLINE_OFFSETS.map((offset, idx) => (
-      <Text
-        key={idx}
-        accessible={false}
-        importantForAccessibility="no"
-        numberOfLines={numberOfLines}
-        maxFontSizeMultiplier={1.15}
-        style={[
-          style,
-          styles.outlinedStroke,
-          {
-            color: OUTLINE_COLOR,
-            transform: [{ translateX: offset.dx }, { translateY: offset.dy }],
-          },
-        ]}
-      >
-        {text}
-      </Text>
-    ))}
-    <Text numberOfLines={numberOfLines} maxFontSizeMultiplier={1.15} style={style}>
-      {text}
-    </Text>
-  </View>
-);
-
-const FloatingGameCard: React.FC<{
-  spec: FloatingCardSpec;
-  sizeScale: number;
-  reduceMotion: boolean;
-}> = ({ spec, sizeScale, reduceMotion }) => {
-  const bobAnim = useRef(new Animated.Value(0)).current;
-
+/** Gold rays turning slowly behind the logo. Plain triangles: a drawing this big would cost a lot of memory. */
+const SunRays: React.FC<{ centerX: number; centerY: number; radius: number }> = ({ centerX, centerY, radius }) => {
+  const reduceMotion = useReducedMotion();
+  const turn = useSharedValue(0);
   useEffect(() => {
-    if (reduceMotion) {
-      bobAnim.setValue(0.5);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(spec.delay),
-        Animated.timing(bobAnim, {
-          toValue: 1,
-          duration: spec.duration,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(bobAnim, {
-          toValue: 0,
-          duration: spec.duration,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [bobAnim, reduceMotion, spec.delay, spec.duration]);
+    if (reduceMotion) return;
+    turn.value = withRepeat(withTiming(1, { duration: 48000, easing: Easing.linear }), -1);
+    return () => cancelAnimation(turn);
+  }, [reduceMotion, turn]);
+  const raysStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 360}deg` }] }));
 
-  const translateY = bobAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-spec.driftY, spec.driftY],
-  });
-
-  const rotate = bobAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [`${spec.baseRotateDeg - 2}deg`, `${spec.baseRotateDeg + 2}deg`],
-  });
-
+  const halfWidth = radius * Math.tan(Math.PI / RAY_COUNT / 2);
+  const square = { width: radius * 2, height: radius * 2 };
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        styles.floatingCardWrap,
-        {
-          top: spec.topPct,
-          [spec.side]: spec.horizontalOffset,
-          opacity: spec.opacity,
-          transform: [
-            { translateY },
-            { rotate },
-            { scale: spec.scale * sizeScale },
-          ],
-        },
-      ]}
-    >
-      <CardView card={spec.card} size="medium" />
+    <Animated.View style={[styles.absolute, square, { left: centerX - radius, top: centerY - radius }, raysStyle]}>
+      {Array.from({ length: RAY_COUNT }, (_, i) => (
+        <View
+          key={i}
+          style={[styles.absolute, square, { transform: [{ rotate: `${(i * 360) / RAY_COUNT}deg` }] }]}
+        >
+          <View
+            style={[
+              styles.ray,
+              {
+                left: radius - halfWidth,
+                borderLeftWidth: halfWidth,
+                borderRightWidth: halfWidth,
+                borderTopWidth: radius,
+              },
+            ]}
+          />
+        </View>
+      ))}
     </Animated.View>
   );
 };
 
-export const LoadingScreen: React.FC<LoadingScreenProps> = ({
-  progress = 0,
-  status = 'SHUFFLING DECK...',
-  onReady,
+// ---------------------------------------------------------------- Hand of cards
+
+const demoCard = (color: Card['color'], value: Card['value']): Card => ({
+  id: `loading_${color}_${value}`,
+  color,
+  value,
+  scoreValue: 0,
+});
+
+/** Each place in the hand: the card at the start, and the special card it turns into. */
+const HAND: readonly [Card, Card][] = [
+  [demoCard('red', '7'), demoCard('wild', 'mirror')],
+  [demoCard('blue', 'skip'), demoCard('wild', 'mute')],
+  [demoCard('wild', 'wild'), demoCard('wild', 'wild_draw4')],
+  [demoCard('green', 'reverse'), demoCard('wild', 'rival_swap')],
+  [demoCard('yellow', 'draw2'), demoCard('wild', 'shield')],
+];
+const CARD_WIDTH = 62;
+const CARD_HEIGHT = 90;
+const CARD_STEP = 46;
+const HAND_WIDTH = CARD_STEP * (HAND.length - 1) + CARD_WIDTH;
+/** Room above the cards for the hop, and below them for the outer cards of the fan. */
+const HOP = 24;
+const HAND_HEIGHT = CARD_HEIGHT + HOP + 16;
+const WAVE_TIME = 1900;
+const FLIP_LENGTH = 0.36;
+const FLIP_DELAY = 0.13;
+const OPAQUE = { opacity: 1 };
+
+/** `wave` runs from 0 to 2: the first wave turns the hand into special cards, the second turns it back. */
+const FlippingGameCard: React.FC<{ index: number; wave: SharedValue<number>; dealt: SharedValue<number> }> = ({
+  index,
+  wave,
+  dealt,
 }) => {
-  const insets = useSafeAreaInsets();
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const hasFiredReady = useRef(false);
-
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [tipIndex, setTipIndex] = useState(0);
-
-  const clampedTarget = clampProgress(progress);
-  const animProgress = useRef(new Animated.Value(clampedTarget)).current;
-  const glowPulseAnim = useRef(new Animated.Value(0)).current;
-  const logoFloatAnim = useRef(new Animated.Value(0)).current;
-  const shimmerAnim = useRef(new Animated.Value(0)).current;
-  const tipFadeAnim = useRef(new Animated.Value(1)).current;
-  const tipSlideAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) setReduceMotion(Boolean(enabled));
-      })
-      .catch(() => {});
-
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
-      setReduceMotion(Boolean(enabled));
-    });
-    return () => {
-      mounted = false;
-      sub?.remove?.();
+  const place = index - (HAND.length - 1) / 2;
+  const cardStyle = useAnimatedStyle(() => {
+    const flip = Math.min(1, Math.max(0, ((wave.value % 1) - index * FLIP_DELAY) / FLIP_LENGTH));
+    const height = Math.sin(flip * Math.PI);
+    return {
+      transform: [
+        { translateX: place * CARD_STEP * dealt.value },
+        { translateY: place * place * 4 * dealt.value - height * HOP },
+        { rotate: `${place * 7 * dealt.value}deg` },
+        { scaleX: Math.max(0.02, Math.abs(Math.cos(flip * Math.PI))) },
+      ],
     };
-  }, []);
+  });
+  const turned = (value: number) => {
+    'worklet';
+    const middle = index * FLIP_DELAY + FLIP_LENGTH / 2;
+    return value >= middle && value < 1 + middle;
+  };
+  const frontStyle = useAnimatedStyle(() => ({ opacity: turned(wave.value) ? 0 : 1 }));
+  const specialStyle = useAnimatedStyle(() => ({ opacity: turned(wave.value) ? 1 : 0 }));
+  const [front, special] = HAND[index];
+  return (
+    <Animated.View style={[styles.card, cardStyle]}>
+      <Animated.View style={frontStyle}>
+        <CardView card={front} size="medium" disabled style={OPAQUE} />
+      </Animated.View>
+      <Animated.View style={[styles.absolute, specialStyle]}>
+        <CardView card={special} size="medium" disabled style={OPAQUE} />
+      </Animated.View>
+    </Animated.View>
+  );
+};
 
-  // GPU-accelerated progress bar fill using translateX inside overflow:hidden
-  useEffect(() => {
-    Animated.timing(animProgress, {
-      toValue: clampedTarget,
-      duration: reduceMotion ? 160 : 380,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [clampedTarget, animProgress, reduceMotion]);
-
-  // Subtle breathing logo float & warm halo pulse
-  useEffect(() => {
-    if (reduceMotion) {
-      glowPulseAnim.setValue(0.5);
-      logoFloatAnim.setValue(0.5);
-      return;
-    }
-
-    const glowLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(glowPulseAnim, {
-          toValue: 1,
-          duration: 1650,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(glowPulseAnim, {
-          toValue: 0,
-          duration: 1650,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-
-    const floatLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(logoFloatAnim, {
-          toValue: 1,
-          duration: 1900,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(logoFloatAnim, {
-          toValue: 0,
-          duration: 1900,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-
-    glowLoop.start();
-    floatLoop.start();
-    return () => {
-      glowLoop.stop();
-      floatLoop.stop();
-    };
-  }, [glowPulseAnim, logoFloatAnim, reduceMotion]);
-
-  // Traveling gloss shimmer across the golden fill bar
+const CardHand: React.FC<{ scale: number }> = ({ scale }) => {
+  const reduceMotion = useReducedMotion();
+  const wave = useSharedValue(0);
+  const dealt = useSharedValue(reduceMotion ? 1 : 0.15);
   useEffect(() => {
     if (reduceMotion) return;
-    const shimmerLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(shimmerAnim, {
-          toValue: 1,
-          duration: 1600,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.delay(500),
-        Animated.timing(shimmerAnim, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ])
+    dealt.value = withSpring(1, { mass: 1, damping: 16, stiffness: 190 });
+    wave.value = withDelay(
+      350,
+      withRepeat(withTiming(2, { duration: WAVE_TIME * 2, easing: Easing.linear }), -1)
     );
-    shimmerLoop.start();
-    return () => shimmerLoop.stop();
-  }, [shimmerAnim, reduceMotion]);
+    return () => {
+      cancelAnimation(dealt);
+      cancelAnimation(wave);
+    };
+  }, [dealt, reduceMotion, wave]);
+  return (
+    <View style={{ width: HAND_WIDTH * scale, height: HAND_HEIGHT * scale }} accessible={false} aria-hidden>
+      <View style={[styles.hand, { transform: [{ scale }] }]}>
+        {HAND.map((_, i) => (
+          <FlippingGameCard key={i} index={i} wave={wave} dealt={dealt} />
+        ))}
+      </View>
+    </View>
+  );
+};
 
-  // Smooth rotating gameplay tips
+// ---------------------------------------------------------------- Loading bar
+
+const BAR_HEIGHT = 30;
+const BAR_BORDER = 3;
+const STAR_SIZE = 40;
+const SHINE_WIDTH = 34;
+
+const LoadingBar: React.FC<{ width: number; progress: number }> = ({ width, progress }) => {
+  const reduceMotion = useReducedMotion();
+  const inner = width - BAR_BORDER * 2;
+  const filled = useSharedValue(progress);
+  const shine = useSharedValue(0);
+
+  // Go to the new value, then creep on a little, so a slow step never looks frozen
   useEffect(() => {
-    const intervalId = setInterval(() => {
-      Animated.parallel([
-        Animated.timing(tipFadeAnim, {
-          toValue: 0,
-          duration: reduceMotion ? 100 : 180,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(tipSlideAnim, {
-          toValue: reduceMotion ? 0 : -4,
-          duration: reduceMotion ? 100 : 180,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]).start(({ finished }) => {
-        if (!finished) return;
-        setTipIndex((prev) => getNextLoadingTipIndex(prev));
-        tipSlideAnim.setValue(reduceMotion ? 0 : 5);
-        Animated.parallel([
-          Animated.timing(tipFadeAnim, {
-            toValue: 1,
-            duration: reduceMotion ? 120 : 220,
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: true,
-          }),
-          Animated.timing(tipSlideAnim, {
-            toValue: 0,
-            duration: reduceMotion ? 120 : 220,
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: true,
-          }),
-        ]).start();
-      });
-    }, 2600);
+    const creepTo = progress < 100 ? progress + (100 - progress) * 0.25 : 100;
+    filled.value = withSequence(
+      withTiming(progress, { duration: 380, easing: Easing.out(Easing.cubic) }),
+      withTiming(creepTo, { duration: 6000, easing: Easing.out(Easing.quad) })
+    );
+  }, [filled, progress]);
 
-    return () => clearInterval(intervalId);
-  }, [reduceMotion, tipFadeAnim, tipSlideAnim]);
+  useEffect(() => {
+    if (reduceMotion) return;
+    shine.value = withRepeat(withTiming(1, { duration: 1700, easing: Easing.inOut(Easing.ease) }), -1);
+    return () => cancelAnimation(shine);
+  }, [reduceMotion, shine]);
 
-  const handleRootLayout = () => {
-    if (!hasFiredReady.current) {
-      hasFiredReady.current = true;
-      onReady?.();
-    }
+  const fillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (filled.value / 100 - 1) * inner }],
+  }));
+  const shineStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: interpolate(shine.value, [0, 1], [-SHINE_WIDTH * 2, inner]) }, { skewX: '-22deg' }],
+  }));
+  const starStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: (filled.value / 100) * inner + BAR_BORDER - STAR_SIZE / 2 },
+      { rotate: `${filled.value * 3.6}deg` },
+    ],
+  }));
+  return (
+    <View
+      style={{ width }}
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(progress) }}
+    >
+      <View style={styles.barTrack}>
+        <Animated.View style={[styles.barFill, fillStyle]}>
+          <Svg width="100%" height="100%" viewBox="0 0 100 30" preserveAspectRatio="none">
+            <Defs>
+              <LinearGradient id="goldFill" x1="0%" y1="0%" x2="0%" y2="100%">
+                <Stop offset="0%" stopColor="#FFE36B" />
+                <Stop offset="55%" stopColor="#FFC629" />
+                <Stop offset="100%" stopColor="#F08A00" />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="100" height="30" fill="url(#goldFill)" />
+          </Svg>
+          <View style={styles.barGloss} />
+          {!reduceMotion && <Animated.View style={[styles.goldShimmerSweep, shineStyle]} />}
+        </Animated.View>
+      </View>
+      <Animated.Image source={STAR} fadeDuration={0} style={[styles.barStar, starStyle]} />
+    </View>
+  );
+};
+
+// ---------------------------------------------------------------- Tip
+
+const TipBubble: React.FC<{ width: number; mascotHeight: number }> = ({ width, mascotHeight }) => {
+  const reduceMotion = useReducedMotion();
+  // Start with a different tip each time: a quick start only ever shows the first one
+  const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * LOADING_TIPS.length));
+  const shown = useSharedValue(1);
+
+  useEffect(() => {
+    const timer = setInterval(() => setTipIndex((current) => getNextLoadingTipIndex(current)), TIP_TIME);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    shown.value = 0;
+    shown.value = withTiming(1, { duration: reduceMotion ? 120 : 260, easing: Easing.out(Easing.cubic) });
+  }, [reduceMotion, shown, tipIndex]);
+
+  const tipStyle = useAnimatedStyle(() => ({
+    opacity: shown.value,
+    transform: [{ translateY: reduceMotion ? 0 : (1 - shown.value) * 6 }],
+  }));
+  return (
+    <View style={[styles.tipRow, { width }]}>
+      <CoachMascot height={mascotHeight} hopKey={`tip_${tipIndex}`} />
+      <View style={styles.bubble}>
+        <View style={styles.bubbleTail} />
+        <Animated.View style={tipStyle}>
+          <Text style={styles.tipTitle}>TIP</Text>
+          <Text style={styles.tipText} numberOfLines={3} maxFontSizeMultiplier={1.15}>
+            {LOADING_TIPS[tipIndex]}
+          </Text>
+        </Animated.View>
+      </View>
+    </View>
+  );
+};
+
+// ---------------------------------------------------------------- Screen
+
+const TIP_HEIGHT = 84;
+const BAR_BLOCK_HEIGHT = 64;
+const MAX_CONTENT_WIDTH = 360;
+
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress = 0, status = 'Shuffling deck...', onReady }) => {
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
+  // App.tsx loads these fonts too; this only tells when they are here. Until then no text is shown,
+  // because Android keeps a text in the wrong font once it is drawn.
+  const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
+  const isTextReady = fontsLoaded || !!fontError;
+
+  const hasFiredReady = useRef(false);
+  const handleLayout = () => {
+    if (hasFiredReady.current) return;
+    hasFiredReady.current = true;
+    onReady?.();
   };
 
-  // Responsive metrics across phones, tablets & landscape
-  const shortEdge = Math.min(screenWidth, screenHeight);
-  const isCompactHeight = screenHeight < 640;
-  const logoWidth = Math.round(Math.min(344, Math.max(220, shortEdge * 0.8)));
-  const logoHeight = Math.round(logoWidth * (1545 / 2048));
-  const glowSize = Math.round(logoWidth * 1.24);
-  const cardScale = Math.min(1.05, Math.max(0.75, shortEdge / 390));
-  const barWidth = Math.round(Math.min(320, Math.max(220, screenWidth * 0.74)));
-  const barTrackInnerWidth = barWidth - 14;
+  const layout = getHomeLayout(width, height, insets.top, insets.bottom);
+  const isLandscape = width > height;
+  const logoWidth = isLandscape ? Math.min(width * 0.4, (height * 0.66) / LOGO_ASPECT) : layout.logoWidth;
+  const logoHeight = logoWidth * LOGO_ASPECT;
+  const logoX = isLandscape ? width * 0.27 : width / 2;
+  const logoY = isLandscape ? height * 0.47 : layout.logoCenterY;
 
-  const fillTranslateX = animProgress.interpolate({
-    inputRange: [0, 100],
-    outputRange: [-barTrackInnerWidth, 0],
-    extrapolate: 'clamp',
-  });
+  // The loader stands below the logo, or beside it when the phone lies on its side
+  const loader = isLandscape
+    ? { left: width * 0.5, right: 24, top: 20, bottom: 20 }
+    : { left: 0, right: 0, top: logoY + logoHeight / 2 + 10, bottom: Math.max(98 * layout.decor, insets.bottom + 12) };
+  const loaderHeight = height - loader.top - loader.bottom;
+  const contentWidth = Math.min(width - loader.left - loader.right - 48, MAX_CONTENT_WIDTH);
+  const handScale = Math.min(1.2, (contentWidth - 24) / HAND_WIDTH, (loaderHeight - TIP_HEIGHT - BAR_BLOCK_HEIGHT - 24) / HAND_HEIGHT);
 
-  const shimmerTranslateX = shimmerAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-70, barTrackInnerWidth + 40],
-  });
+  const logoScale = useSharedValue(reduceMotion ? 1 : 0.88);
+  const logoFloat = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion) return;
+    logoScale.value = withSpring(1, { mass: 1, damping: 11, stiffness: 210 });
+    logoFloat.value = withRepeat(withTiming(-4, { duration: 1800, easing: Easing.inOut(Easing.sin) }), -1, true);
+    return () => {
+      cancelAnimation(logoScale);
+      cancelAnimation(logoFloat);
+    };
+  }, [logoFloat, logoScale, reduceMotion]);
+  const logoStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: logoFloat.value }, { scale: logoScale.value }],
+  }));
 
-  const glowScale = glowPulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.95, 1.07],
-  });
-  const glowOpacity = glowPulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.68, 1],
-  });
-
-  const logoTranslateY = logoFloatAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-5, 5],
-  });
-
-  const formattedStatus = status.trim().toUpperCase() || 'SHUFFLING DECK...';
-
+  const haloSize = logoWidth * 1.15;
   return (
-    <View style={styles.container} onLayout={handleRootLayout}>
-      {/* Seasonal Painted Valley Background (`src/constants/sceneBackground.ts`) */}
-      <Image
-        source={SCENE_BACKGROUND}
-        fadeDuration={0}
-        resizeMode="cover"
-        style={styles.bgImage}
+    <View style={styles.container} onLayout={handleLayout}>
+      <ComicBackdrop
+        layout={layout}
+        behind={
+          <SunRays
+            centerX={logoX}
+            centerY={logoY}
+            radius={Math.hypot(Math.max(logoX, width - logoX), Math.max(logoY, height - logoY))}
+          />
+        }
       />
 
-      {/* Ambient Sky Stars from `assets/home/` */}
-      <Image
-        source={STAR_5PT}
-        fadeDuration={0}
-        style={[styles.skyStar, { left: '22%', top: '12%' }]}
-        resizeMode="contain"
-      />
-      <Image
-        source={SPARKLE_4PT}
-        fadeDuration={0}
-        style={[styles.skySparkle, { right: '20%', top: '19%' }]}
-        resizeMode="contain"
-      />
-
-      {/* Real In-Game Rival Cards Gently Floating in Background Corners */}
-      {FLOATING_CARDS.map((spec) => (
-        <FloatingGameCard
-          key={spec.id}
-          spec={spec}
-          sizeScale={cardScale}
-          reduceMotion={reduceMotion}
+      <View style={styles.stage}>
+        <Image
+          source={LOGO_HALO}
+          fadeDuration={0}
+          style={[
+            styles.absolute,
+            { left: logoX - haloSize / 2, top: logoY - haloSize / 2, width: haloSize, height: haloSize },
+          ]}
         />
-      ))}
+        <Animated.View
+          style={[styles.absolute, { left: logoX - logoWidth / 2, top: logoY - logoHeight / 2 }, logoStyle]}
+        >
+          <Image
+            source={RIVAL_LOGO}
+            fadeDuration={0}
+            resizeMethod="scale"
+            style={{ width: logoWidth, height: logoHeight }}
+            resizeMode="contain"
+            accessibilityLabel="Rival Card Logo"
+          />
+        </Animated.View>
 
-      {/* Main Vertical Safe-Area Layout */}
-      <View
-        style={[
-          styles.safeContent,
-          {
-            paddingTop: Math.max(insets.top + 16, isCompactHeight ? 18 : 36),
-            paddingBottom: Math.max(insets.bottom + 20, isCompactHeight ? 18 : 38),
-          },
-        ]}
-      >
-        {/* Centerpiece Hero: Pulsing Warm Glow + Official Rival Card Logo */}
-        <View style={styles.heroSlot}>
-          <View style={styles.heroCenterBox}>
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.heroAura,
-                {
-                  width: glowSize,
-                  height: glowSize * 0.82,
-                  opacity: glowOpacity,
-                  transform: [{ scale: glowScale }],
-                },
-              ]}
-            >
-              <Svg width="100%" height="100%" viewBox="0 0 100 100">
-                <Defs>
-                  <RadialGradient id="logoWarmAura" cx="50%" cy="50%" r="50%">
-                    <Stop offset="0%" stopColor="#FFF099" stopOpacity="0.82" />
-                    <Stop offset="45%" stopColor="#FBBF24" stopOpacity="0.38" />
-                    <Stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
-                  </RadialGradient>
-                </Defs>
-                <Circle cx="50" cy="50" r="48" fill="url(#logoWarmAura)" />
-              </Svg>
-            </Animated.View>
-
-            <Animated.View style={{ transform: [{ translateY: logoTranslateY }] }}>
-              <Image
-                source={RIVAL_LOGO}
-                fadeDuration={0}
-                resizeMethod="scale"
-                style={{ width: logoWidth, height: logoHeight }}
-                resizeMode="contain"
-                accessibilityLabel="Rival Card Logo"
-              />
-            </Animated.View>
-          </View>
-        </View>
-
-        {/* Bottom Progress Capsule, Outlined Status & Rotating Gameplay Tip */}
-        <View style={styles.bottomLoaderArea}>
-          <View style={[styles.progressOuterRim, { width: barWidth }]}>
-            <View style={styles.progressTrack}>
-              <View style={styles.trackTopHighlight} />
-
-              {/* GPU-Composited Animated Golden Progress Fill */}
-              <Animated.View
-                style={[
-                  styles.progressFillClip,
-                  {
-                    width: barTrackInnerWidth,
-                    opacity: clampedTarget > 0 ? 1 : 0,
-                    transform: [{ translateX: fillTranslateX }],
-                  },
-                ]}
-              >
-                <Svg
-                  width="100%"
-                  height="100%"
-                  viewBox="0 0 100 30"
-                  preserveAspectRatio="none"
-                  style={StyleSheet.absoluteFill}
-                >
-                  <Defs>
-                    <LinearGradient id="goldFill" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#FFF39E" />
-                      <Stop offset="28%" stopColor="#FFD23F" />
-                      <Stop offset="76%" stopColor="#F59E0B" />
-                      <Stop offset="100%" stopColor="#C96A04" />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect x="0" y="0" width="100" height="30" fill="url(#goldFill)" />
-                </Svg>
-
-                <View style={styles.goldGlossHighlight} />
-
-                {!reduceMotion && (
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.goldShimmerSweep,
-                      { transform: [{ translateX: shimmerTranslateX }, { skewX: '-22deg' }] },
-                    ]}
-                  />
-                )}
-              </Animated.View>
-            </View>
-          </View>
-
-          {/* Bold Outlined Loading Status Text */}
-          <View style={styles.statusContainer}>
-            <OutlinedLabel text={formattedStatus} style={styles.statusText} />
-          </View>
-
-          {/* Rotating Gameplay Tip */}
-          <Animated.View
-            style={[
-              styles.tipPill,
-              {
-                opacity: tipFadeAnim,
-                transform: [{ translateY: tipSlideAnim }],
-              },
-            ]}
-          >
-            <Text numberOfLines={2} maxFontSizeMultiplier={1.15} style={styles.tipText}>
-              <Text style={styles.tipPrefix}>TIP: </Text>
-              {LOADING_TIPS[tipIndex]}
+        <View style={[styles.loader, loader]}>
+          {handScale > 0.45 && <CardHand key={isTextReady ? 'ready' : 'waiting'} scale={handScale} />}
+          <View style={styles.barBlock}>
+            <LoadingBar width={contentWidth} progress={clampProgress(progress)} />
+            <Text style={[styles.status, !isTextReady && styles.hidden]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+              {isTextReady ? status : ' '}
             </Text>
-          </Animated.View>
+          </View>
+          <View style={styles.tipSlot}>
+            {isTextReady && <TipBubble width={contentWidth} mascotHeight={contentWidth < 300 ? 58 : TIP_HEIGHT - 8} />}
+          </View>
         </View>
       </View>
     </View>
@@ -589,158 +408,142 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0B1020',
-    position: 'relative',
+    backgroundColor: CREAM_BG,
     overflow: 'hidden',
   },
-  bgImage: {
+  absolute: {
+    position: 'absolute',
+  },
+  stage: {
     ...StyleSheet.absoluteFill,
-    width: '100%',
-    height: '100%',
-  },
-  skyStar: {
-    position: 'absolute',
-    width: 18,
-    height: 18,
-    opacity: 0.72,
-    zIndex: 2,
-  },
-  skySparkle: {
-    position: 'absolute',
-    width: 16,
-    height: 16,
-    opacity: 0.75,
-    zIndex: 2,
-  },
-  floatingCardWrap: {
-    position: 'absolute',
-    zIndex: 3,
-  },
-  safeContent: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
     zIndex: 10,
   },
-  heroSlot: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-  },
-  heroCenterBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  heroAura: {
-    position: 'absolute',
-  },
-  bottomLoaderArea: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingBottom: 6,
-  },
-  progressOuterRim: {
-    height: 36,
-    borderRadius: 999,
-    backgroundColor: OUTLINE_COLOR,
-    padding: 4,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.48,
-    shadowRadius: 10,
-    elevation: 10,
-  },
-  progressTrack: {
-    flex: 1,
-    borderRadius: 999,
-    backgroundColor: '#192236',
-    borderWidth: 1.5,
-    borderColor: '#364362',
-    padding: 3,
-    overflow: 'hidden',
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  trackTopHighlight: {
+  ray: {
     position: 'absolute',
     top: 0,
-    left: 8,
-    right: 8,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: 0,
+    height: 0,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: 'rgba(255, 198, 41, 0.3)',
   },
-  progressFillClip: {
-    height: '100%',
-    borderRadius: 999,
-    overflow: 'hidden',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: '#B45309',
-  },
-  goldGlossHighlight: {
+  loader: {
     position: 'absolute',
-    top: 2,
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+  },
+
+  hand: {
+    width: HAND_WIDTH,
+    height: HAND_HEIGHT,
+    transformOrigin: 'top left',
+  },
+  card: {
+    position: 'absolute',
+    left: (HAND_WIDTH - CARD_WIDTH) / 2,
+    top: HOP,
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+  },
+
+  barBlock: {
+    alignItems: 'center',
+    gap: 9,
+  },
+  barTrack: {
+    height: BAR_HEIGHT,
+    borderRadius: BAR_HEIGHT / 2,
+    borderWidth: BAR_BORDER,
+    borderBottomWidth: BAR_BORDER + 2,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  barFill: {
+    width: '100%',
+    height: '100%',
+    overflow: 'hidden',
+  },
+  barGloss: {
+    position: 'absolute',
+    top: 3,
     left: 6,
-    right: 6,
-    height: 4.5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.56)',
+    right: 14,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.6)',
   },
   goldShimmerSweep: {
     position: 'absolute',
     top: -4,
     bottom: -4,
-    width: 34,
-    backgroundColor: 'rgba(255, 255, 255, 0.34)',
+    width: SHINE_WIDTH,
+    backgroundColor: 'rgba(255, 255, 255, 0.4)',
   },
-  statusContainer: {
-    marginTop: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outlinedWrap: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outlinedStroke: {
+  barStar: {
     position: 'absolute',
     left: 0,
-    right: 0,
-    textAlign: 'center',
+    top: (BAR_HEIGHT - STAR_SIZE) / 2 - 1,
+    width: STAR_SIZE,
+    height: STAR_SIZE,
+    resizeMode: 'contain',
   },
-  statusText: {
+  status: {
     ...FONT_DISPLAY,
-    fontSize: 17.5,
-    lineHeight: 21,
-    color: '#FFFFFF',
-    letterSpacing: 1.1,
+    fontSize: 18,
+    lineHeight: 22,
+    letterSpacing: 0.4,
+    color: COMIC_NAVY,
     textAlign: 'center',
   },
-  tipPill: {
-    marginTop: 10,
-    backgroundColor: 'rgba(10, 15, 28, 0.78)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(251, 191, 36, 0.45)',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    maxWidth: 336,
+  hidden: {
+    opacity: 0,
+  },
+
+  tipSlot: {
+    minHeight: TIP_HEIGHT,
+    justifyContent: 'center',
+  },
+  tipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  bubble: {
+    flex: 1,
+    minHeight: 68,
+    justifyContent: 'center',
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 18,
+    borderWidth: 2.5,
+    borderBottomWidth: 4.5,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
+  },
+  bubbleTail: {
+    position: 'absolute',
+    left: -9,
+    top: '42%',
+    width: 14,
+    height: 14,
+    borderLeftWidth: 2.5,
+    borderBottomWidth: 2.5,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
+    transform: [{ rotate: '45deg' }],
+  },
+  tipTitle: {
+    ...FONT_DISPLAY,
+    fontSize: 13,
+    lineHeight: 16,
+    letterSpacing: 0.6,
+    color: '#D9480F',
   },
   tipText: {
     ...FONT_LABEL,
-    fontSize: 11.5,
-    lineHeight: 15,
-    color: '#F8FAFC',
-    textAlign: 'center',
-  },
-  tipPrefix: {
-    ...FONT_LABEL_HEAVY,
-    color: '#FBBF24',
+    fontSize: 13.5,
+    lineHeight: 17.5,
+    color: '#3B4A6B',
   },
 });

@@ -771,7 +771,7 @@ class PlayerProfileService {
         };
       }
 
-      const updatedUnlocked = normalizeUnlockedAvatars([...current.unlockedAvatars, key], key);
+      const updatedUnlocked = normalizeAllUnlockedAvatars([...current.unlockedAvatars, key], key);
       const updated: PlayerProfile = {
         ...current,
         coins: current.coins - avatar.coinCost,

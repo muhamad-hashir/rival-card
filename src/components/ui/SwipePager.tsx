@@ -103,6 +103,7 @@ export const SwipePager: React.FC<SwipePagerProps> = ({ ref, page, pageWidth, he
     bounces={false}
     overScrollMode="never"
     showsHorizontalScrollIndicator={false}
+    keyboardShouldPersistTaps="handled"
     scrollEventThrottle={16}
     onScroll={onScroll}
     style={{ width: pageWidth, height, flexGrow: 0 }}

@@ -56,6 +56,16 @@ describe('Home screen layout', () => {
     assert.deepStrictEqual(getHomeLayout(800, 360, 24, 0), getHomeLayout(360, 800, 24, 0));
   });
 
+  test('the logo is centered in the room between the header and the buttons', () => {
+    for (const [w, h, top, bottom] of PHONES) {
+      const l = getHomeLayout(w, h, top, bottom);
+      const half = (l.logoWidth * LOGO_ASPECT) / 2;
+      const above = l.logoCenterY - half - (l.headerTop + HEADER_HEIGHT * l.header);
+      const below = h - l.controlsHeight - l.bottomSpace - (l.logoCenterY + half);
+      assert.ok(above >= 0 && Math.abs(above - below) < 0.01, `${w}x${h}: ${above.toFixed(1)} and ${below.toFixed(1)}`);
+    }
+  });
+
   test('balances stay short and never show more than the player has', () => {
     assert.strictEqual(formatBalance(0), '0');
     assert.strictEqual(formatBalance(738), '738');
