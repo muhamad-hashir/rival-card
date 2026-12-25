@@ -23,8 +23,8 @@
 - **Special Power Cards** (`2` of each per deck — inspectable anytime in the Home screen **✨ Special Cards** 4-portion catalogue):
   - 🔄 **Rival Swap**: Play anytime to choose the active color and swap your entire hand using smart **3-tier targeting** (fewest cards → highest hand strength → next in turn order). If swapping leaves you with 1 card, **RIVAL!** is automatically declared so opponents cannot penalize you with a `+2` catch.
   - 🔇 **Mute**: Play anytime to change color, silence the next rival, and skip their turn for **1 round** (or **2 full rounds** when played as an identical pair!).
-  - 🛡️ **Shield**: Play on your turn as a Wild color-changer, OR react within a **3-second Defense Window** to completely block any incoming `+2`, `+4`, or escalated stack (`+6`, `+8`) while keeping zero penalty cards.
-  - 🪞 **Mirror**: Play on your turn as a Wild color-changer, OR react within **3 seconds** to reflect `+2`, `+4`, `Skip`, `Mute`, or `Rival Swap` back onto the attacker! Includes the **Counter-Mirror** rule (an attacker holding Mirror gets one 3s bounce-cancel window; max 1 bounce).
+  - 🛡️ **Shield**: Play on your turn as a Wild color-changer, OR react within a **6-second Defense Window** to completely block any incoming `+2`, `+4`, or escalated stack (`+6`, `+8`) while keeping zero penalty cards.
+  - 🪞 **Mirror**: Play on your turn as a Wild color-changer, OR react within **6 seconds** to reflect `+2`, `+4`, or an escalated stack back onto the attacker (not `Skip`, `Mute`, or `Rival Swap`)! Includes the **Counter-Mirror** rule (an attacker holding Mirror gets one 6s bounce-cancel window; max 1 bounce).
 
 ### 2. Identical Pair Play & Draw Card Stacking
 - **Pair Play (`⚡ Play Pair (x2)`)**: Select two identical cards (same color and value) in your hand to open a compact floating quick-action pill and drop both simultaneously—or choose **Play Single** to hold one back.

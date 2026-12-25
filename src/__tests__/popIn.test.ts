@@ -35,8 +35,7 @@ describe('Popups open with a small bounce', () => {
     const names = [
       'ProfileModal',
       'ModesModal',
-      'HowToPlayModal',
-      'SpecialCardsModal',
+      'GuideModal', // How to Play and Special Cards
       'LeaveConfirmationModal',
       'PrivateSeriesModal',
       'MultiplayerLobbyModal',

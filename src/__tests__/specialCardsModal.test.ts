@@ -1,6 +1,7 @@
 // src/__tests__/specialCardsModal.test.ts - Unit tests for 4-Portion Special Cards Catalogue Modal
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DEFENSE_REACTION_DURATION_MS } from '../gameEngine';
 import {
   SPECIAL_CARDS_CATALOG,
   SPECIAL_CARDS_TOTAL,
@@ -49,9 +50,11 @@ describe('Special Cards 4-Portion Catalogue Modal', () => {
     assert.ok(mute.details.some((d) => d.description.includes('skip')));
 
     const shield = SPECIAL_CARDS_CATALOG.find((c) => c.key === 'shield')!;
-    assert.ok(shield.details.some((d) => d.description.includes('3 seconds')));
+    const seconds = `${DEFENSE_REACTION_DURATION_MS / 1000} seconds`;
+    assert.ok(shield.details.some((d) => d.description.includes(seconds)), 'must match the real timer');
 
     const mirror = SPECIAL_CARDS_CATALOG.find((c) => c.key === 'mirror')!;
+    assert.ok(mirror.details.some((d) => d.description.includes(seconds)), 'must match the real timer');
     assert.ok(mirror.details.some((d) => d.description.includes('Counter-Mirror')));
     assert.ok(mirror.details.some((d) => d.description.includes('+2') && d.description.includes('+4')));
     assert.ok(

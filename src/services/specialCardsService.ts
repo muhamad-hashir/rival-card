@@ -1,4 +1,9 @@
 // src/services/specialCardsService.ts - Special Cards Catalogue data & pagination helpers
+import { DEFENSE_REACTION_DURATION_MS } from '../gameEngine';
+
+/** Taken from the engine, so the text can never disagree with the real timer. */
+const DEFENSE_SECONDS = DEFENSE_REACTION_DURATION_MS / 1000;
+
 export const SPECIAL_CARDS_TOTAL = 4;
 
 export type SpecialCardKey = 'swap' | 'mute' | 'shield' | 'mirror';
@@ -47,27 +52,23 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     accentColor: '#0F766E',
     accentTintBg: '#F0FDFA',
     accentBorderColor: '#99F6E4',
-    headline: 'Steal the strongest low-card hand on the table.',
+    headline: 'Trade your whole hand for a better one.',
     details: [
       {
-        label: 'Playable Anytime',
-        description:
-          'Play on any card on your turn, pick the new active color, and trade your entire remaining hand with a target opponent.',
+        label: 'Play it anytime',
+        description: 'Fits on any card, and you pick the new color too.',
       },
       {
-        label: 'Smart 3-Tier Targeting',
-        description:
-          'Automatically targets the opponent with the fewest cards—breaking ties by highest hand strength, then next in turn order.',
+        label: 'Who do you swap with?',
+        description: 'Always the rival with the fewest cards. If two are tied, the one with the stronger hand.',
       },
       {
-        label: 'Auto RIVAL! Shield',
-        description:
-          'If swapping leaves you with 1 card, RIVAL! is automatically declared so opponents cannot hit you with a +2 penalty.',
+        label: 'No need to call',
+        description: 'If the swap leaves you with 1 card, RIVAL! is called for you.',
       },
       {
-        label: 'Instant Swap',
-        description:
-          'Rival Swap executes immediately once you choose the new color—neither Shield nor Mirror can block or reflect it.',
+        label: 'Cannot be blocked',
+        description: 'Shield and Mirror do not work against a swap.',
       },
     ],
   },
@@ -82,27 +83,23 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     accentColor: '#B91C1C',
     accentTintBg: '#FEF2F2',
     accentBorderColor: '#FECACA',
-    headline: 'Silence your next rival and lock down their turn.',
+    headline: 'Silence the next player. They lose their turn.',
     details: [
       {
-        label: 'Playable Anytime',
-        description:
-          'Play on any active card during your turn and pick Red, Blue, Green, or Yellow for the table.',
+        label: 'Play it anytime',
+        description: 'Fits on any card, and you pick the new color too.',
       },
       {
-        label: 'Turn Lockdown',
-        description:
-          'Silences the next player in rotation and forces them to skip their turn (mute lasts 1 round—or 2 rounds when played as an identical pair!).',
+        label: 'Turn lost',
+        description: 'The next player must skip their turn. In 1v1 you play again right away!',
       },
       {
-        label: '1v1 Duel Tempo',
-        description:
-          'In 2-player matches, muting your rival skips them cleanly so play returns straight back to you.',
+        label: 'Two Mutes at once',
+        description: 'Play a pair and your rival stays muted for 2 rounds.',
       },
       {
-        label: 'Unblockable Lockdown',
-        description:
-          'Mute takes effect immediately when played—neither Shield nor Mirror can block or reflect a Mute.',
+        label: 'Cannot be blocked',
+        description: 'Shield and Mirror do not work against Mute.',
       },
     ],
   },
@@ -117,27 +114,23 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     accentColor: '#1D4ED8',
     accentTintBg: '#EFF6FF',
     accentBorderColor: '#BFDBFE',
-    headline: 'Defend against +2 / +4 strikes or play as a Wild.',
+    headline: 'Block a +2 or +4 and draw nothing.',
     details: [
       {
-        label: 'Active Play (Your Turn)',
-        description:
-          'Play directly from your hand like a standard Wild card anytime to choose the active color.',
+        label: 'When you are attacked',
+        description: `Tap Shield within ${DEFENSE_SECONDS} seconds to block the whole hit, even a big stack like +6 or +8.`,
       },
       {
-        label: '3-Second Reactive Block',
-        description:
-          'When targeted by Draw Two (+2) or Wild Draw 4 (+4)—including escalated stacks like +6 or +8—tap Shield within 3 seconds to block 100% of the penalty.',
+        label: 'After the block',
+        description: 'You draw 0 cards and it is your turn to play.',
       },
       {
-        label: 'Clean Resolution',
-        description:
-          'Your Shield moves onto the discard pile, zero penalty cards are drawn, and play advances cleanly.',
+        label: 'Only against +2 and +4',
+        description: 'Shield cannot stop Skip, Mute or Rival Swap.',
       },
       {
-        label: 'Top Tie-Breaker Tier',
-        description:
-          'If the 3-minute clock expires tied on card count, Shield counts as a Top-Tier Special (10 pts).',
+        label: 'Or play it as a Wild',
+        description: 'On your turn it fits on any card, and you pick the color.',
       },
     ],
   },
@@ -152,27 +145,23 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     accentColor: '#6D28D9',
     accentTintBg: '#F5F3FF',
     accentBorderColor: '#DDD6FE',
-    headline: 'Reflect incoming +2 and +4 draw attacks right back at the attacker.',
+    headline: 'Send a +2 or +4 back to the attacker.',
     details: [
       {
-        label: 'Active Play (Your Turn)',
-        description:
-          'Play directly from your hand like a Wild card on your turn to change the active table color.',
+        label: 'When you are attacked',
+        description: `Tap Mirror within ${DEFENSE_SECONDS} seconds. The attacker draws the cards, not you!`,
       },
       {
-        label: 'Draw Attacks Only (+2 & +4)',
-        description:
-          'Mirror only activates against incoming Draw Two (+2) and Wild Draw 4 (+4) attacks—including escalated stacks! Tap Mirror to bounce the draw penalty back onto the attacker (does not trigger on Skip, Mute, or Swap).',
+        label: 'Only against +2 and +4',
+        description: 'Works on +2, +4 and stacks. It does not trigger on Skip, Mute or Swap.',
       },
       {
-        label: 'Counter-Mirror Rule',
-        description:
-          'If the original attacker also holds a Mirror, they can Counter-Mirror once to cancel your reflection—returning the +2 or +4 penalty to you (both Mirrors are spent).',
+        label: 'Watch out!',
+        description: 'If the attacker has a Mirror too, they can Counter-Mirror once and send it back to you.',
       },
       {
-        label: 'Top Tie-Breaker Tier',
-        description:
-          'Counts as a Top-Tier Special (10 pts) when breaking 3-minute timeout ties.',
+        label: 'Or play it as a Wild',
+        description: 'On your turn it fits on any card, and you pick the color.',
       },
     ],
   },

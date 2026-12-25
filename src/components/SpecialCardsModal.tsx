@@ -1,37 +1,26 @@
-// src/components/SpecialCardsModal.tsx - Side-by-Side 4-Portion Special Cards Catalogue Modal
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Image,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+// src/components/SpecialCardsModal.tsx - Special Cards catalogue: one swipeable page per card
+import React from 'react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SPECIAL_CARDS_CATALOG } from '../services/specialCardsService';
+import type { SpecialCardCatalogItem, SpecialCardKey } from '../services/specialCardsService';
+import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
+import { GUIDE_PADDING, GuideModal, useGuideLayout } from './GuideModal';
+import type { GuideLayout } from './GuideModal';
+import { COMIC_NAVY } from './ui/ComicButton';
 import { StatIcon } from './ui/StatIcon';
-import { PopInView } from './ui/PopInView';
-import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
-import { hapticsService } from '../services/hapticsService';
-import { soundService } from '../services/soundService';
-import {
-  SPECIAL_CARDS_CATALOG,
-  SPECIAL_CARDS_TOTAL,
-  SpecialCardKey,
-  getSpecialCardIndicatorText,
-  getSpecialCardNextLabel,
-} from '../services/specialCardsService';
 
-const CARD_PREVIEW_IMAGES: Record<SpecialCardKey, any> = {
+const SPECIAL_FAN = require('../../assets/home/comic/special-fan.png');
+const CARD_PREVIEW_IMAGES: Record<SpecialCardKey, number> = {
   swap: require('../../card-previews/card-swap.png'),
   mute: require('../../card-previews/card-mute.png'),
   shield: require('../../card-previews/card-shield.png'),
   mirror: require('../../card-previews/card-mirror.png'),
 };
+const PREVIEW_ASPECT = 420 / 580;
+const GAP = 7;
+/** Four rules of two lines each, with the gaps between them. */
+const RULES_HEIGHT = 4 * 65 + 3 * GAP;
+const SHOWCASE = { min: 106, max: 148 };
 
 export interface SpecialCardsModalProps {
   visible: boolean;
@@ -39,654 +28,194 @@ export interface SpecialCardsModalProps {
   initialPage?: number;
 }
 
-export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({
-  visible,
-  onClose,
-  initialPage = 1,
-}) => {
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const isLandscape = screenWidth > screenHeight;
-  const catalogWidth = isLandscape ? Math.min(screenWidth - 36, 620) : 430;
-  const [currentPage, setCurrentPage] = useState<number>(initialPage);
-  const fadeAnim = useRef(new Animated.Value(1)).current;
-  const slideAnim = useRef(new Animated.Value(0)).current;
+const SpecialCardPage: React.FC<{ item: SpecialCardCatalogItem; layout: GuideLayout }> = ({ item, layout }) => {
+  const { isLandscape, pageHeight } = layout;
+  // On low screens the picture gets smaller, so the rules still fit without scrolling
+  const showcaseHeight = Math.max(SHOWCASE.min, Math.min(SHOWCASE.max, pageHeight - GAP - RULES_HEIGHT));
+  const rulesHeight = isLandscape ? pageHeight : pageHeight - GAP - showcaseHeight;
+  const ruleHeight = (rulesHeight - GAP * (item.details.length - 1)) / item.details.length;
+  const previewHeight = isLandscape ? Math.min(120, pageHeight * 0.48) : showcaseHeight - 20;
 
-  useEffect(() => {
-    if (visible) {
-      setCurrentPage(initialPage);
-      fadeAnim.setValue(1);
-      slideAnim.setValue(0);
-    }
-  }, [visible, initialPage, fadeAnim, slideAnim]);
-
-  const changePage = (newPage: number) => {
-    if (newPage < 1 || newPage > SPECIAL_CARDS_TOTAL || newPage === currentPage) return;
-
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-
-    const direction = newPage > currentPage ? 1 : -1;
-
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 110,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(slideAnim, {
-        toValue: -20 * direction,
-        duration: 110,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start(() => {
-      setCurrentPage(newPage);
-      slideAnim.setValue(20 * direction);
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 140,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(slideAnim, {
-          toValue: 0,
-          duration: 140,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ]).start();
-    });
-  };
-
-  const handleNext = () => {
-    if (currentPage < SPECIAL_CARDS_TOTAL) {
-      changePage(currentPage + 1);
-    } else {
-      hapticsService.cardSnap();
-      soundService.playCardSnap();
-      onClose();
-    }
-  };
-
-  const handleBack = () => {
-    if (currentPage > 1) {
-      changePage(currentPage - 1);
-    }
-  };
-
-  const handleClose = () => {
-    hapticsService.cardSelection();
-    soundService.playCardSnap();
-    onClose();
-  };
-
-  const activeItem = SPECIAL_CARDS_CATALOG[currentPage - 1] ?? SPECIAL_CARDS_CATALOG[0];
-  const isCompactWidth = screenWidth < 375;
+  const rules = item.details.map(({ label, description }) => (
+    <View key={label} style={[styles.rule, { minHeight: ruleHeight }]}>
+      <View style={styles.ruleTitleRow}>
+        <View style={[styles.ruleDot, { backgroundColor: item.accentColor }]} />
+        <Text style={styles.ruleTitle}>{label}</Text>
+      </View>
+      <Text style={styles.ruleText}>{description}</Text>
+    </View>
+  ));
 
   return (
-    <Modal
-      transparent
-      animationType="fade"
-      visible={visible}
-      onRequestClose={handleClose}
-      statusBarTranslucent
-      navigationBarTranslucent
-    >
-      <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
-        <PopInView
+    // Only scrolls when a small screen or a large system font needs more room
+    <ScrollView showsVerticalScrollIndicator={false} bounces={false} overScrollMode="never">
+      <View style={[styles.page, isLandscape && styles.pageRow]}>
+        <View
           style={[
-            styles.catalogCard,
-            {
-              maxWidth: catalogWidth,
-              maxHeight: isLandscape ? '94%' : '88%',
-              paddingTop: isLandscape ? 10 : 14,
-              paddingBottom: isLandscape ? 10 : 14,
-            },
+            styles.showcase,
+            isLandscape ? [styles.showcaseUpright, { minHeight: pageHeight }] : { minHeight: showcaseHeight },
+            { backgroundColor: item.accentTintBg, borderColor: item.accentBorderColor },
           ]}
         >
-          {/* Header Row */}
-          <View style={[styles.headerRow, isLandscape && { marginBottom: 6 }]}>
-            <View style={styles.headerLeftGroup}>
-              <StatIcon name="cards" size={16} badgeSize={28} />
-              <Text style={styles.headerTitle}>SPECIAL CARDS</Text>
-            </View>
-
-            <View style={styles.pagePill}>
-              <Text style={styles.pagePillText}>{getSpecialCardIndicatorText(currentPage)}</Text>
-            </View>
-
-            <TouchableOpacity
-              onPress={handleClose}
-              style={styles.closeBtn}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Close Special Cards Catalogue"
-            >
-              <Ionicons name="close" size={16} color="#334155" />
-            </TouchableOpacity>
-          </View>
-
-          {/* 4-Portion Quick Selector Strip */}
-          <View style={[styles.portionTabsRow, isLandscape && { marginBottom: 7 }]}>
-            {SPECIAL_CARDS_CATALOG.map((item) => {
-              const isSelected = item.page === currentPage;
-              return (
-                <TouchableOpacity
-                  key={item.key}
-                  onPress={() => changePage(item.page)}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`View ${item.title}`}
-                  testID={`special-card-tab-${item.key}`}
-                  style={[
-                    styles.portionTab,
-                    isSelected && {
-                      backgroundColor: item.accentColor,
-                      borderColor: '#0F1142',
-                    },
-                  ]}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
-                    <StatIcon
-                      name={item.iconName}
-                      size={15}
-                      framed={false}
-                      color={isSelected ? '#FFFFFF' : item.accentColor}
-                    />
-                    <Text
-                      style={[
-                        styles.portionTabText,
-                        isSelected && styles.portionTabTextActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.shortName}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {/* Main Catalogue Spread: Card Artwork on Left, Detailed Behavior on Right */}
-          <Animated.View
-            style={[
-              styles.spreadAnimatedWrap,
-              isLandscape && styles.spreadAnimatedWrapLandscape,
-              {
-                opacity: fadeAnim,
-                transform: [{ translateX: slideAnim }],
-              },
-            ]}
-          >
-            <View style={styles.spreadRow}>
-              {/* LEFT SIDE: High-Res Card Showcase */}
-              <View
-                style={[
-                  styles.showcaseColumn,
-                  isLandscape && { paddingVertical: 7 },
-                  {
-                    width: isLandscape ? '34%' : isCompactWidth ? '39%' : '41%',
-                    backgroundColor: activeItem.accentTintBg,
-                    borderColor: activeItem.accentBorderColor,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.categoryBadge,
-                    { backgroundColor: activeItem.accentColor },
-                  ]}
-                >
-                  <Text style={styles.categoryBadgeText} numberOfLines={1}>
-                    {activeItem.categoryBadge}
-                  </Text>
-                </View>
-
-                <View style={[styles.cardImageFrame, isLandscape && { paddingVertical: 3 }]}>
-                  <Image
-                    source={CARD_PREVIEW_IMAGES[activeItem.key]}
-                    style={[
-                      styles.cardPreviewImage,
-                      isLandscape && { minHeight: 100, maxHeight: 132 },
-                    ]}
-                    resizeMode="contain"
-                    accessibilityLabel={`${activeItem.title} card preview`}
-                  />
-                </View>
-
-                <Text style={styles.showcaseTitle} numberOfLines={1}>
-                  {activeItem.title}
-                </Text>
-                <View style={[styles.deckCountChip, isLandscape && { marginTop: 2 }]}>
-                  <Text style={styles.deckCountText}>{activeItem.deckCountLabel}</Text>
-                </View>
+          <Image
+            source={CARD_PREVIEW_IMAGES[item.key]}
+            fadeDuration={0}
+            style={[styles.preview, { height: previewHeight, width: previewHeight * PREVIEW_ASPECT }]}
+            resizeMode="contain"
+            accessibilityLabel={`${item.title} card`}
+          />
+          <View style={isLandscape ? styles.showcaseTextsUpright : styles.showcaseTexts}>
+            <Text style={[styles.title, { color: item.accentColor }]}>{item.title}</Text>
+            <Text style={styles.headline}>{item.headline}</Text>
+            <View style={[styles.chips, isLandscape && styles.chipsCentered]}>
+              <View style={[styles.chip, { backgroundColor: item.accentColor, borderColor: item.accentColor }]}>
+                <Text style={[styles.chipText, styles.chipTextWhite]}>{item.categoryBadge}</Text>
               </View>
-
-              {/* RIGHT SIDE: Detailed Abilities & Rules */}
-              <View style={[styles.detailsColumn, isLandscape && { gap: 4 }]}>
-                <View
-                  style={[
-                    styles.headlineBanner,
-                    isLandscape && { paddingVertical: 4.5, paddingHorizontal: 8 },
-                    {
-                      backgroundColor: activeItem.accentTintBg,
-                      borderColor: activeItem.accentBorderColor,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.headlineText, { color: activeItem.accentColor }]}>
-                    {activeItem.headline}
-                  </Text>
-                </View>
-
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  bounces={false}
-                  contentContainerStyle={[styles.detailsListContent, isLandscape && { gap: 4 }]}
-                >
-                  {activeItem.details.map((detail) => (
-                    <View
-                      key={detail.label}
-                      style={[
-                        styles.detailCard,
-                        isLandscape && { paddingVertical: 4.5, paddingHorizontal: 8 },
-                      ]}
-                    >
-                      <View style={[styles.detailTitleRow, isLandscape && { marginBottom: 1 }]}>
-                        <View
-                          style={[
-                            styles.detailAccentDot,
-                            { backgroundColor: activeItem.accentColor },
-                          ]}
-                        />
-                        <Text style={styles.detailLabel}>{detail.label}</Text>
-                      </View>
-                      <Text
-                        style={[
-                          styles.detailDescription,
-                          isLandscape && { fontSize: 10, lineHeight: 13 },
-                        ]}
-                      >
-                        {detail.description}
-                      </Text>
-                    </View>
-                  ))}
-                </ScrollView>
-              </View>
-            </View>
-          </Animated.View>
-
-          {/* Footer Navigation: Back, 4 Portion Dots, NEXT! */}
-          <View style={styles.footerRow}>
-            <TouchableOpacity
-              onPress={handleBack}
-              disabled={currentPage === 1}
-              style={[styles.backBtn, currentPage === 1 && styles.btnDisabled]}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel="Previous Special Card"
-              testID="special-cards-back-btn"
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Ionicons
-                  name="arrow-back"
-                  size={14}
-                  color={currentPage === 1 ? '#94A3B8' : '#475569'}
-                />
-                <Text style={[styles.backBtnText, currentPage === 1 && styles.textDisabled]}>
-                  Back
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            <View style={styles.dotsContainer}>
-              {SPECIAL_CARDS_CATALOG.map((item) => {
-                const isActive = item.page === currentPage;
-                return (
-                  <TouchableOpacity
-                    key={item.key}
-                    onPress={() => changePage(item.page)}
-                    style={[
-                      styles.dot,
-                      isActive
-                        ? [styles.dotActive, { backgroundColor: activeItem.accentColor }]
-                        : styles.dotInactive,
-                    ]}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Go to ${item.title}`}
-                    testID={`special-cards-dot-${item.page}`}
-                  />
-                );
-              })}
-            </View>
-
-            <TouchableOpacity
-              onPress={handleNext}
-              style={[
-                styles.nextBtn,
-                {
-                  backgroundColor:
-                    currentPage === SPECIAL_CARDS_TOTAL ? '#10B981' : activeItem.accentColor,
-                  borderColor: currentPage === SPECIAL_CARDS_TOTAL ? '#059669' : '#0F1142',
-                },
-              ]}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel={getSpecialCardNextLabel(currentPage)}
-              testID="special-cards-next-btn"
-            >
-              {currentPage >= SPECIAL_CARDS_TOTAL ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Text style={styles.nextBtnText}>Got It!</Text>
-                  <Ionicons name="checkmark" size={15} color="#FFFFFF" />
-                </View>
-              ) : (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Text style={styles.nextBtnText}>Next</Text>
-                  <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+              {!isLandscape && (
+                <View style={styles.chip}>
+                  <Text style={styles.chipText}>{item.deckCountLabel}</Text>
                 </View>
               )}
-            </TouchableOpacity>
+            </View>
           </View>
-        </PopInView>
+        </View>
+        <View style={[styles.rules, isLandscape && styles.rulesBeside]}>{rules}</View>
       </View>
-    </Modal>
+    </ScrollView>
+  );
+};
+
+export const SpecialCardsModal: React.FC<SpecialCardsModalProps> = ({ visible, onClose, initialPage }) => {
+  const layout = useGuideLayout();
+  return (
+    <GuideModal
+      visible={visible}
+      onClose={onClose}
+      initialPage={initialPage}
+      layout={layout}
+      title="SPECIAL CARDS"
+      art={SPECIAL_FAN}
+      testIDPrefix="special-cards"
+      pages={SPECIAL_CARDS_CATALOG.map((item) => ({
+        key: item.key,
+        tab: item.shortName,
+        accessibilityLabel: `View ${item.title}`,
+        color: item.accentColor,
+        renderIcon: (color) => <StatIcon name={item.iconName} size={15} framed={false} color={color} />,
+        content: <SpecialCardPage item={item} layout={layout} />,
+      }))}
+    />
   );
 };
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 12,
+  page: {
+    gap: GAP,
+    paddingHorizontal: GUIDE_PADDING,
   },
-  catalogCard: {
-    width: '100%',
-    maxWidth: 430,
-    maxHeight: '88%',
-    backgroundColor: '#FEF6E9',
-    borderRadius: 24,
-    borderWidth: 3,
-    borderColor: '#0F1142',
-    paddingTop: 14,
-    paddingBottom: 14,
-    paddingHorizontal: 14,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 8,
+  pageRow: {
+    flexDirection: 'row',
   },
-  headerRow: {
+  showcase: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  headerLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  headerEmoji: {
-    fontSize: 17,
-  },
-  headerTitle: {
-    ...FONT_DISPLAY,
-    fontSize: 15,
-    lineHeight: 18,
-    color: '#0F1142',
-    letterSpacing: 0.5,
-  },
-  pagePill: {
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1.5,
-    borderColor: '#F59E0B',
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 2.5,
-  },
-  pagePillText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#92400E',
-    letterSpacing: 0.6,
-  },
-  closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#E2D9C8',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  closeBtnText: {
-    fontSize: 13,
-    color: '#334155',
-    fontWeight: '900',
-  },
-
-  // 4-Portion Tabs
-  portionTabsRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: 10,
-  },
-  portionTab: {
-    flex: 1,
-    backgroundColor: '#FFFDF9',
-    borderWidth: 1.5,
-    borderBottomWidth: 3,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    paddingVertical: 7,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  portionTabText: {
-    ...FONT_DISPLAY,
-    fontSize: 10.5,
-    lineHeight: 12.5,
-    color: '#334155',
-  },
-  portionTabTextActive: {
-    color: '#FFFFFF',
-  },
-
-  // Split Catalogue Spread
-  spreadAnimatedWrap: {
-    minHeight: 310,
-    maxHeight: 390,
-  },
-  spreadAnimatedWrapLandscape: {
-    minHeight: 0,
-    maxHeight: undefined,
-    flexShrink: 1,
-  },
-  spreadRow: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'stretch',
-  },
-  showcaseColumn: {
+    gap: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
     borderRadius: 18,
     borderWidth: 2,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
-  categoryBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  categoryBadgeText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 8.5,
-    lineHeight: 10.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
-  },
-  cardImageFrame: {
-    flex: 1,
-    width: '100%',
-    alignItems: 'center',
+  showcaseUpright: {
+    width: '32%',
+    flexDirection: 'column',
     justifyContent: 'center',
-    paddingVertical: 6,
+    gap: 7,
+    paddingHorizontal: 8,
   },
-  cardPreviewImage: {
-    width: '100%',
-    height: '100%',
-    minHeight: 165,
-    maxHeight: 220,
+  preview: {
+    transform: [{ rotate: '-4deg' }],
   },
-  showcaseTitle: {
+  showcaseTexts: {
+    flex: 1,
+  },
+  showcaseTextsUpright: {
+    alignItems: 'center',
+  },
+  title: {
     ...FONT_DISPLAY,
+    fontSize: 21,
+    lineHeight: 25,
+  },
+  headline: {
+    ...FONT_LABEL,
+    marginTop: 2,
     fontSize: 13.5,
-    lineHeight: 16.5,
-    color: '#0F1142',
-    letterSpacing: 0.4,
-    textAlign: 'center',
+    lineHeight: 17.5,
+    color: '#3B4A6B',
   },
-  deckCountChip: {
-    marginTop: 4,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E2D9C8',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  deckCountText: {
-    ...FONT_LABEL,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#475569',
-  },
-
-  // Right Details Side
-  detailsColumn: {
-    flex: 1,
-    gap: 7,
-  },
-  headlineBanner: {
-    borderRadius: 14,
-    borderWidth: 1.5,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  headlineText: {
-    ...FONT_LABEL,
-    fontSize: 11.5,
-    lineHeight: 15,
-  },
-  detailsListContent: {
-    gap: 7,
-    paddingBottom: 2,
-  },
-  detailCard: {
-    backgroundColor: '#FFFDF9',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#E2D9C8',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  detailTitleRow: {
+  chips: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
+    flexWrap: 'wrap',
+    gap: 4,
+    marginTop: 7,
   },
-  detailAccentDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  detailLabel: {
-    ...FONT_DISPLAY,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#0F1142',
-  },
-  detailDescription: {
-    ...FONT_BODY,
-    fontSize: 10.5,
-    color: '#475569',
-    lineHeight: 14.5,
-  },
-
-  // Footer
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 2,
-    borderTopColor: '#E2D9C8',
-  },
-  backBtn: {
-    backgroundColor: '#F1F5F9',
-    borderWidth: 2,
-    borderBottomWidth: 3,
-    borderColor: '#CBD5E1',
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+  chipsCentered: {
     justifyContent: 'center',
-    alignItems: 'center',
   },
-  backBtnText: {
-    ...FONT_DISPLAY,
-    fontSize: 12,
-    lineHeight: 14.5,
-    color: '#475569',
+  chip: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#E3D6BD',
+    backgroundColor: '#FFFFFF',
   },
-  btnDisabled: {
-    opacity: 0.35,
+  chipText: {
+    ...FONT_LABEL_HEAVY,
+    fontSize: 9.5,
+    lineHeight: 12,
+    color: '#3B4A6B',
   },
-  textDisabled: {
-    color: '#94A3B8',
+  chipTextWhite: {
+    color: '#FFFFFF',
   },
-  dotsContainer: {
+  rules: {
+    gap: GAP,
+  },
+  rulesBeside: {
+    flex: 1,
+  },
+  rule: {
+    justifyContent: 'center',
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderBottomWidth: 3.5,
+    borderColor: '#E3D6BD',
+    backgroundColor: '#FFFFFF',
+  },
+  ruleTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    marginBottom: 1,
   },
-  dot: {
-    borderRadius: 999,
-  },
-  dotActive: {
-    width: 20,
-    height: 8,
-  },
-  dotInactive: {
+  ruleDot: {
     width: 8,
     height: 8,
-    backgroundColor: '#CBD5E1',
+    borderRadius: 4,
   },
-  nextBtn: {
-    borderWidth: 2,
-    borderBottomWidth: 4,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  nextBtnText: {
+  ruleTitle: {
     ...FONT_DISPLAY,
+    fontSize: 14,
+    lineHeight: 17,
+    color: COMIC_NAVY,
+  },
+  ruleText: {
+    ...FONT_LABEL,
     fontSize: 12,
-    lineHeight: 14.5,
-    color: '#FFFFFF',
-    letterSpacing: 0.4,
+    lineHeight: 15.5,
+    color: '#3B4A6B',
   },
 });

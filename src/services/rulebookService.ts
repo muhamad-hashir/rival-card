@@ -52,7 +52,7 @@ export const RULEBOOK_CHAPTERS: readonly RulebookChapter[] = [
     subtitle: 'Wild, +4, RIVAL! Shout & Penalties',
     topics: [
       'Wild Card & Wild Draw 4 (+4): Change active color anytime (+4 is stackable)',
-      'RIVAL! Shout: Tap RIVAL! when down to 1 card (2.5s CATCH RIVAL! +2 penalty if missed). Pairs that leave 1 card call it automatically',
+      'RIVAL! Shout: With 2 cards left, tap RIVAL! before you play (2.5s CATCH RIVAL! +2 penalty if missed). Pairs that leave 1 card call it automatically',
       'Special Cards Catalogue: Check Special Cards on Home Screen for Swap, Mute, and Shield / Mirror (defend & reflect +2 / +4 draw attacks only)',
     ],
   },
