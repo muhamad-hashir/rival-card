@@ -3,15 +3,19 @@ import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canPlayerCallRival,
-  chooseWildColor,
+  catchRival,
   declareRival,
+  isValidMove,
   playCard,
+  playerDrawCard,
   resolveDefenseWithMirror,
   resolveDefenseWithShield,
 } from '../gameEngine';
 import {
   STANDARD_DEFENSE_BANNER_MS,
   TUTORIAL_CARDS,
+  TUTORIAL_CHAPTERS,
+  TUTORIAL_COACH_ID,
   TUTORIAL_DEFENSE_BANNER_MS,
   TUTORIAL_PLAYER_ID,
   TUTORIAL_TOTAL_STEPS,
@@ -22,15 +26,19 @@ import {
   getTutorialStepGuide,
   isTutorialRivalCallAllowed,
 } from '../constants/tutorialScenario';
+import type { TutorialStepGuide, TutorialStepId } from '../constants/tutorialScenario';
 import {
   TUTORIAL_REWARD_COINS,
   TUTORIAL_REWARD_GEMS,
+  shouldInviteToTutorial,
   tutorialService,
 } from '../services/tutorialService';
 import {
   isEligibleCareerStatMatch,
   playerProfileService,
 } from '../services/playerProfileService';
+import { STANDARD_COLORS } from '../types';
+import type { StandardColor } from '../types';
 
 describe('Interactive Tutorial Progression, One-Time Reward & Stat Isolation', () => {
   beforeEach(async () => {
@@ -38,107 +46,124 @@ describe('Interactive Tutorial Progression, One-Time Reward & Stat Isolation', (
     await tutorialService.resetTutorialProgress();
   });
 
-  test('walks smoothly through all 11 tutorial steps covering matching, +2, +4, Wild, all 4 Special Cards, RIVAL!, and winning', () => {
+  /** Does what each lesson asks for until the match is over, and lists the lessons in order. */
+  function playTutorial(pick: Partial<Record<TutorialStepId, StandardColor>> = {}, stopAt?: TutorialStepId) {
     let state = createTutorialGameState('Tester', 'fox');
-    assert.strictEqual(state.players.length, 2);
-    assert.strictEqual(state.players[0].id, TUTORIAL_PLAYER_ID);
+    const lessons: TutorialStepGuide[] = [];
+    for (let i = 0; i < 40; i++) {
+      const guide = getTutorialStepGuide(state);
+      if (guide.stepNumber > 0) lessons.push(guide);
+      if (state.isGameOver || guide.id === stopAt) return { state, lessons };
+      const before = state;
+      const color = guide.requiredColor ?? pick[guide.id] ?? 'green';
+      switch (guide.targetControl) {
+        case 'card':
+          state = playCard(state, TUTORIAL_PLAYER_ID, guide.highlightedCardId!, { chosenColor: color });
+          break;
+        case 'deck':
+          state = playerDrawCard(state, TUTORIAL_PLAYER_ID);
+          break;
+        case 'defense_shield':
+          state = resolveDefenseWithShield(state, TUTORIAL_PLAYER_ID);
+          break;
+        case 'defense_mirror':
+          state = resolveDefenseWithMirror(state, TUTORIAL_PLAYER_ID);
+          break;
+        case 'catch':
+          state = catchRival(state, TUTORIAL_PLAYER_ID, TUTORIAL_COACH_ID);
+          break;
+        case 'call_rival':
+          state = declareRival(state, TUTORIAL_PLAYER_ID);
+          break;
+        case 'wait_bot':
+          state = executeTutorialBotStep(state);
+          break;
+      }
+      assert.notStrictEqual(state, before, `the match does not move on at ${guide.id}`);
+    }
+    throw new Error('The tutorial never ends');
+  }
 
-    // Step 1: Match Color (Red 7 on Red 3)
-    let guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'match_color');
-    assert.strictEqual(guide.stepNumber, 1);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.pRed7.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pRed7.id);
-    state = executeTutorialBotStep(state); // CoachBot plays Yellow 7
-
-    // Step 2: Match Number (Blue 7 on Yellow 7)
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'match_number');
-    assert.strictEqual(guide.stepNumber, 2);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.pBlue7.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pBlue7.id);
-    state = executeTutorialBotStep(state); // CoachBot plays Blue 2
-
-    // Step 3: Special Card #1 - Rival Swap executes immediately and advances to CoachBot
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'rival_swap');
-    assert.strictEqual(guide.stepNumber, 3);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.pSwap.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pSwap.id, { chosenColor: 'blue' });
-    assert.strictEqual(state.pendingDefense, null);
-    const botWaitGuide = getTutorialStepGuide(state);
-    assert.strictEqual(botWaitGuide.targetControl, 'wait_bot');
-    assert.strictEqual(botWaitGuide.stepNumber, 0);
-    assert.strictEqual(botWaitGuide.title, 'CoachBot Turn');
-    state = executeTutorialBotStep(state); // CoachBot attacks with +2 -> triggers Shield defense!
-
-    // Step 4: Special Card #2 - Shield reactive block vs Draw Two (+2)
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'shield_block');
-    assert.strictEqual(guide.stepNumber, 4);
-    assert.strictEqual(guide.targetControl, 'defense_shield');
-    state = resolveDefenseWithShield(state, TUTORIAL_PLAYER_ID);
-
-    // Step 5: Draw Two (+2) -> CoachBot draws 2 and skips back to Human
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'draw_two');
-    assert.strictEqual(guide.stepNumber, 5);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.cBlueDraw2.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cBlueDraw2.id);
-
-    // Step 6: Color Change (Wild) -> CoachBot responds with Wild +4 attack
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'wild_color');
-    assert.strictEqual(guide.stepNumber, 6);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.cWild.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cWild.id, { chosenColor: 'green' });
-    state = executeTutorialBotStep(state); // CoachBot attacks with Wild +4 -> triggers Mirror defense!
-
-    // Step 7: Special Card #3 - Mirror reflects Wild +4 back at CoachBot
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'mirror_reflect');
-    assert.strictEqual(guide.stepNumber, 7);
-    assert.strictEqual(guide.targetControl, 'defense_mirror');
-    assert.strictEqual(state.pendingDefense?.attackType, 'wild_draw4');
-    assert.strictEqual(state.pendingDefense?.drawPenalty, 4);
-    const coachCardsBeforeMirror = state.players[1].hand.length;
-    state = resolveDefenseWithMirror(state, TUTORIAL_PLAYER_ID);
-    assert.strictEqual(state.players[1].hand.length, coachCardsBeforeMirror + 4);
-
-    // Step 8: Wild Draw 4 (+4) with color selection
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'wild_draw4');
-    assert.strictEqual(guide.stepNumber, 8);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.cWildDraw4.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cWildDraw4.id);
-    assert.strictEqual(state.pendingColorChoice, true);
-    state = chooseWildColor(state, TUTORIAL_PLAYER_ID, 'yellow');
-
-    // Step 9: Calling RIVAL! BEFORE playing the second-to-last card (2 cards in hand)
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'call_rival');
-    assert.strictEqual(guide.stepNumber, 9);
-    assert.strictEqual(guide.targetControl, 'call_rival');
-    assert.strictEqual(state.players[0].hand.length, 2);
-    state = declareRival(state, TUTORIAL_PLAYER_ID);
-
-    // Step 10: Special Card #4 - Mute (second-to-last card) silences & skips CoachBot down to 1 card left
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'mute_rival');
-    assert.strictEqual(guide.stepNumber, 10);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.cMute.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cMute.id, { chosenColor: 'red' });
-
-    // Step 11: Final card & win
-    guide = getTutorialStepGuide(state);
-    assert.strictEqual(guide.id, 'final_card');
-    assert.strictEqual(guide.stepNumber, TUTORIAL_TOTAL_STEPS);
-    assert.strictEqual(guide.highlightedCardId, TUTORIAL_CARDS.cFinalWild.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cFinalWild.id, { chosenColor: 'blue' });
-
-    assert.strictEqual(state.isGameOver, true);
+  test('teaches 14 lessons in order, in 4 chapters, and ends with a win', () => {
+    const { state, lessons } = playTutorial();
+    assert.deepStrictEqual(
+      lessons.map((lesson) => `${lesson.stepNumber} ${lesson.id}`),
+      [
+        '1 match_color',
+        '2 match_number',
+        '3 draw_card',
+        '3 play_drawn',
+        '4 stack_draw2',
+        '5 rival_swap',
+        '6 shield_block',
+        '7 catch_rival',
+        '8 wild_color',
+        '9 mirror_reflect',
+        '10 skip_turn',
+        '11 wild_draw4',
+        '12 call_rival',
+        '13 mute_rival',
+        '14 final_card',
+        '14 finished',
+      ]
+    );
     assert.strictEqual(state.winner?.id, TUTORIAL_PLAYER_ID);
-    assert.strictEqual(getTutorialStepGuide(state).id, 'finished');
+    assert.ok(lessons.every((lesson) => lesson.totalSteps === TUTORIAL_TOTAL_STEPS));
+
+    let next = 1;
+    for (const { from, to } of TUTORIAL_CHAPTERS) {
+      assert.strictEqual(from, next);
+      next = to + 1;
+    }
+    assert.strictEqual(next, TUTORIAL_TOTAL_STEPS + 1);
+  });
+
+  test('can be finished with every colour the player is free to pick', () => {
+    for (const rival_swap of STANDARD_COLORS) {
+      for (const wild_color of STANDARD_COLORS) {
+        for (const wild_draw4 of STANDARD_COLORS) {
+          const { state } = playTutorial({ rival_swap, wild_color, wild_draw4 });
+          assert.strictEqual(state.winner?.id, TUTORIAL_PLAYER_ID, `${rival_swap} ${wild_color} ${wild_draw4}`);
+        }
+      }
+    }
+  });
+
+  test('what CoachBot says is true on the table', () => {
+    const draw = playTutorial({}, 'draw_card').state;
+    const top = draw.discardPile[draw.discardPile.length - 1];
+    const matches = draw.players[0].hand.filter((c) => isValidMove(c, top, draw.activeColor));
+    assert.deepStrictEqual(matches.map((c) => c.value), ['rival_swap'], 'only the Swap could be played');
+
+    const stack = playTutorial({}, 'stack_draw2').state;
+    assert.strictEqual(stack.pendingDrawCount, 2);
+    const coachBefore = stack.players[1].hand.length;
+    const stacked = playCard(stack, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pRedDraw2.id);
+    assert.strictEqual(stacked.players[1].hand.length, coachBefore + 4);
+    assert.strictEqual(stacked.currentTurnIndex, 0);
+
+    const shield = playTutorial({}, 'shield_block').state;
+    assert.strictEqual(shield.pendingDefense?.drawPenalty, 2);
+
+    const caught = playTutorial({}, 'catch_rival').state;
+    assert.strictEqual(caught.players[1].hand.length, 1);
+    assert.strictEqual(caught.players[1].hasDeclaredRival, false);
+
+    const mirror = playTutorial({}, 'mirror_reflect').state;
+    assert.strictEqual(mirror.pendingDefense?.attackType, 'wild_draw4');
+    const reflected = resolveDefenseWithMirror(mirror, TUTORIAL_PLAYER_ID);
+    assert.strictEqual(reflected.players[1].hand.length, mirror.players[1].hand.length + 4);
+  });
+
+  test('invites only players who are really new', () => {
+    const status = { hasSeenPrompt: false, hasCompleted: false };
+    const fresh = { level: 1, currentXp: 0, stats: { gamesPlayed: 0 } };
+    assert.strictEqual(shouldInviteToTutorial(status, fresh), true);
+    assert.strictEqual(shouldInviteToTutorial({ ...status, hasSeenPrompt: true }, fresh), false);
+    assert.strictEqual(shouldInviteToTutorial({ ...status, hasCompleted: true }, fresh), false);
+    assert.strictEqual(shouldInviteToTutorial(status, { ...fresh, level: 2 }), false);
+    assert.strictEqual(shouldInviteToTutorial(status, { ...fresh, currentXp: 10 }), false);
+    assert.strictEqual(shouldInviteToTutorial(status, { ...fresh, stats: { gamesPlayed: 1 } }), false);
   });
 
   test('grants +100 Coins & +3 Gems strictly once on first completion and 0 on subsequent replays', async () => {
@@ -209,48 +234,21 @@ describe('Interactive Tutorial Progression, One-Time Reward & Stat Isolation', (
     assert.strictEqual(isTutorialRivalCallAllowed(2, true, true, false, false), false);
     assert.strictEqual(isTutorialRivalCallAllowed(2, false, false, false, false), false);
 
-    // Advance deterministic tutorial state to Step 9 (2 cards left, RIVAL not yet called)
-    let state = createTutorialGameState('Tester', 'fox');
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pRed7.id);
-    state = executeTutorialBotStep(state);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pBlue7.id);
-    state = executeTutorialBotStep(state);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.pSwap.id, { chosenColor: 'blue' });
-    state = executeTutorialBotStep(state);
-    state = resolveDefenseWithShield(state, TUTORIAL_PLAYER_ID);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cBlueDraw2.id);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cWild.id, { chosenColor: 'green' });
-    state = executeTutorialBotStep(state);
-    assert.strictEqual(state.pendingDefense?.attackType, 'wild_draw4');
-    state = resolveDefenseWithMirror(state, TUTORIAL_PLAYER_ID);
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cWildDraw4.id, { chosenColor: 'yellow' });
-
+    // With 2 cards left RIVAL! comes first; only then Mute, and then the last card
+    let { state } = playTutorial({}, 'call_rival');
     assert.strictEqual(state.players[0].hand.length, 2);
     assert.strictEqual(state.players[0].hasDeclaredRival, false);
-    assert.strictEqual(getTutorialStepGuide(state).id, 'call_rival');
-    assert.strictEqual(
-      isTutorialRivalCallAllowed(
-        state.players[0].hand.length,
-        state.players[0].hasDeclaredRival,
-        state.currentTurnIndex === 0,
-        false,
-        state.isGameOver
-      ),
-      true
-    );
 
-    // Tapping RIVAL! unlocks Step 10 (second-to-last card: Mute), then Step 11 (final card)
     state = declareRival(state, TUTORIAL_PLAYER_ID);
-    const step10 = getTutorialStepGuide(state);
-    assert.strictEqual(step10.id, 'mute_rival');
-    assert.strictEqual(step10.stepNumber, 10);
-    assert.strictEqual(step10.highlightedCardId, TUTORIAL_CARDS.cMute.id);
+    const mute = getTutorialStepGuide(state);
+    assert.strictEqual(mute.id, 'mute_rival');
+    assert.strictEqual(mute.requiredColor, 'red');
 
-    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.cMute.id, { chosenColor: 'red' });
-    const step11 = getTutorialStepGuide(state);
-    assert.strictEqual(step11.id, 'final_card');
-    assert.strictEqual(step11.stepNumber, TUTORIAL_TOTAL_STEPS);
-    assert.strictEqual(step11.highlightedCardId, TUTORIAL_CARDS.cFinalWild.id);
+    state = playCard(state, TUTORIAL_PLAYER_ID, TUTORIAL_CARDS.dMute.id, { chosenColor: 'red' });
+    assert.strictEqual(state.players[0].hasDeclaredRival, true);
+    const last = getTutorialStepGuide(state);
+    assert.strictEqual(last.id, 'final_card');
+    assert.strictEqual(last.highlightedCardId, TUTORIAL_CARDS.cRed9.id);
   });
 
   test('uses extended readable timing & explanations for Shield and Mirror in tutorial while keeping normal matches at 6s', () => {
@@ -261,10 +259,10 @@ describe('Interactive Tutorial Progression, One-Time Reward & Stat Isolation', (
 
     const shieldInfo = getTutorialDefenseOutcomeExplanation('shield');
     assert.strictEqual(shieldInfo.type, 'shield');
-    assert.ok(shieldInfo.explanation.includes('0 penalty cards'));
+    assert.ok(shieldInfo.explanation.includes('0 cards'));
 
     const mirrorInfo = getTutorialDefenseOutcomeExplanation('mirror');
     assert.strictEqual(mirrorInfo.type, 'mirror');
-    assert.ok(mirrorInfo.explanation.includes('bounced'));
+    assert.ok(mirrorInfo.explanation.includes('4 cards'));
   });
 });

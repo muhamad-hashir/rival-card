@@ -20,6 +20,10 @@ export interface ColorPickerModalProps {
   onSelectColor: (color: StandardColor) => void;
   cardName?: string;
   handColorCounts?: HandColorCounts;
+  /** Tutorial: a short tip under the title. */
+  hint?: string;
+  /** Tutorial: the other colours are dimmed and cannot be picked. */
+  onlyColor?: StandardColor;
 }
 
 interface ColorOption {
@@ -41,6 +45,8 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
   onSelectColor,
   cardName = 'Wild Card',
   handColorCounts,
+  hint,
+  onlyColor,
 }) => {
   const handleSelect = (color: StandardColor) => {
     soundService.playCardSnap();
@@ -66,17 +72,20 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
             </View>
             <Text style={styles.title}>CHOOSE COLOR</Text>
           </View>
+          {Boolean(hint) && <Text style={styles.hint}>{hint}</Text>}
 
           {/* Compact 4-Color Horizontal Arcade Row */}
           <View style={styles.rowContainer}>
             {COLOR_OPTIONS.map((item) => {
               const cardCount = handColorCounts ? handColorCounts[item.color] : null;
               const hasCards = typeof cardCount === 'number' && cardCount > 0;
+              const isBlocked = Boolean(onlyColor && onlyColor !== item.color);
 
               return (
                 <Pressable
                   key={item.color}
                   onPress={() => handleSelect(item.color)}
+                  disabled={isBlocked}
                   accessibilityRole="button"
                   accessibilityLabel={`Choose ${item.label}${
                     typeof cardCount === 'number' ? ` (${cardCount} in hand)` : ''
@@ -88,6 +97,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
                       backgroundColor: item.bg,
                       borderColor: item.edge,
                     },
+                    isBlocked && styles.colorButtonBlocked,
                     pressed && styles.colorButtonPressed,
                   ]}
                 >
@@ -173,6 +183,15 @@ const styles = StyleSheet.create({
     color: '#FEF6E9',
     letterSpacing: 0.6,
   },
+  hint: {
+    ...FONT_LABEL,
+    marginTop: -3,
+    marginBottom: 12,
+    fontSize: 13,
+    lineHeight: 16.5,
+    color: '#FFD33D',
+    textAlign: 'center',
+  },
   rowContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -200,6 +219,9 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.94 }],
     borderBottomWidth: 2,
     marginTop: 2,
+  },
+  colorButtonBlocked: {
+    opacity: 0.28,
   },
   innerColorRing: {
     width: '100%',

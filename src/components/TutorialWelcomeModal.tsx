@@ -1,22 +1,17 @@
 // src/components/TutorialWelcomeModal.tsx - First-Launch "New to Rival Card?" Interactive Tutorial Invite
 import React from 'react';
-import {
-  Modal,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Image, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { StatIcon } from './ui/StatIcon';
-import { PopInView } from './ui/PopInView';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
-import {
-  TUTORIAL_REWARD_COINS,
-  TUTORIAL_REWARD_GEMS,
-} from '../services/tutorialService';
-import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
+import { FONT_DISPLAY, FONT_LABEL } from '../styles/typography';
+import { CoachMascot } from './TutorialCoach';
+import { TutorialReward } from './TutorialReward';
+import { COMIC_NAVY, ComicButton } from './ui/ComicButton';
+import { PopInView } from './ui/PopInView';
+
+const HALO = require('../../assets/home/comic/logo-halo.png');
+const COACH_HEIGHT = 138;
 
 export interface TutorialWelcomeModalProps {
   visible: boolean;
@@ -52,7 +47,36 @@ export const TutorialWelcomeModal: React.FC<TutorialWelcomeModalProps> = ({
     >
       <View style={styles.backdrop}>
         <PopInView style={styles.card}>
-          {/* Dismiss Cross Button */}
+          <View style={styles.stage}>
+            <Image source={HALO} fadeDuration={0} style={styles.halo} />
+            <CoachMascot height={COACH_HEIGHT} />
+          </View>
+
+          <Text style={styles.title}>New to Rival Card?</Text>
+          <Text style={styles.subtitle}>
+            Play one quick practice match with CoachBot. You will learn every card, and how to win with them.
+          </Text>
+
+          <Text style={styles.rewardLabel}>Finish it and get</Text>
+          <TutorialReward />
+
+          <View style={styles.playButton}>
+            <ComicButton
+              width={250}
+              height={58}
+              radius={18}
+              faceColor="#22B45A"
+              lipColor="#15803D"
+              onPress={handlePlay}
+              accessibilityLabel="Play Tutorial"
+              testID="tutorial-welcome-play"
+            >
+              <View style={styles.playContent}>
+                <Text style={styles.playText}>Teach me!</Text>
+              </View>
+            </ComicButton>
+          </View>
+
           <TouchableOpacity
             onPress={handleDismiss}
             style={styles.closeBtn}
@@ -62,37 +86,7 @@ export const TutorialWelcomeModal: React.FC<TutorialWelcomeModalProps> = ({
             accessibilityLabel="Dismiss tutorial invite"
             testID="tutorial-welcome-dismiss"
           >
-            <Ionicons name="close" size={16} color="#B91C1C" />
-          </TouchableOpacity>
-
-          <View style={styles.iconCircle}>
-            <StatIcon name="cards" size={30} framed={false} />
-          </View>
-
-          <Text style={styles.title}>New to Rival Card?</Text>
-          <Text style={styles.subtitle}>
-            Learn every Special Card, Wilds, +2/+4 attacks, and calling RIVAL! in a quick practice match.
-          </Text>
-
-          <View style={styles.rewardBanner}>
-            <Text style={styles.rewardBannerLabel}>COMPLETION REWARD</Text>
-            <Text style={styles.rewardBannerValue}>
-              🪙 +{TUTORIAL_REWARD_COINS} Coins  •  💎 +{TUTORIAL_REWARD_GEMS} Gems
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handlePlay}
-            style={styles.playBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Play Tutorial"
-            testID="tutorial-welcome-play"
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Ionicons name="play" size={17} color="#FFFFFF" />
-              <Text style={styles.playBtnText}>Play Tutorial</Text>
-            </View>
+            <Ionicons name="close" size={18} color={COMIC_NAVY} />
           </TouchableOpacity>
         </PopInView>
       </View>
@@ -103,7 +97,7 @@ export const TutorialWelcomeModal: React.FC<TutorialWelcomeModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    backgroundColor: 'rgba(13, 22, 50, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 22,
@@ -111,111 +105,77 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
+    marginTop: COACH_HEIGHT * 0.5,
     backgroundColor: '#FFF8ED',
-    borderRadius: 24,
+    borderRadius: 26,
     borderWidth: 3,
-    borderColor: '#0F1142',
+    borderBottomWidth: 7,
+    borderColor: COMIC_NAVY,
     paddingHorizontal: 22,
-    paddingTop: 26,
     paddingBottom: 22,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.35,
-    shadowRadius: 18,
-    elevation: 14,
+  },
+  // CoachBot stands half above the card
+  stage: {
+    height: COACH_HEIGHT,
+    marginTop: -COACH_HEIGHT * 0.5,
+    marginBottom: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  halo: {
+    position: 'absolute',
+    width: 230,
+    height: 230,
   },
   closeBtn: {
     position: 'absolute',
     top: 12,
     right: 12,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#FEE2E2',
-    borderWidth: 1.5,
-    borderColor: '#FCA5A5',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 10,
-  },
-  closeBtnText: {
-    ...FONT_DISPLAY,
-    fontSize: 15,
-    lineHeight: 18,
-    color: '#B91C1C',
-  },
-  iconCircle: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    backgroundColor: '#DBEAFE',
-    borderWidth: 2.5,
-    borderColor: '#0F1142',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  iconEmoji: {
-    fontSize: 30,
   },
   title: {
     ...FONT_DISPLAY,
-    fontSize: 22,
-    lineHeight: 26.5,
-    color: '#0F172A',
+    fontSize: 26,
+    lineHeight: 31,
+    color: COMIC_NAVY,
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   subtitle: {
     ...FONT_LABEL,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: '#475569',
+    fontSize: 15,
+    lineHeight: 21,
+    color: '#3B4A6B',
     textAlign: 'center',
     marginBottom: 16,
   },
-  rewardBanner: {
-    width: '100%',
-    backgroundColor: '#FEF3C7',
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#F59E0B',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    marginBottom: 18,
+  rewardLabel: {
+    ...FONT_LABEL,
+    fontSize: 13,
+    lineHeight: 16,
+    color: '#5B6785',
+    marginBottom: 7,
   },
-  rewardBannerLabel: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 10.5,
-    lineHeight: 12.5,
-    letterSpacing: 0.9,
-    color: '#B45309',
-    marginBottom: 3,
+  playButton: {
+    marginTop: 20,
   },
-  rewardBannerValue: {
-    ...FONT_DISPLAY,
-    fontSize: 16,
-    lineHeight: 19.5,
-    color: '#78350F',
-  },
-  playBtn: {
-    width: '100%',
-    backgroundColor: '#10B981',
-    borderRadius: 16,
-    borderWidth: 2.5,
-    borderColor: '#0F1142',
-    borderBottomWidth: 5,
-    paddingVertical: 13,
+  playContent: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playBtnText: {
+  playText: {
     ...FONT_DISPLAY,
-    fontSize: 17,
-    lineHeight: 20.5,
+    fontSize: 24,
+    lineHeight: 29,
     color: '#FFFFFF',
-    letterSpacing: 0.4,
   },
 });

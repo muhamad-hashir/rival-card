@@ -74,7 +74,11 @@ import { errorToastService } from '../services/errorToastService';
 import { ModesModal } from '../components/ModesModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { HowToPlayModal } from '../components/HowToPlayModal';
+import { TutorialCoach } from '../components/TutorialCoach';
 import { TutorialCompleteModal } from '../components/TutorialCompleteModal';
+import { TutorialIntro } from '../components/TutorialIntro';
+import { TutorialPointer } from '../components/TutorialPointer';
+import { TutorialPraise } from '../components/TutorialPraise';
 import { TauntBar } from '../components/TauntBar';
 import { TurnGlow } from '../components/TurnGlow';
 import { TurnTimerBadge } from '../components/TurnTimerBadge';
@@ -276,6 +280,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [currentPresetKey, setCurrentPresetKey] = useState<SetupPreset>(initialPresetKey);
   const [tutorialRewardResult, setTutorialRewardResult] = useState<TutorialRewardResult | null>(null);
+  const [isTutorialIntroOpen, setIsTutorialIntroOpen] = useState(isTutorial);
   const [tutorialDefenseNotice, setTutorialDefenseNotice] = useState<TutorialDefenseOutcomeExplanation | null>(null);
   const dismissTutorialDefenseNotice = useCallback(() => {
     setTutorialDefenseNotice(null);
@@ -732,6 +737,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     !isReconnecting &&
     !gameState.pendingDefense;
   const tutorialGuide = isTutorial ? getTutorialStepGuide(gameState) : null;
+  // What the tutorial points at right now; null while CoachBot plays, explains or a popup is open
+  const tutorialTarget =
+    tutorialGuide && !isTutorialIntroOpen && !tutorialDefenseNotice && !isDealing && !isHumanDrawing && !isColorPickerOpen
+      ? tutorialGuide.targetControl
+      : null;
+  const isCatchOffered = !isTutorial || tutorialTarget === 'catch';
 
   // Visual only: hand and panel highlight on the local player's turn, plus one light tap when it starts
   const isMyTurnShown = isTurnHighlighted({
@@ -2559,7 +2570,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     );
   }, [gameState.lastDefenseBanner, isTutorial, showQuickBanner]);
 
-  // Hold tutorial Shield / Mirror explanation open for 12s (or until tapped "Got it / Next ->")
+  // Hold tutorial Shield / Mirror explanation open for 12s (or until "Next" is tapped)
   useEffect(() => {
     if (!isTutorial || !tutorialDefenseNotice) return;
     const autoDismissTimer = setTimeout(() => {
@@ -3235,7 +3246,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
       if (tutorialGuide.targetControl !== 'card' || tutorialGuide.highlightedCardId !== card.id) {
         hapticsService.cardSelection();
-        showQuickBanner(tutorialGuide.instruction, 2400);
         return;
       }
       setPendingPairPlay(null);
@@ -3604,7 +3614,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     });
   };
 
-  // Declare RIVAL! (Strictly restricted to 2 cards left in standard matches; allows 1 card in Tutorial Step 10/11)
+  // Declare RIVAL! (Strictly restricted to 2 cards left, also in the Tutorial)
   const handleDeclareRival = () => {
     if (!myPlayer || myPlayer.isBot) return;
     const isAllowed = isTutorial
@@ -3634,9 +3644,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       multiplayerService.broadcastRivalCallout(myPlayer.id, myPlayer.name);
     }
     commitGameState(nextState, `${myPlayer.name} declared RIVAL!`);
-    if (isTutorial) {
-      showQuickBanner('RIVAL Called! Now play your second-to-last card!', 3500);
-    }
 
     if (catchTimerRef.current) {
       clearTimeout(catchTimerRef.current);
@@ -3907,7 +3914,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </View>
 
         {/* Catch Rival Button */}
-        {isCatchable && !gameState.privacyMask.isActive && !gameState.isGameOver && !isDealing && (
+        {isCatchable && isCatchOffered && !gameState.privacyMask.isActive && !gameState.isGameOver && !isDealing && (
           <TouchableOpacity
             activeOpacity={0.7}
             onPress={() => handleCatchRival(opp)}
@@ -4019,7 +4026,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       <Ionicons name="close" size={13} color="#FFFFFF" />
-                      <Text style={styles.exitTutorialBtnText}>Exit Tutorial</Text>
+                      <Text style={styles.exitTutorialBtnText}>Exit</Text>
                     </View>
                   </ArcadePressable>
                 ) : (
@@ -4064,59 +4071,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </View>
             </View>
 
-        {/* Tutorial Side-Wing Guide Card (Left Flank — keeps center table & CoachBot completely clear) */}
-        {isTutorial && tutorialGuide && !gameState.isGameOver && !isDealing && (
-          <View
-            style={styles.tutorialCoachOverlay}
-            pointerEvents={tutorialDefenseNotice ? 'box-none' : 'none'}
-          >
-            {tutorialDefenseNotice ? (
-              <View style={[styles.tutorialCoachCard, styles.tutorialDefenseCard]}>
-                <View style={styles.tutorialCoachHeader}>
-                  <View style={[styles.tutorialStepPill, styles.tutorialDefensePill]}>
-                    <Text style={styles.tutorialStepPillText}>{tutorialDefenseNotice.badge}</Text>
-                  </View>
-                  <Text style={styles.tutorialCoachTitle}>{tutorialDefenseNotice.title}</Text>
-                </View>
-                <Text style={styles.tutorialCoachText}>{tutorialDefenseNotice.explanation}</Text>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={dismissTutorialDefenseNotice}
-                  style={styles.tutorialContinueBtn}
-                  testID="tutorial-defense-continue-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Got it, continue tutorial"
-                >
-                  <Text style={styles.tutorialContinueBtnText}>Got it / Next →</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View
-                style={[
-                  styles.tutorialCoachCard,
-                  tutorialGuide.targetControl === 'wait_bot' && styles.tutorialBotCard,
-                ]}
-              >
-                <View style={styles.tutorialCoachHeader}>
-                  {tutorialGuide.targetControl === 'wait_bot' || tutorialGuide.stepNumber <= 0 ? (
-                    <View style={[styles.tutorialStepPill, styles.tutorialBotPill, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
-                      <MaterialCommunityIcons name="robot" size={11} color="#E0E7FF" />
-                      <Text style={styles.tutorialBotPillText}>COACHBOT</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.tutorialStepPill}>
-                      <Text style={styles.tutorialStepPillText}>
-                        STEP {tutorialGuide.stepNumber}/{tutorialGuide.totalSteps}
-                      </Text>
-                    </View>
-                  )}
-                  <Text style={styles.tutorialCoachTitle}>{tutorialGuide.title}</Text>
-                </View>
-                <Text style={styles.tutorialCoachText}>{tutorialGuide.instruction}</Text>
-              </View>
-            )}
-          </View>
+        {/* Tutorial: CoachBot on the left flank, clear of the table centre; praise beside the pile */}
+        {isTutorial && tutorialGuide && !gameState.isGameOver && !isDealing && !isTutorialIntroOpen && (
+          <TutorialCoach step={tutorialGuide} notice={tutorialDefenseNotice} onNext={dismissTutorialDefenseNotice} />
         )}
+        {tutorialGuide && <TutorialPraise stepId={tutorialGuide.id} />}
+        {isTutorialIntroOpen && <TutorialIntro onStart={() => setIsTutorialIntroOpen(false)} />}
 
         {/* ================================================================= */}
         {/* 2. TOP OPPONENT (12 O'CLOCK POSITION) */}
@@ -4171,10 +4131,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <ArcadePressable
                 pressScale={0.94}
                 onPress={stableOnDrawCard}
-                disabled={!isHumanTurn || gameState.hasDrawnThisTurn || isTutorial}
+                disabled={!isHumanTurn || gameState.hasDrawnThisTurn || (isTutorial && tutorialTarget !== 'deck')}
                 style={[
                   styles.deckTouchArea,
-                  (!isHumanTurn || gameState.hasDrawnThisTurn || isTutorial) && styles.drawDeckDisabled,
+                  (!isHumanTurn || gameState.hasDrawnThisTurn || (isTutorial && tutorialTarget !== 'deck')) &&
+                    styles.drawDeckDisabled,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="Draw Card"
@@ -4223,6 +4184,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   </View>
                 </View>
               </ArcadePressable>
+              {tutorialTarget === 'deck' && <TutorialPointer style={styles.tutorialDeckPointer} />}
             </View>
 
             {/* Discard Pile: Dead center with clean border/elevation */}
@@ -4286,9 +4248,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             getHandSpanWidth(visiblePlayerHand.length, handOverlapMargin),
             nameBadgeRight || NAME_BADGE_RIGHT_FALLBACK
           );
-          const isTutorialRivalHighlight = Boolean(
-            isTutorial && tutorialGuide?.targetControl === 'call_rival' && canCallRival
-          );
+          const isTutorialRivalHighlight = tutorialTarget === 'call_rival' && canCallRival;
+          const tutorialCardIndex =
+            tutorialTarget === 'card'
+              ? visiblePlayerHand.findIndex((c) => c.id === tutorialGuide?.highlightedCardId)
+              : -1;
 
           return (
             <View style={styles.playerSection}>
@@ -4327,7 +4291,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <Text style={styles.playerCardCountText}>
                       {visiblePlayerHand.length} card{visiblePlayerHand.length === 1 ? '' : 's'}
                     </Text>
-                    {isMyTurn && !gameState.isGameOver && !isDealing && !gameState.privacyMask.isActive && (
+                    {isMyTurn && !isTutorial && !gameState.isGameOver && !isDealing && !gameState.privacyMask.isActive && (
                       <TurnTimerBadge seconds={turnTimeRemaining} size="compact" />
                     )}
                   </View>
@@ -4335,7 +4299,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </View>
 
               {/* Dedicated Arcade Action Button: TAKE +X CARDS (Voluntary Draw Option) */}
-              {isHumanTurn && !isDealing && !gameState.isGameOver && (gameState.pendingDrawCount || 0) > 0 && !pendingPairPlay && (
+              {isHumanTurn && !isTutorial && !isDealing && !gameState.isGameOver && (gameState.pendingDrawCount || 0) > 0 && !pendingPairPlay && (
                 <View style={styles.takePenaltyContainer}>
                   <ArcadePressable
                     pressScale={0.94}
@@ -4444,12 +4408,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     );
                   })}
                 </ScrollView>
+                {tutorialCardIndex >= 0 && (
+                  <View pointerEvents="none" style={styles.tutorialCardPointerRow}>
+                    <View
+                      style={{
+                        transform: [
+                          { translateX: getHandSlotX(tutorialCardIndex, visiblePlayerHand.length, handOverlapMargin) },
+                        ],
+                      }}
+                    >
+                      <TutorialPointer />
+                    </View>
+                  </View>
+                )}
               </View>
 
               {/* CALL RIVAL! Buzzer button & Pass Turn pinned to bottom-right strictly above hand tray */}
               <View style={styles.playerBottomRightControls} pointerEvents="box-none">
                 {/* Pass Turn Button (Available after drawing a card) */}
-                {isHumanTurn && gameState.hasDrawnThisTurn && !isDealing && (
+                {isHumanTurn && !isTutorial && gameState.hasDrawnThisTurn && !isDealing && (
                   <ArcadePressable
                     pressScale={0.93}
                     onPress={stableOnPassTurn}
@@ -4489,13 +4466,33 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     </View>
                   </ArcadePressable>
                 </PulseWhileActive>
+                {isTutorialRivalHighlight && <TutorialPointer style={styles.tutorialRivalPointer} />}
               </View>
             </View>
           );
         })()}
 
+        {/* Tutorial: the same CATCH RIVAL! button as in a match, but it waits for the player */}
+        {tutorialTarget === 'catch' && opponentTop && (
+          <View style={styles.catchRivalFloatingContainer} pointerEvents="box-none">
+            <TutorialPointer style={styles.tutorialCatchPointer} />
+            <PulseWhileActive active>
+              <ArcadePressable
+                onPress={() => handleCatchRival(opponentTop)}
+                style={styles.catchRivalFloatingBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Catch Rival"
+                testID="tutorial-catch-btn"
+              >
+                <Text style={styles.catchRivalFloatingBtnText}>CATCH RIVAL!</Text>
+              </ArcadePressable>
+            </PulseWhileActive>
+          </View>
+        )}
+
         {/* Prominent Pulsing Floating "CATCH RIVAL!" Button (2.5s penalty window) */}
         {catchPenaltyTarget &&
+          !isTutorial &&
           catchPenaltyTarget.id !== myPlayer.id &&
           !gameState.privacyMask.isActive &&
           !gameState.isGameOver &&
@@ -4532,6 +4529,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             ...(selectedWildCard ? [selectedWildCard.id] : []),
             ...(pendingWildPair ? [pendingWildPair.card1.id, pendingWildPair.card2.id] : []),
           ])}
+          hint={tutorialGuide?.colorHint}
+          onlyColor={tutorialGuide?.requiredColor}
           onSelectColor={handleSelectWildColor}
         />
 
@@ -4848,114 +4847,43 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   exitTutorialBtn: {
-    backgroundColor: '#EF4444',
-    borderWidth: 2,
-    borderColor: '#0F1142',
-    borderBottomWidth: 3.5,
-    borderRadius: 999,
+    justifyContent: 'center',
+    height: 32,
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: 'rgba(15, 23, 42, 0.68)',
   },
   exitTutorialBtnText: {
     ...FONT_DISPLAY,
     color: '#FFFFFF',
-    fontSize: 11.5,
-    lineHeight: 14,
-    letterSpacing: 0.3,
-  },
-  tutorialCoachOverlay: {
-    position: 'absolute',
-    top: 48,
-    left: 12,
-    width: 214,
-    maxWidth: '31%',
-    alignItems: 'flex-start',
-    zIndex: 960,
-  },
-  tutorialCoachCard: {
-    width: '100%',
-    backgroundColor: 'rgba(11, 18, 38, 0.94)',
-    borderRadius: 16,
-    borderWidth: 1.8,
-    borderColor: '#FACC15',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 10,
-  },
-  tutorialCoachHeader: {
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 5,
-    marginBottom: 4,
-  },
-  tutorialStepPill: {
-    backgroundColor: '#FACC15',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  tutorialStepPillText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 9.5,
-    lineHeight: 11.5,
-    color: '#0F172A',
-    letterSpacing: 0.5,
-  },
-  tutorialBotCard: {
-    borderColor: '#818CF8',
-  },
-  tutorialBotPill: {
-    backgroundColor: '#312E81',
-    borderWidth: 1,
-    borderColor: '#818CF8',
-  },
-  tutorialBotPillText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 9.5,
-    lineHeight: 11.5,
-    color: '#E0E7FF',
-    letterSpacing: 0.5,
-  },
-  tutorialDefensePill: {
-    backgroundColor: '#38BDF8',
-  },
-  tutorialCoachTitle: {
-    ...FONT_DISPLAY,
     fontSize: 12.5,
     lineHeight: 15.5,
-    color: '#FDE68A',
-  },
-  tutorialCoachText: {
-    ...FONT_LABEL,
-    fontSize: 11.5,
-    lineHeight: 15.5,
-    color: '#F8FAFC',
-  },
-  tutorialDefenseCard: {
-    borderColor: '#38BDF8',
-    paddingBottom: 10,
-  },
-  tutorialContinueBtn: {
-    marginTop: 8,
-    alignSelf: 'flex-end',
-    backgroundColor: '#FACC15',
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderBottomWidth: 3,
-    borderColor: '#A16207',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-  },
-  tutorialContinueBtnText: {
-    ...FONT_DISPLAY,
-    fontSize: 11.5,
-    lineHeight: 14,
-    color: '#0F172A',
     letterSpacing: 0.3,
+  },
+  tutorialCardPointerRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: HAND_TRAY_HEIGHT - 9,
+    alignItems: 'center',
+    zIndex: 1000,
+  },
+  tutorialDeckPointer: {
+    position: 'absolute',
+    top: -38,
+    alignSelf: 'center',
+  },
+  tutorialRivalPointer: {
+    position: 'absolute',
+    top: -44,
+    alignSelf: 'center',
+  },
+  tutorialCatchPointer: {
+    position: 'absolute',
+    top: -40,
+    alignSelf: 'center',
   },
   reconnectingBannerOverlay: {
     position: 'absolute',

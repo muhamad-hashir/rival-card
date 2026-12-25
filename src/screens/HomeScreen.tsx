@@ -31,7 +31,8 @@ import { TutorialWelcomeModal } from '../components/TutorialWelcomeModal';
 import { ErrorToast } from '../components/ErrorToast';
 import { SnowfallOverlay } from '../components/SnowfallOverlay';
 import { authService } from '../services/authService';
-import { tutorialService } from '../services/tutorialService';
+import { shouldInviteToTutorial, tutorialService } from '../services/tutorialService';
+import type { TutorialStatus } from '../services/tutorialService';
 import {
   playerProfileService,
   PlayerProfile,
@@ -158,7 +159,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
-  const [shouldShowTutorialWelcome, setShouldShowTutorialWelcome] = useState(false);
+  // Null until it is read from storage, and again once the invite is answered
+  const [tutorialStatus, setTutorialStatus] = useState<TutorialStatus | null>(null);
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [pendingResumeSession, setPendingResumeSession] = useState<ActiveMatchSession | null>(null);
   const [isRejoiningSession, setIsRejoiningSession] = useState(false);
@@ -208,26 +210,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       try {
         const session = await getActiveMatchSession();
-        if (!session) return;
         const TEN_MINUTES_MS = 10 * 60 * 1000;
-        if (Date.now() - session.timestamp < TEN_MINUTES_MS) {
+        if (session && Date.now() - session.timestamp < TEN_MINUTES_MS) {
           const roomCheck = await multiplayerService.isRoomStillPlaying(session.roomId);
           if (!roomCheck.isPlaying && roomCheck.reason === 'finished') {
             await clearActiveMatchSession();
-            return;
+          } else {
+            setPendingResumeSession(session);
           }
-          setPendingResumeSession(session);
-        } else {
+        } else if (session) {
           await clearActiveMatchSession();
         }
       } catch {
         // ignore storage errors
       }
       try {
-        const tutStatus = await tutorialService.getTutorialStatus();
-        if (!tutStatus.hasSeenPrompt && !tutStatus.hasCompleted) {
-          setShouldShowTutorialWelcome(true);
-        }
+        setTutorialStatus(await tutorialService.getTutorialStatus());
       } catch {
         // ignore storage errors
       }
@@ -925,13 +923,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* First-Launch "New to Rival Card?" Interactive Tutorial Invite */}
       <TutorialWelcomeModal
-        visible={shouldShowTutorialWelcome && !isOnboardingOpen && !pendingResumeSession}
+        visible={
+          Boolean(tutorialStatus && profile && shouldInviteToTutorial(tutorialStatus, profile)) &&
+          !isOnboardingOpen &&
+          !pendingResumeSession
+        }
         onDismiss={async () => {
-          setShouldShowTutorialWelcome(false);
+          setTutorialStatus(null);
           await tutorialService.markTutorialPromptSeen();
         }}
         onPlayTutorial={async () => {
-          setShouldShowTutorialWelcome(false);
+          setTutorialStatus(null);
           await tutorialService.markTutorialPromptSeen();
           onStartTutorialGame?.();
         }}

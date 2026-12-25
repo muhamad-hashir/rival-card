@@ -1,17 +1,17 @@
-// src/utils/tutorialEngine.ts - Scripted 11-step Real-Game Interactive Tutorial Engine
-import {
-  chooseWildColor,
-  createGame,
-  playCard,
-  resolveDefenseTakeHit,
-} from '../gameEngine';
-import type { Card, GameState, StandardColor } from '../types';
+// src/utils/tutorialEngine.ts - Scripted practice match against CoachBot: 14 lessons in 4 chapters
+//
+// Every move goes through the real game engine. The script only decides the starting hands, the order of
+// the deck and what CoachBot plays. The current lesson is read from the GameState, never stored, so the
+// guide can never get out of step with the table.
+import { createGame, playCard, resolveDefenseTakeHit } from '../gameEngine';
+import type { Card, CardColor, CardValue, GameState, StandardColor } from '../types';
 
 export type TutorialTargetControl =
   | 'card'
-  | 'color_picker'
+  | 'deck'
   | 'defense_shield'
   | 'defense_mirror'
+  | 'catch'
   | 'call_rival'
   | 'wait_bot'
   | 'complete';
@@ -19,41 +19,90 @@ export type TutorialTargetControl =
 export type TutorialStepId =
   | 'match_color'
   | 'match_number'
+  | 'draw_card'
+  | 'play_drawn'
+  | 'stack_draw2'
   | 'rival_swap'
   | 'shield_block'
-  | 'draw_two'
+  | 'catch_rival'
   | 'wild_color'
   | 'mirror_reflect'
+  | 'skip_turn'
   | 'wild_draw4'
-  | 'mute_rival'
   | 'call_rival'
+  | 'mute_rival'
   | 'final_card'
   | 'wait_bot'
   | 'finished';
 
+export interface TutorialChapter {
+  title: string;
+  summary: string;
+  /** Lesson numbers in this chapter, first and last. */
+  from: number;
+  to: number;
+}
+
+export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = [
+  { title: 'Basics', summary: 'Match and draw', from: 1, to: 3 },
+  { title: 'Battle', summary: 'Stack, swap, block', from: 4, to: 7 },
+  { title: 'Power', summary: 'Wild, Mirror, +4', from: 8, to: 11 },
+  { title: 'Finish', summary: 'Call RIVAL! and win', from: 12, to: 14 },
+];
+
+/** Two cards side by side that show why a move works. */
+export interface TutorialDemo {
+  cards: readonly [Card, Card];
+  label: string;
+}
+
 export interface TutorialStepGuide {
   id: TutorialStepId;
+  /** 0 while CoachBot plays. */
   stepNumber: number;
   totalSteps: number;
   title: string;
+  /** What CoachBot says. Words between *stars* are highlighted. */
   instruction: string;
   targetControl: TutorialTargetControl;
   highlightedCardId?: string;
+  demo?: TutorialDemo;
+  /** Shown in the colour picker. */
+  colorHint?: string;
+  /** The only colour that keeps the lesson working; without it every colour is fine. */
+  requiredColor?: StandardColor;
 }
 
-export const TUTORIAL_TOTAL_STEPS = 11;
+export const TUTORIAL_TOTAL_STEPS = 14;
 export const TUTORIAL_PLAYER_ID = 'tutorial_player';
 export const TUTORIAL_COACH_ID = 'tutorial_coach';
+
+/** Shouted over the table when a lesson is done. */
+export const TUTORIAL_PRAISE: Partial<Record<TutorialStepId, string>> = {
+  match_color: 'NICE!',
+  match_number: 'SMOOTH!',
+  draw_card: 'LUCKY!',
+  play_drawn: 'PERFECT!',
+  stack_draw2: 'BOOM! +4',
+  rival_swap: 'SWAPPED!',
+  shield_block: 'BLOCKED!',
+  catch_rival: 'CAUGHT!',
+  wild_color: 'WILD!',
+  mirror_reflect: 'REFLECTED!',
+  skip_turn: 'GO AGAIN!',
+  wild_draw4: 'MEGA HIT!',
+  call_rival: 'LOUD!',
+  mute_rival: 'SILENCED!',
+};
 
 /** Standard non-tutorial defense outcome banner duration (6 seconds). */
 export const STANDARD_DEFENSE_BANNER_MS = 6000;
 
-/** Extended tutorial defense explanation duration fallback (12 seconds, plus manual "Got it / Next ->" button). */
+/** Extended tutorial defense explanation duration fallback (12 seconds, plus a manual "Next" button). */
 export const TUTORIAL_DEFENSE_BANNER_MS = 12000;
 
 export interface TutorialDefenseOutcomeExplanation {
   type: 'shield' | 'mirror';
-  badge: string;
   title: string;
   explanation: string;
 }
@@ -66,7 +115,7 @@ export function getDefenseBannerDurationMs(isTutorial: boolean): number {
 }
 
 /**
- * Plain-English explanation shown after Shield or Mirror triggers in Tutorial Mode.
+ * What CoachBot says after Shield or Mirror worked in Tutorial Mode.
  */
 export function getTutorialDefenseOutcomeExplanation(
   defenseType: 'shield' | 'mirror' | 'counter_mirror'
@@ -74,18 +123,14 @@ export function getTutorialDefenseOutcomeExplanation(
   if (defenseType === 'shield') {
     return {
       type: 'shield',
-      badge: 'SHIELD EXPLAINED',
-      title: 'Shield Blocked the Attack!',
-      explanation:
-        'Shield absorbed 100% of CoachBot\'s +2 draw attack — you drew 0 penalty cards and kept your turn!',
+      title: 'Blocked!',
+      explanation: 'You drew *0 cards* and it is your turn again. Shield works on *+2* and *+4*.',
     };
   }
   return {
     type: 'mirror',
-    badge: 'MIRROR EXPLAINED',
-    title: 'Mirror Reflected +4!',
-    explanation:
-      'Mirror bounced CoachBot\'s Wild +4 right back at them — CoachBot drew 4 penalty cards and lost their turn instead of you!',
+    title: 'Right back at me!',
+    explanation: 'Ouch! I had to draw *4 cards* instead of you. Mirror works on *+2* and *+4*.',
   };
 }
 
@@ -106,39 +151,51 @@ export function isTutorialRivalCallAllowed(
   return handLength === 2;
 }
 
+function makeCard(id: string, color: CardColor, value: CardValue, scoreValue: number): Card {
+  return { id: `tut_${id}`, color, value, scoreValue };
+}
+
 export const TUTORIAL_CARDS = {
-  pRed7: { id: 'tut_p_red_7', color: 'red', value: '7', scoreValue: 7 } as Card,
-  pBlue7: { id: 'tut_p_blue_7', color: 'blue', value: '7', scoreValue: 7 } as Card,
-  pSwap: { id: 'tut_p_swap', color: 'wild', value: 'rival_swap', scoreValue: 50 } as Card,
-  pBotDraw2: { id: 'tut_p_bot_draw2', color: 'blue', value: 'draw2', scoreValue: 20 } as Card,
-  pBotWildDraw4: { id: 'tut_p_bot_wild4', color: 'wild', value: 'wild_draw4', scoreValue: 50 } as Card,
-  cYellow7: { id: 'tut_c_yellow_7', color: 'yellow', value: '7', scoreValue: 7 } as Card,
-  cBlue2: { id: 'tut_c_blue_2', color: 'blue', value: '2', scoreValue: 2 } as Card,
-  cBlueDraw2: { id: 'tut_c_blue_draw2', color: 'blue', value: 'draw2', scoreValue: 20 } as Card,
-  cWild: { id: 'tut_c_wild', color: 'wild', value: 'wild', scoreValue: 50 } as Card,
-  cWildDraw4: { id: 'tut_c_wild_draw4', color: 'wild', value: 'wild_draw4', scoreValue: 50 } as Card,
-  cMute: { id: 'tut_c_mute', color: 'wild', value: 'mute', scoreValue: 50 } as Card,
-  cShield: { id: 'tut_c_shield', color: 'wild', value: 'shield', scoreValue: 50 } as Card,
-  cMirror: { id: 'tut_c_mirror', color: 'wild', value: 'mirror', scoreValue: 50 } as Card,
-  cFinalWild: { id: 'tut_c_final_wild', color: 'wild', value: 'wild', scoreValue: 50 } as Card,
+  startRed3: makeCard('start_red_3', 'red', '3', 3),
+  // Player's starting hand. The last two are what CoachBot gets from Rival Swap.
+  pRed7: makeCard('p_red_7', 'red', '7', 7),
+  pBlue7: makeCard('p_blue_7', 'blue', '7', 7),
+  pRedDraw2: makeCard('p_red_draw2', 'red', 'draw2', 20),
+  pSwap: makeCard('p_swap', 'wild', 'rival_swap', 50),
+  pYellowDraw2: makeCard('p_yellow_draw2', 'yellow', 'draw2', 20),
+  pYellow4: makeCard('p_yellow_4', 'yellow', '4', 4),
+  // CoachBot's starting hand. The last three are what the player gets from Rival Swap.
+  cYellow7: makeCard('c_yellow_7', 'yellow', '7', 7),
+  cGreen7: makeCard('c_green_7', 'green', '7', 7),
+  cGreenDraw2: makeCard('c_green_draw2', 'green', 'draw2', 20),
+  cBlueSkip: makeCard('c_blue_skip', 'blue', 'skip', 20),
+  cWild: makeCard('c_wild', 'wild', 'wild', 50),
+  cRed9: makeCard('c_red_9', 'red', '9', 9),
+  // From the deck: the player's draw, the four cards CoachBot takes from the stack, the catch penalty
+  dGreen2: makeCard('d_green_2', 'green', '2', 2),
+  dShield: makeCard('d_shield', 'wild', 'shield', 50),
+  dMirror: makeCard('d_mirror', 'wild', 'mirror', 50),
+  dWildDraw4: makeCard('d_wild_draw4', 'wild', 'wild_draw4', 50),
+  dMute: makeCard('d_mute', 'wild', 'mute', 50),
+  dCoachDraw4: makeCard('d_coach_draw4', 'wild', 'wild_draw4', 50),
 } as const;
 
+/** Matches the player's Skip, so the lesson after Mirror always works. */
+const COACH_DRAW4_COLOR: StandardColor = 'blue';
+
 function makeDeckFillerCards(): Card[] {
-  const fillers: Card[] = [];
   const colors: StandardColor[] = ['red', 'blue', 'green', 'yellow'];
-  let idx = 0;
-  for (let round = 0; round < 6; round++) {
-    for (const c of colors) {
-      const n = String((idx % 9) + 1) as Card['value'];
-      fillers.push({
-        id: `tut_deck_${idx++}`,
-        color: c,
-        value: n,
-        scoreValue: Number(n),
-      });
-    }
-  }
-  return fillers;
+  return Array.from({ length: 24 }, (_, i) => {
+    const value = (i % 9) + 1;
+    return makeCard(`deck_${i}`, colors[i % 4], String(value) as CardValue, value);
+  });
+}
+
+/** Cards are drawn from the end of the deck. */
+function makeTutorialDeck(): Card[] {
+  const C = TUTORIAL_CARDS;
+  const drawOrder = [C.dGreen2, C.dShield, C.dMirror, C.dWildDraw4, C.dMute, C.dCoachDraw4];
+  return [...makeDeckFillerCards(), ...drawOrder.reverse()];
 }
 
 /**
@@ -148,6 +205,7 @@ export function createTutorialGameState(
   playerName: string = 'You',
   playerAvatarId: string = 'fox'
 ): GameState {
+  const C = TUTORIAL_CARDS;
   const base = createGame(
     [
       { id: TUTORIAL_PLAYER_ID, name: playerName, isBot: false, avatarId: playerAvatarId },
@@ -157,43 +215,20 @@ export function createTutorialGameState(
     { allowStacking: true }
   );
 
-  const initialTopDiscard: Card = {
-    id: 'tut_discard_red_3',
-    color: 'red',
-    value: '3',
-    scoreValue: 3,
-  };
-
   return {
     ...base,
     players: [
       {
         ...base.players[0],
-        hand: [
-          TUTORIAL_CARDS.pRed7,
-          TUTORIAL_CARDS.pBlue7,
-          TUTORIAL_CARDS.pSwap,
-          TUTORIAL_CARDS.pBotDraw2,
-          TUTORIAL_CARDS.pBotWildDraw4,
-        ],
+        hand: [C.pRed7, C.pBlue7, C.pRedDraw2, C.pSwap, C.pYellowDraw2, C.pYellow4],
       },
       {
         ...base.players[1],
-        hand: [
-          TUTORIAL_CARDS.cYellow7,
-          TUTORIAL_CARDS.cBlue2,
-          TUTORIAL_CARDS.cBlueDraw2,
-          TUTORIAL_CARDS.cWild,
-          TUTORIAL_CARDS.cWildDraw4,
-          TUTORIAL_CARDS.cMute,
-          TUTORIAL_CARDS.cShield,
-          TUTORIAL_CARDS.cMirror,
-          TUTORIAL_CARDS.cFinalWild,
-        ],
+        hand: [C.cYellow7, C.cGreen7, C.cGreenDraw2, C.cBlueSkip, C.cWild, C.cRed9],
       },
     ],
-    discardPile: [initialTopDiscard],
-    deck: makeDeckFillerCards(),
+    discardPile: [C.startRed3],
+    deck: makeTutorialDeck(),
     activeColor: 'red',
     currentTurnIndex: 0,
     direction: 1,
@@ -207,191 +242,196 @@ export function createTutorialGameState(
   };
 }
 
-/**
- * Computes the active tutorial coach-mark instruction and highlighted UI target
- * directly from the current live GameState.
- */
-export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
-  if (state.isGameOver) {
-    return {
-      id: 'finished',
-      stepNumber: TUTORIAL_TOTAL_STEPS,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Tutorial Complete!',
-      instruction: 'Awesome job! You mastered every Rival Card mechanic.',
-      targetControl: 'complete',
-    };
-  }
+const holds = (hand: readonly Card[], card: Card) => hand.some((c) => c.id === card.id);
 
-  const human = state.players[0];
-  const defense = state.pendingDefense;
+type Lesson = Omit<TutorialStepGuide, 'totalSteps'>;
 
-  if (defense && defense.targetIndex === 0) {
-    if (human.hand.some((c) => c.id === TUTORIAL_CARDS.cShield.id) && defense.attackType === 'draw2') {
-      return {
-        id: 'shield_block',
-        stepNumber: 4,
-        totalSteps: TUTORIAL_TOTAL_STEPS,
-        title: 'Special Card: Shield',
-        instruction: `Incoming +${defense.drawPenalty} attack! Tap SHIELD to block 100% of the penalty and draw 0 cards.`,
-        targetControl: 'defense_shield',
-      };
-    }
-    if (human.hand.some((c) => c.id === TUTORIAL_CARDS.cMirror.id)) {
-      return {
-        id: 'mirror_reflect',
-        stepNumber: 7,
-        totalSteps: TUTORIAL_TOTAL_STEPS,
-        title: 'Special Card: Mirror',
-        instruction: 'CoachBot played Wild +4! Tap MIRROR to reflect all +4 cards straight back at CoachBot!',
-        targetControl: 'defense_mirror',
-      };
-    }
-  }
+function getCoachTurn(coachHand: readonly Card[]): Lesson {
+  const C = TUTORIAL_CARDS;
+  let instruction = 'Good move! Now watch what I do...';
+  if (holds(coachHand, C.cYellow7)) instruction = 'I can match your *7*. Watch!';
+  else if (holds(coachHand, C.cGreen7)) instruction = 'I still have a *7* too!';
+  else if (holds(coachHand, C.cGreenDraw2)) instruction = 'Enough basics. Time to *attack*!';
+  else if (holds(coachHand, C.pYellowDraw2)) instruction = 'Hey, my cards! You will pay for that...';
+  else if (holds(coachHand, C.dCoachDraw4)) instruction = 'Here comes my *biggest* attack...';
+  return { id: 'wait_bot', stepNumber: 0, title: 'My turn!', instruction, targetControl: 'wait_bot' };
+}
 
-  // While CoachBot is resolving a reactive defense (e.g. accepting Rival Swap in Step 3),
-  // hold on a clean CoachBot Turn indicator so subsequent hand-length steps never flash early.
-  if (defense && defense.targetIndex === 1) {
-    return {
-      id: 'wait_bot',
-      stepNumber: 0,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'CoachBot Turn',
-      instruction: 'CoachBot is responding to your Rival Swap...',
-      targetControl: 'wait_bot',
-    };
-  }
+function getPlayerLesson(state: GameState): Lesson {
+  const C = TUTORIAL_CARDS;
+  const [human, coach] = state.players;
+  const has = (card: Card) => holds(human.hand, card);
+  const playCardLesson = (card: Card, lesson: Omit<Lesson, 'targetControl' | 'highlightedCardId'>): Lesson => ({
+    ...lesson,
+    targetControl: 'card',
+    highlightedCardId: card.id,
+  });
 
-  if (state.pendingColorChoice) {
-    return {
-      id: 'wild_color',
-      stepNumber: 6,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Choose Color',
-      instruction: 'Pick any color for the table to continue!',
-      targetControl: 'color_picker',
-    };
-  }
-
-  const currentPlayer = state.players[state.currentTurnIndex];
-  if (!currentPlayer || currentPlayer.id !== TUTORIAL_PLAYER_ID) {
-    return {
-      id: 'wait_bot',
-      stepNumber: 0,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'CoachBot Turn',
-      instruction: 'Watch how CoachBot responds...',
-      targetControl: 'wait_bot',
-    };
-  }
-
-  const has = (card: Card) => human.hand.some((c) => c.id === card.id);
-
-  if (has(TUTORIAL_CARDS.pRed7)) {
-    return {
+  if (has(C.pRed7)) {
+    return playCardLesson(C.pRed7, {
       id: 'match_color',
       stepNumber: 1,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Match by Color',
-      instruction: 'Top card is Red 3. Tap the glowing Red 7 in your hand to match Red!',
-      targetControl: 'card',
-      highlightedCardId: TUTORIAL_CARDS.pRed7.id,
-    };
+      title: 'Match the color',
+      instruction: 'There is a *Red 3* on the pile. Play your *Red 7* on it!',
+      demo: { cards: [C.startRed3, C.pRed7], label: 'Same color' },
+    });
   }
 
-  if (has(TUTORIAL_CARDS.pBlue7)) {
-    return {
+  if (has(C.pBlue7)) {
+    return playCardLesson(C.pBlue7, {
       id: 'match_number',
       stepNumber: 2,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Match by Number',
-      instruction: 'Top card is Yellow 7! You can match numbers across colors — play Blue 7!',
-      targetControl: 'card',
-      highlightedCardId: TUTORIAL_CARDS.pBlue7.id,
-    };
+      title: 'Match the number',
+      instruction: 'The color can be different if the *number* is the same. Play your *Blue 7*!',
+      demo: { cards: [C.cYellow7, C.pBlue7], label: 'Same number' },
+    });
   }
 
-  if (has(TUTORIAL_CARDS.pSwap)) {
+  if (has(C.pRedDraw2)) {
+    if ((state.pendingDrawCount || 0) > 0) {
+      return playCardLesson(C.pRedDraw2, {
+        id: 'stack_draw2',
+        stepNumber: 4,
+        title: 'Stack a +2',
+        instruction: 'I hit you with *+2*! Put your own *+2* on top and I must draw *4*!',
+        demo: { cards: [C.cGreenDraw2, C.pRedDraw2], label: 'I draw 4!' },
+      });
+    }
+    if (has(C.dGreen2)) {
+      return playCardLesson(C.dGreen2, {
+        id: 'play_drawn',
+        stepNumber: 3,
+        title: 'It matches!',
+        instruction: 'You drew a *Green 2*. If a drawn card fits, you can play it right away!',
+        demo: { cards: [C.cGreen7, C.dGreen2], label: 'Same color' },
+      });
+    }
     return {
-      id: 'rival_swap',
+      id: 'draw_card',
       stepNumber: 3,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Special Card: Rival Swap',
-      instruction: 'Play Rival Swap and pick a color to trade your entire hand with CoachBot!',
-      targetControl: 'card',
-      highlightedCardId: TUTORIAL_CARDS.pSwap.id,
+      title: 'No match? Draw!',
+      instruction: 'You have no *green* and no *7*. Save your Rival Swap and *tap the deck*!',
+      targetControl: 'deck',
     };
   }
 
-  if (has(TUTORIAL_CARDS.cBlueDraw2)) {
-    return {
-      id: 'draw_two',
+  if (has(C.pSwap)) {
+    return playCardLesson(C.pSwap, {
+      id: 'rival_swap',
       stepNumber: 5,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Draw Two (+2)',
-      instruction: 'Play Blue +2 to force CoachBot to draw 2 cards and skip their turn!',
-      targetControl: 'card',
-      highlightedCardId: TUTORIAL_CARDS.cBlueDraw2.id,
+      title: 'Rival Swap',
+      instruction: 'Uh-oh, now I hold the *best cards*. Play Rival Swap and take my whole hand!',
+      colorHint: 'Swap also changes the color. Pick any one!',
+    });
+  }
+
+  if (coach.hand.length === 1 && !coach.hasDeclaredRival) {
+    return {
+      id: 'catch_rival',
+      stepNumber: 7,
+      title: 'Catch your rival!',
+      instruction: 'Oops! I have *1 card* left and forgot to call RIVAL! *Catch me* and I draw 2.',
+      targetControl: 'catch',
     };
   }
 
-  if (has(TUTORIAL_CARDS.cWild)) {
-    return {
+  if (has(C.cWild)) {
+    return playCardLesson(C.cWild, {
       id: 'wild_color',
-      stepNumber: 6,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Color Change (Wild)',
-      instruction: 'Play Color Change anytime on your turn, then pick a new color!',
-      targetControl: 'card',
-      highlightedCardId: TUTORIAL_CARDS.cWild.id,
-    };
+      stepNumber: 8,
+      title: 'Go wild!',
+      instruction: 'Color Change fits on *any card*. Play it and pick the color *you* want!',
+      colorHint: 'Your choice! Pick any color.',
+    });
   }
 
-  if (has(TUTORIAL_CARDS.cWildDraw4)) {
-    return {
+  if (has(C.cBlueSkip)) {
+    return playCardLesson(C.cBlueSkip, {
+      id: 'skip_turn',
+      stepNumber: 10,
+      title: 'Skip my turn',
+      instruction: 'Play *Skip*. I miss my turn and *you go again*!',
+    });
+  }
+
+  if (has(C.dWildDraw4)) {
+    return playCardLesson(C.dWildDraw4, {
       id: 'wild_draw4',
-      stepNumber: 8,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Wild Draw 4 (+4)',
-      instruction: 'Play Wild +4 and pick a color to make CoachBot draw 4 cards and lose their turn!',
-      targetControl: 'card',
-      highlightedCardId: TUTORIAL_CARDS.cWildDraw4.id,
-    };
+      stepNumber: 11,
+      title: 'Attack with +4',
+      instruction: 'The strongest hit in the game! I draw *4 cards* and miss my turn.',
+      colorHint: '+4 also changes the color. Pick any one!',
+    });
   }
 
   if (human.hand.length === 2 && !human.hasDeclaredRival) {
     return {
       id: 'call_rival',
-      stepNumber: 9,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Call Last Card!',
-      instruction: 'Down to 2 cards! Always tap RIVAL! right BEFORE playing your second-to-last card!',
+      stepNumber: 12,
+      title: 'Call RIVAL!',
+      instruction: 'Only *2 cards* left! Tap *RIVAL!* before you play, or you can get caught too.',
       targetControl: 'call_rival',
     };
   }
 
-  if (has(TUTORIAL_CARDS.cMute)) {
-    return {
+  if (has(C.dMute)) {
+    return playCardLesson(C.dMute, {
       id: 'mute_rival',
-      stepNumber: 10,
-      totalSteps: TUTORIAL_TOTAL_STEPS,
-      title: 'Special Card: Mute',
-      instruction: 'Play Mute (your second-to-last card) and pick a color to silence CoachBot and skip their turn!',
-      targetControl: 'card',
-      highlightedCardId: TUTORIAL_CARDS.cMute.id,
+      stepNumber: 13,
+      title: 'Mute me',
+      instruction: 'Mute makes me *miss my turn*. Play it, then pick *Red* for your last card!',
+      colorHint: 'Pick RED. Your last card is red!',
+      requiredColor: 'red',
+    });
+  }
+
+  return playCardLesson(C.cRed9, {
+    id: 'final_card',
+    stepNumber: 14,
+    title: 'Win the match!',
+    instruction: 'This is it! Play your *last card* and beat me!',
+  });
+}
+
+function getLesson(state: GameState): Lesson {
+  if (state.isGameOver) {
+    return {
+      id: 'finished',
+      stepNumber: TUTORIAL_TOTAL_STEPS,
+      title: 'You beat me!',
+      instruction: 'You are ready for real rivals!',
+      targetControl: 'complete',
     };
   }
 
-  const finalCard = human.hand[0];
-  return {
-    id: 'final_card',
-    stepNumber: 11,
-    totalSteps: TUTORIAL_TOTAL_STEPS,
-    title: 'Play Final Card & Win!',
-    instruction: 'Play your final Wild card (pick any color) to win the Tutorial!',
-    targetControl: 'card',
-    highlightedCardId: finalCard?.id,
-  };
+  const defense = state.pendingDefense;
+  if (defense?.targetIndex === 0) {
+    return defense.attackType === 'draw2'
+      ? {
+          id: 'shield_block',
+          stepNumber: 6,
+          title: 'Block with Shield',
+          instruction: `A *+${defense.drawPenalty}* is coming! Use your *Shield* and you draw nothing.`,
+          targetControl: 'defense_shield',
+        }
+      : {
+          id: 'mirror_reflect',
+          stepNumber: 9,
+          title: 'Reflect with Mirror',
+          instruction: `Take this *+${defense.drawPenalty}*! Unless... you use *Mirror* to send it back to me.`,
+          targetControl: 'defense_mirror',
+        };
+  }
+
+  const isPlayerTurn = state.players[state.currentTurnIndex]?.id === TUTORIAL_PLAYER_ID;
+  return isPlayerTurn && !defense ? getPlayerLesson(state) : getCoachTurn(state.players[1].hand);
+}
+
+/**
+ * Computes the active lesson and highlighted UI target directly from the current live GameState.
+ */
+export function getTutorialStepGuide(state: GameState): TutorialStepGuide {
+  return { ...getLesson(state), totalSteps: TUTORIAL_TOTAL_STEPS };
 }
 
 /**
@@ -401,32 +441,30 @@ export function executeTutorialBotStep(state: GameState): GameState {
   if (state.isGameOver) return state;
 
   // If a pending defense window is active on CoachBot, CoachBot takes the hit cleanly
-  if (state.pendingDefense && state.pendingDefense.targetIndex === 1) {
+  if (state.pendingDefense?.targetIndex === 1) {
     return resolveDefenseTakeHit(state, TUTORIAL_COACH_ID);
   }
-
-  if (state.pendingColorChoice && state.currentTurnIndex === 1) {
-    return chooseWildColor(state, TUTORIAL_COACH_ID, 'blue');
-  }
-
   if (state.currentTurnIndex !== 1) return state;
-  const coach = state.players[1];
 
-  // Scripted CoachBot plays matching their tutorial cue
-  const priorityOrder: Array<{ cardId: string; chosenColor?: StandardColor }> = [
-    { cardId: TUTORIAL_CARDS.cYellow7.id },
-    { cardId: TUTORIAL_CARDS.cBlue2.id },
-    { cardId: TUTORIAL_CARDS.pBotDraw2.id },
-    { cardId: TUTORIAL_CARDS.pBotWildDraw4.id, chosenColor: 'red' },
-  ];
+  const C = TUTORIAL_CARDS;
+  const script = [C.cYellow7, C.cGreen7, C.cGreenDraw2, C.pYellowDraw2, C.dCoachDraw4];
+  const next = script.find((card) => holds(state.players[1].hand, card));
+  if (!next) return state;
 
-  for (const candidate of priorityOrder) {
-    if (coach.hand.some((c) => c.id === candidate.cardId)) {
-      return playCard(state, TUTORIAL_COACH_ID, candidate.cardId, {
-        chosenColor: candidate.chosenColor,
-      });
-    }
-  }
-
-  return state;
+  // The player picks any colour with Rival Swap. CoachBot's +2 takes on that colour, because a card that
+  // does not fit would leave CoachBot without a move and freeze the tutorial.
+  const ready: GameState =
+    next.id === C.pYellowDraw2.id
+      ? {
+          ...state,
+          players: state.players.map((p, i) =>
+            i === 1
+              ? { ...p, hand: p.hand.map((c) => (c.id === next.id ? { ...c, color: state.activeColor } : c)) }
+              : p
+          ),
+        }
+      : state;
+  return playCard(ready, TUTORIAL_COACH_ID, next.id, {
+    chosenColor: next.color === 'wild' ? COACH_DRAW4_COLOR : undefined,
+  });
 }

@@ -6,9 +6,12 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import type { DefenseAttackType, PendingDefenseState } from '../types';
+import { getTutorialBoxRight } from '../utils/directionArrowLayout';
+import { TutorialPointer } from './TutorialPointer';
 import { StatIcon } from './ui/StatIcon';
 import { DEFENSE_REACTION_DURATION_MS } from '../gameEngine';
 import { FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
@@ -60,6 +63,11 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
   onUseMirror,
   onTakeHit,
 }) => {
+  const { width } = useWindowDimensions();
+  // On narrow screens the card moves right, so CoachBot's bubble does not cover it
+  const tutorialShift = tutorialAllowedAction
+    ? Math.max(0, getTutorialBoxRight(width) + 8 - (width - CARD_MAX_WIDTH) / 2)
+    : 0;
   const progressAnim = useRef(new Animated.Value(1)).current;
   const [secondsLeft, setSecondsLeft] = useState(
     `${(DEFENSE_REACTION_DURATION_MS / 1000).toFixed(1)}s`
@@ -70,7 +78,7 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
 
     if (tutorialAllowedAction) {
       progressAnim.setValue(1);
-      setSecondsLeft('TUTORIAL');
+      setSecondsLeft('NO RUSH');
       return;
     }
 
@@ -120,7 +128,7 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
 
   return (
     <View style={styles.overlayRoot} pointerEvents="box-none">
-      <View style={styles.card}>
+      <View style={[styles.card, tutorialShift > 0 && { transform: [{ translateX: tutorialShift }] }]}>
         {/* Top Threat Pill & Timer */}
         <View style={styles.topRow}>
           <View
@@ -140,9 +148,9 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
         <Text style={styles.title}>{copy.title}</Text>
         <Text style={styles.subtitle}>
           {tutorialAllowedAction === 'shield' ? (
-            'CoachBot attacked with +2! Tap Use Shield below to block 100% of the penalty and draw 0 cards.'
+            'Take your time here. In a real match you only have a few seconds!'
           ) : tutorialAllowedAction === 'mirror' ? (
-            'CoachBot used Wild +4! Tap Use Mirror below to bounce all +4 cards right back at CoachBot!'
+            'Your Shield is gone, but Mirror works too. Send it back!'
           ) : (
             <>
               <Text style={styles.attackerHighlight}>{attackerName}</Text> triggered this move.{' '}
@@ -183,6 +191,7 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
                 <StatIcon name="shield" size={14} framed={false} color="#FDE047" />
                 <Text style={styles.shieldBtnText}>Use Shield</Text>
               </View>
+              {tutorialAllowedAction === 'shield' && <TutorialPointer direction="up" style={styles.tutorialPointer} />}
             </TouchableOpacity>
           )}
 
@@ -205,6 +214,7 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
                   {isCounterMirror ? 'Counter-Mirror' : 'Use Mirror'}
                 </Text>
               </View>
+              {tutorialAllowedAction === 'mirror' && <TutorialPointer direction="up" style={styles.tutorialPointer} />}
             </TouchableOpacity>
           )}
 
@@ -225,7 +235,15 @@ export const DefenseReactionModal: React.FC<DefenseReactionModalProps> = ({
   );
 };
 
+const CARD_MAX_WIDTH = 274;
+
 const styles = StyleSheet.create({
+  tutorialPointer: {
+    position: 'absolute',
+    top: '100%',
+    marginTop: 12,
+    alignSelf: 'center',
+  },
   overlayRoot: {
     position: 'absolute',
     top: 0,
@@ -241,7 +259,7 @@ const styles = StyleSheet.create({
   card: {
     alignSelf: 'center',
     minWidth: 230,
-    maxWidth: 274,
+    maxWidth: CARD_MAX_WIDTH,
     backgroundColor: '#FEF6E9',
     borderRadius: 18,
     borderWidth: 2.5,

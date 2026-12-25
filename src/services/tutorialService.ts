@@ -1,6 +1,7 @@
 // src/services/tutorialService.ts - Persistent Tutorial Prompt & One-Time Completion Reward
 import { safeStorage } from './supabase';
 import { playerProfileService } from './playerProfileService';
+import type { PlayerProfile, PlayerStats } from './playerProfileService';
 
 export const TUTORIAL_PROMPT_SEEN_KEY = '@rivalcard:has_seen_tutorial_prompt';
 export const TUTORIAL_COMPLETED_KEY = '@rivalcard:has_completed_tutorial';
@@ -17,6 +18,18 @@ export interface TutorialRewardResult {
   awarded: boolean;
   coinsAwarded: number;
   gemsAwarded: number;
+}
+
+/**
+ * The first-launch invite is only for players who are really new: anyone with match progress, on this
+ * phone or on the account they signed in to, already knows the game.
+ */
+export function shouldInviteToTutorial(
+  status: TutorialStatus,
+  profile: Pick<PlayerProfile, 'level' | 'currentXp'> & { stats?: Pick<PlayerStats, 'gamesPlayed'> }
+): boolean {
+  const hasPlayed = profile.level > 1 || profile.currentXp > 0 || (profile.stats?.gamesPlayed ?? 0) > 0;
+  return !status.hasSeenPrompt && !status.hasCompleted && !hasPlayed;
 }
 
 class TutorialService {

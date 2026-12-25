@@ -35,7 +35,8 @@ export const PAIR_PILL_HALF_WIDTH = 131;
 /** Stacked taunt messages (see tauntStack.ts) end here; the top bar and the top seat end higher up. */
 export const TAUNTS_BOTTOM = 127;
 /** Tutorial help box: 12 from the left, 214 wide but at most 31% of the table. */
-export const getTutorialBoxRight = (width: number) => 12 + Math.min(214, width * 0.31);
+export const TUTORIAL_BOX_LEFT = 12;
+export const getTutorialBoxRight = (width: number) => TUTORIAL_BOX_LEFT + Math.min(214, width * 0.31);
 
 /** Clear space kept between the arcs and the mat, which holds the draw deck and the pile. */
 export const MAT_GAP = 12;
