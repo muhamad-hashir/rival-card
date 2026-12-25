@@ -116,7 +116,8 @@ rival-card/
 │   ├── icons/                       # Card action icons
 │   ├── sounds/                      # Menu/match BGM & game-sounds SFX
 │   ├── card_back.png                # Card back graphic
-│   ├── icon.png                     # Adaptive app icon
+│   ├── icon.png                     # App icon (iOS, web, older Android)
+│   ├── icon-adaptive.png            # icon.png inside the Android safe zone (launcher, splash)
 │   └── logo.png                     # Rival Card hero logo
 ├── src/
 │   ├── components/                  # Modals, HUD badges & card UI

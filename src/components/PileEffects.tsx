@@ -51,8 +51,9 @@ export const SkipStamp: React.FC = () => {
 export const ColorPulse: React.FC<{ color: string }> = ({ color }) => {
   const { progress, isDone } = useOneShot(COLOR_PULSE_MS);
   const pulseStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.1, 1], [0, 0.85, 0]),
-    transform: [{ scale: interpolate(progress.value, [0, 1], [0.95, 1.6]) }],
+    // Spreads fast while still bright, then fades, so the outer area is actually seen in colour
+    opacity: interpolate(progress.value, [0, 0.1, 0.45, 1], [0, 0.85, 0.65, 0]),
+    transform: [{ scale: interpolate(progress.value, [0, 0.45, 1], [0.95, 1.8, 2.2]) }],
   }));
   if (isDone) return null;
   return (
@@ -70,23 +71,23 @@ const styles = StyleSheet.create({
     bottom: 0,
     // Nudged right: the draw deck overlaps the left edge of the pile
     left: -20,
-    right: -36,
+    right: -48,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 12,
   },
   stamp: {
     backgroundColor: '#FFF7E6',
-    borderWidth: 2.5,
+    borderWidth: 3,
     borderColor: '#DC2626',
-    borderRadius: 8,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   stampText: {
     ...FONT_DISPLAY,
-    fontSize: 20,
-    lineHeight: 24,
+    fontSize: 28,
+    lineHeight: 34,
     letterSpacing: 0.5,
     color: '#DC2626',
   },

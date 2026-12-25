@@ -19,8 +19,8 @@
         "com.android.vending.BILLING"
       ],
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#1E1B4B"
+        "foregroundImage": "./assets/icon-adaptive.png",
+        "backgroundColor": "#FEF0CD"
       },
       "blockedPermissions": [
         "android.permission.FOREGROUND_SERVICE",
@@ -59,7 +59,17 @@
         }
       ],
       "@react-native-google-signin/google-signin",
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0B1020",
+          "android": {
+            "backgroundColor": "#0B1020",
+            "image": "./assets/icon-adaptive.png",
+            "imageWidth": 288
+          }
+        }
+      ],
       "expo-iap",
       "expo-status-bar",
       [
