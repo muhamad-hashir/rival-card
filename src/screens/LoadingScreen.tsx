@@ -2,7 +2,8 @@
 //
 // The page and the logo stand exactly where the home screen has them, so the game opens without a jump.
 // Every animation runs on the UI thread, because the JS thread is busy starting the game.
-import React, { useEffect, useRef, useState } from 'react';
+// It counts as ready once every picture is drawn. Until then the splash screen of the phone covers it.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useFonts } from 'expo-font';
 import Animated, {
@@ -21,7 +22,7 @@ import Animated, {
 import type { SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { CardView } from '../components/CardView';
+import { CardView, hasCardPicture } from '../components/CardView';
 import { ComicBackdrop, CREAM_BG } from '../components/ComicBackdrop';
 import { CoachMascot } from '../components/TutorialCoach';
 import { COMIC_NAVY } from '../components/ui/ComicButton';
@@ -36,6 +37,7 @@ const STAR = require('../../assets/home/star-5pt.png');
 export interface LoadingScreenProps {
   progress?: number;
   status?: string;
+  /** The whole screen is drawn: the splash screen can go. */
   onReady?: () => void;
 }
 
@@ -116,6 +118,9 @@ const HAND: readonly [Card, Card][] = [
   [demoCard('green', 'reverse'), demoCard('wild', 'rival_swap')],
   [demoCard('yellow', 'draw2'), demoCard('wild', 'shield')],
 ];
+const PICTURE_CARD_IDS = HAND.flat()
+  .filter(({ value }) => hasCardPicture(value))
+  .map(({ id }) => id);
 const CARD_WIDTH = 62;
 const CARD_HEIGHT = 90;
 const CARD_STEP = 46;
@@ -123,17 +128,22 @@ const HAND_WIDTH = CARD_STEP * (HAND.length - 1) + CARD_WIDTH;
 /** Room above the cards for the hop, and below them for the outer cards of the fan. */
 const HOP = 24;
 const HAND_HEIGHT = CARD_HEIGHT + HOP + 16;
-const WAVE_TIME = 1900;
+const getHandSize = (scale: number) => ({ width: HAND_WIDTH * scale, height: HAND_HEIGHT * scale });
+const WAVE_TIME = 1500;
+const WAVE_DELAY = 200;
 const FLIP_LENGTH = 0.36;
 const FLIP_DELAY = 0.13;
+/** From the first card being dealt until every special card has been turned over, and a short look at them. */
+export const FULL_HAND_TIME = WAVE_DELAY + WAVE_TIME * (FLIP_DELAY * (HAND.length - 1) + FLIP_LENGTH) + 180;
 const OPAQUE = { opacity: 1 };
 
 /** `wave` runs from 0 to 2: the first wave turns the hand into special cards, the second turns it back. */
-const FlippingGameCard: React.FC<{ index: number; wave: SharedValue<number>; dealt: SharedValue<number> }> = ({
-  index,
-  wave,
-  dealt,
-}) => {
+const FlippingGameCard: React.FC<{
+  index: number;
+  wave: SharedValue<number>;
+  dealt: SharedValue<number>;
+  onPictureReady: (cardId: string) => void;
+}> = ({ index, wave, dealt, onPictureReady }) => {
   const place = index - (HAND.length - 1) / 2;
   const cardStyle = useAnimatedStyle(() => {
     const flip = Math.min(1, Math.max(0, ((wave.value % 1) - index * FLIP_DELAY) / FLIP_LENGTH));
@@ -158,36 +168,63 @@ const FlippingGameCard: React.FC<{ index: number; wave: SharedValue<number>; dea
   return (
     <Animated.View style={[styles.card, cardStyle]}>
       <Animated.View style={frontStyle}>
-        <CardView card={front} size="medium" disabled style={OPAQUE} />
+        <CardView
+          card={front}
+          size="medium"
+          disabled
+          style={OPAQUE}
+          onPictureReady={() => onPictureReady(front.id)}
+        />
       </Animated.View>
       <Animated.View style={[styles.absolute, specialStyle]}>
-        <CardView card={special} size="medium" disabled style={OPAQUE} />
+        <CardView
+          card={special}
+          size="medium"
+          disabled
+          style={OPAQUE}
+          onPictureReady={() => onPictureReady(special.id)}
+        />
       </Animated.View>
     </Animated.View>
   );
 };
 
-const CardHand: React.FC<{ scale: number }> = ({ scale }) => {
+interface CardHandProps {
+  scale: number;
+  /** The cards are dealt from this moment on. */
+  isShown: boolean;
+  /** Every card has its picture, also the special cards that only appear after the flip. */
+  onReady: () => void;
+}
+
+const CardHand: React.FC<CardHandProps> = ({ scale, isShown, onReady }) => {
   const reduceMotion = useReducedMotion();
+  const missing = useRef(new Set(PICTURE_CARD_IDS));
+  const handlePictureReady = useCallback(
+    (cardId: string) => {
+      if (missing.current.delete(cardId) && missing.current.size === 0) onReady();
+    },
+    [onReady]
+  );
   const wave = useSharedValue(0);
   const dealt = useSharedValue(reduceMotion ? 1 : 0.15);
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || !isShown) return;
     dealt.value = withSpring(1, { mass: 1, damping: 16, stiffness: 190 });
     wave.value = withDelay(
-      350,
+      WAVE_DELAY,
       withRepeat(withTiming(2, { duration: WAVE_TIME * 2, easing: Easing.linear }), -1)
     );
     return () => {
       cancelAnimation(dealt);
       cancelAnimation(wave);
     };
-  }, [dealt, reduceMotion, wave]);
+  }, [dealt, isShown, reduceMotion, wave]);
   return (
-    <View style={{ width: HAND_WIDTH * scale, height: HAND_HEIGHT * scale }} accessible={false} aria-hidden>
+    <View style={[getHandSize(scale), !isShown && styles.hidden]} accessible={false} aria-hidden>
       <View style={[styles.hand, { transform: [{ scale }] }]}>
         {HAND.map((_, i) => (
-          <FlippingGameCard key={i} index={i} wave={wave} dealt={dealt} />
+          <FlippingGameCard key={i} index={i} wave={wave} dealt={dealt} onPictureReady={handlePictureReady} />
         ))}
       </View>
     </View>
@@ -305,6 +342,10 @@ const TipBubble: React.FC<{ width: number; mascotHeight: number }> = ({ width, m
 const TIP_HEIGHT = 84;
 const BAR_BLOCK_HEIGHT = 64;
 const MAX_CONTENT_WIDTH = 360;
+/** Below this the cards are too small to be worth showing. */
+const MIN_HAND_SCALE = 0.45;
+/** Show the screen anyway when a picture or font takes longer than this. The cards wait for their pictures. */
+const MAX_WAIT = 3000;
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress = 0, status = 'Shuffling deck...', onReady }) => {
   const insets = useSafeAreaInsets();
@@ -314,13 +355,6 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress = 0, stat
   // because Android keeps a text in the wrong font once it is drawn.
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
   const isTextReady = fontsLoaded || !!fontError;
-
-  const hasFiredReady = useRef(false);
-  const handleLayout = () => {
-    if (hasFiredReady.current) return;
-    hasFiredReady.current = true;
-    onReady?.();
-  };
 
   const layout = getHomeLayout(width, height, insets.top, insets.bottom);
   const isLandscape = width > height;
@@ -336,25 +370,40 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress = 0, stat
   const loaderHeight = height - loader.top - loader.bottom;
   const contentWidth = Math.min(width - loader.left - loader.right - 48, MAX_CONTENT_WIDTH);
   const handScale = Math.min(1.2, (contentWidth - 24) / HAND_WIDTH, (loaderHeight - TIP_HEIGHT - BAR_BLOCK_HEIGHT - 24) / HAND_HEIGHT);
+  const hasHand = handScale > MIN_HAND_SCALE;
+
+  const [isLogoReady, setIsLogoReady] = useState(false);
+  const [isHandReady, setIsHandReady] = useState(false);
+  const [isTimeUp, setIsTimeUp] = useState(false);
+  const handleLogoReady = useCallback(() => setIsLogoReady(true), []);
+  const handleHandReady = useCallback(() => setIsHandReady(true), []);
+  const isShown = isTimeUp || (isTextReady && isLogoReady && (isHandReady || !hasHand));
+  useEffect(() => {
+    const timer = setTimeout(() => setIsTimeUp(true), MAX_WAIT);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (isShown) onReady?.();
+  }, [isShown, onReady]);
 
   const logoScale = useSharedValue(reduceMotion ? 1 : 0.88);
   const logoFloat = useSharedValue(0);
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || !isShown) return;
     logoScale.value = withSpring(1, { mass: 1, damping: 11, stiffness: 210 });
     logoFloat.value = withRepeat(withTiming(-4, { duration: 1800, easing: Easing.inOut(Easing.sin) }), -1, true);
     return () => {
       cancelAnimation(logoScale);
       cancelAnimation(logoFloat);
     };
-  }, [logoFloat, logoScale, reduceMotion]);
+  }, [isShown, logoFloat, logoScale, reduceMotion]);
   const logoStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: logoFloat.value }, { scale: logoScale.value }],
   }));
 
   const haloSize = logoWidth * 1.15;
   return (
-    <View style={styles.container} onLayout={handleLayout}>
+    <View style={styles.container}>
       <ComicBackdrop
         layout={layout}
         behind={
@@ -385,11 +434,18 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress = 0, stat
             style={{ width: logoWidth, height: logoHeight }}
             resizeMode="contain"
             accessibilityLabel="Rival Card Logo"
+            onLoad={handleLogoReady}
+            onError={handleLogoReady}
           />
         </Animated.View>
 
         <View style={[styles.loader, loader]}>
-          {handScale > 0.45 && <CardHand key={isTextReady ? 'ready' : 'waiting'} scale={handScale} />}
+          {hasHand &&
+            (isTextReady ? (
+              <CardHand scale={handScale} isShown={isShown && isHandReady} onReady={handleHandReady} />
+            ) : (
+              <View style={getHandSize(handScale)} />
+            ))}
           <View style={styles.barBlock}>
             <LoadingBar width={contentWidth} progress={clampProgress(progress)} />
             <Text style={[styles.status, !isTextReady && styles.hidden]} numberOfLines={1} maxFontSizeMultiplier={1.15}>

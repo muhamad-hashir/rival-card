@@ -40,6 +40,7 @@ import {
   hasStackableCard,
   isValidMove,
   isWildCard,
+  needsColorChoice,
   makeBotMove,
   MATCH_DURATION_MS,
   pickBestBotCard,
@@ -648,7 +649,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   };
 
   // Trigger Action SFX based on card value or color change
-  const triggerCardActionSfx = useCallback((cardValue: CardValue, isColorPicked: boolean = false) => {
+  const triggerCardActionSfx = useCallback((cardValue: CardValue, isColorPicked: boolean = false, isMatchWon: boolean = false) => {
     switch (cardValue) {
       case 'wild_draw4':
         audioService.playPlusFourSfx();
@@ -663,7 +664,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         audioService.playReverseSfx();
         break;
       case 'rival_swap':
-        audioService.playSwapSfx();
+        // As the last card it wins the match, so nothing is swapped
+        if (!isMatchWon) audioService.playSwapSfx();
         break;
       case 'mute':
         audioService.playMuteSfx();
@@ -1617,7 +1619,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     if (cardPlayed) {
       soundService.playCardSnap();
       hapticsService.cardSnap();
-      triggerCardActionSfx(cardPlayed.value, isWildCard(cardPlayed));
+      triggerCardActionSfx(cardPlayed.value, isWildCard(cardPlayed), nextState.isGameOver);
     } else {
       soundService.playCardDraw();
       hapticsService.cardSnap();
@@ -2731,7 +2733,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           soundService.playCardSnap();
         }
         if (cardPlayed) {
-          triggerCardActionSfx(cardPlayed.value, isWildCard(cardPlayed));
+          triggerCardActionSfx(cardPlayed.value, isWildCard(cardPlayed), nextState.isGameOver);
         }
         commitGameState(finalState, actionDescription, { isBotOrTimeoutAction: true });
       } catch (err) {
@@ -3041,7 +3043,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           } else {
             soundService.playCardSnap();
           }
-          triggerCardActionSfx(chosenCard.value, Boolean(chosenColor));
+          triggerCardActionSfx(chosenCard.value, Boolean(chosenColor), nextState.isGameOver);
           const logMsg = playAsPair && pairCard
             ? `${currentPlayer.name} played pair of ${chosenCard.color} ${chosenCard.value}`
             : `${currentPlayer.name} played ${chosenCard.color} ${chosenCard.value}`;
@@ -3085,14 +3087,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const executeSinglePlay = (card: Card) => {
     if (!isHumanTurn) return;
 
-    if (card.color === 'wild') {
+    if (needsColorChoice(card, myPlayer.hand.length)) {
       hapticsService.cardSnap();
       setSelectedWildCard(card);
       setIsColorPickerOpen(true);
       return;
     }
 
-    // Play standard card
+    // Play standard card, or a wild card that wins the match
     try {
       if (card.value === 'draw2') {
         const targetIndex = calculateNextPlayerIndex(
@@ -3149,7 +3151,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       } else {
         soundService.playCardSnap();
       }
-      triggerCardActionSfx(card.value);
+      triggerCardActionSfx(card.value, false, nextState.isGameOver);
 
       commitGameState(nextState, `${myPlayer.name} played ${card.color} ${card.value}`);
       setPendingPairPlay(null);
@@ -3164,7 +3166,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const executePairPlay = (card1: Card, card2: Card) => {
     if (!isHumanTurn) return;
 
-    if (card1.color === 'wild') {
+    if (needsColorChoice(card1, myPlayer.hand.length, 2)) {
       hapticsService.cardSnap();
       setPendingWildPair({ card1, card2 });
       setIsColorPickerOpen(true);
@@ -3225,7 +3227,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       } else {
         soundService.playCardSnap();
       }
-      triggerCardActionSfx(card1.value);
+      triggerCardActionSfx(card1.value, false, nextState.isGameOver);
 
       commitGameState(nextState, `${myPlayer.name} played pair of ${card1.color} ${card1.value}`);
       setPendingPairPlay(null);

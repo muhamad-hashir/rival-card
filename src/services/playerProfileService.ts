@@ -1,6 +1,25 @@
 // src/services/playerProfileService.ts - Persistent Guest Player Profile, Progression, and Economy System
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase } from './supabase';
+import { endLoginOnThisPhone, supabase } from './supabase';
+import {
+  fetchProfileRow,
+  forgetMissingColumns,
+  isInventoryMissing,
+  MISSING_COLUMN_RETRY_MS,
+  saveProfileRow,
+} from './cloudProfile';
+import type { CloudFailure, RowToSave } from './cloudProfile';
+import {
+  addGuestProgress,
+  asOnlineRow,
+  findUnsaved,
+  isSameSave,
+  mergeAccount,
+  readOnlineRow,
+  timeOf,
+  writeInventory,
+} from '../utils/cloudMerge';
+import type { AccountState, OnlineRow, SentSave, Unsaved } from '../utils/cloudMerge';
 import type { GameMode, Player } from '../types';
 import { doesOpponentCountTowardCareerStats } from '../constants/quickMatchBots';
 import {
@@ -197,62 +216,59 @@ export const ALT_STORAGE_KEY = '@rival_card_profile';
 export const DAILY_BOT_STORAGE_KEY = '@rivalcard:daily_bot_earnings';
 export const RECORDED_MATCHES_STORAGE_KEY = '@rivalcard:recorded_career_matches';
 export const RECORDED_REWARD_MATCHES_STORAGE_KEY = '@rivalcard:recorded_reward_matches';
+/** Written by versionCode 8 when a save failed. Only read once, after the update. */
 export const PENDING_CLOUD_SYNC_KEY = '@rivalcard:pending_cloud_sync';
 export const LAST_SYNCED_USER_ID_KEY = '@rivalcard:last_synced_user_id';
 export const HAS_UNSYNCED_GUEST_PROGRESS_KEY = '@rivalcard:has_unsynced_guest_progress';
 export const LOCAL_PROFILE_UPDATED_AT_KEY = '@rivalcard:local_profile_updated_at';
+/** Unsaved progress of accounts that signed out on this phone. It is added when they sign in here again. */
+export const KEPT_PROGRESS_KEY = '@rivalcard:kept_progress';
+const MAX_KEPT_ACCOUNTS = 5;
 export const DAILY_BOT_COIN_CAP = 100;
+
+const DELETE_ACCOUNT_TIMEOUT_MS = 10_000;
+export const DELETE_ACCOUNT_NOT_CONFIRMED =
+  'We could not confirm the deletion. Check your internet and try again.';
+export const DELETE_ACCOUNT_SIGN_IN_FIRST = 'Sign in again first, then delete your account.';
 
 export const CLOUD_REFRESH_TTL_MS = 45_000;
 export const LEADERBOARD_TTL_MS = 45_000;
 
-export const PROFILE_STATS_SELECT_COLUMNS =
-  'id,games_played,wins,losses,win_streak,best_streak,rival_calls,updated_at';
-export const PROFILE_STATS_SELECT_COLUMNS_FALLBACK = 'id,games_played,wins,win_streak';
-export const PROFILE_LINK_SELECT_COLUMNS =
-  'id,email,nickname,avatar_id,level,current_xp,xp_to_next_level,coins,gems,games_played,wins,losses,win_streak,best_streak,rival_calls,unlocked_avatars,updated_at';
-export const PROFILE_LINK_SELECT_COLUMNS_FALLBACK =
-  'id,email,nickname,avatar_id,level,current_xp,xp_to_next_level,coins,gems,games_played,wins,win_streak';
 export const LEADERBOARD_SELECT_COLUMNS = 'id,nickname,avatar_id,level,coins,wins,win_streak';
 
-const OPTIONAL_PROFILE_SCHEMA_COLUMNS = [
-  'unlocked_avatars',
-  'losses',
-  'best_streak',
-  'rival_calls',
-  'updated_at',
-] as const;
+/** Changes right after each other, such as match stats and rewards, become one save. */
+const SAVE_DELAY_MS = 400;
+const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 300_000];
+const MAX_SAVE_ROUNDS = 6;
+/** More unanswered saves than this only happen without internet, where none of them arrived. */
+const MAX_SENT_SAVES = 40;
+const LOGIN_CHECK_TIMEOUT_MS = 5_000;
+const LINK_TIMEOUT_MS = 5_000;
+const SAVE_BEFORE_SIGN_OUT_MS = 10_000;
 
-function isMissingSchemaColumnError(err: any): boolean {
-  if (!err) return false;
-  const code = String(err.code || '');
-  const message = String(err.message || err.details || err.hint || '').toLowerCase();
-  if (code === '42703' || code === 'PGRST204') return true;
-  return OPTIONAL_PROFILE_SCHEMA_COLUMNS.some((col) => message.includes(col));
+/** waiting: the last try failed, and the app tries again. sign_in_needed: the login on this phone has ended. */
+export type CloudSaveState = 'guest' | 'saved' | 'saving' | 'waiting' | 'sign_in_needed';
+export interface CloudSaveStatus {
+  state: CloudSaveState;
+  /** The profile is saved, but card backs, emotes or choices are not yet. */
+  areItemsWaiting: boolean;
+  /** Failed tries in a row. */
+  failures: number;
 }
 
-function stripMissingSchemaColumns(payload: Record<string, any>, err: any): Record<string, any> | null {
-  const message = String(err?.message || err?.details || err?.hint || '').toLowerCase();
-  const next = { ...payload };
-  let removedAny = false;
-
-  for (const col of OPTIONAL_PROFILE_SCHEMA_COLUMNS) {
-    if (col in next && message.includes(col)) {
-      delete next[col];
-      removedAny = true;
-    }
-  }
-
-  if (!removedAny) {
-    for (const col of OPTIONAL_PROFILE_SCHEMA_COLUMNS) {
-      if (col in next) {
-        delete next[col];
-        removedAny = true;
-      }
-    }
-  }
-
-  return removedAny ? next : null;
+/** What this phone knows about the online save of the signed-in account. */
+interface CloudBook {
+  userId: string;
+  phoneId: string;
+  /** The last state that is surely online. */
+  base: OnlineRow | null;
+  sent: SentSave[];
+  start: 'guest' | 'old_version';
+}
+interface KeptProgress {
+  state: AccountState;
+  book: CloudBook;
+  keptAt: number;
 }
 
 export interface LeaderboardEntry {
@@ -336,11 +352,22 @@ async function storageRemove(key: string): Promise<void> {
   }
 }
 
-async function persistProfile(profile: PlayerProfile, updatedAtMs: number = Date.now()): Promise<void> {
-  const json = JSON.stringify(profile);
+/** Stored inside the profile, in the same write, so the two always belong together after a crash. */
+let cloudBook: CloudBook | null = null;
+
+function createBook(userId: string, start: CloudBook['start']): CloudBook {
+  return { userId, phoneId: Math.random().toString(36).slice(2, 10), base: null, sent: [], start };
+}
+
+async function writeProfile(profile: PlayerProfile): Promise<void> {
+  const json = JSON.stringify(cloudBook?.userId === profile.id ? { ...profile, cloud: cloudBook } : profile);
   await storageSet(STORAGE_KEY, json);
   await storageSet(LEGACY_STORAGE_KEY, json);
   await storageSet(ALT_STORAGE_KEY, json);
+}
+
+async function persistProfile(profile: PlayerProfile, updatedAtMs: number = Date.now()): Promise<void> {
+  await writeProfile(profile);
   await storageSet(LOCAL_PROFILE_UPDATED_AT_KEY, String(updatedAtMs));
 }
 
@@ -363,17 +390,29 @@ function generateUUID(): string {
   return 'guest_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 9);
 }
 
-let shopServiceRef: any = null;
-function getShopService(): any {
-  if (!shopServiceRef) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      shopServiceRef = require('./shopService').shopService;
-    } catch {
-      // ignore
-    }
-  }
-  return shopServiceRef;
+let accountItems: typeof import('./accountItems') | null = null;
+
+/** Loaded when it is needed, because the shop itself uses this service. */
+function getAccountItems(): typeof import('./accountItems') {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  accountItems ??= require('./accountItems') as typeof import('./accountItems');
+  return accountItems;
+}
+
+function createGuestProfile(): PlayerProfile {
+  return {
+    id: generateUUID(),
+    nickname: 'Player',
+    avatarId: DEFAULT_AVATAR_ID,
+    unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
+    level: 1,
+    currentXp: 0,
+    xpToNextLevel: 100,
+    coins: 250,
+    gems: 10,
+    stats: normalizePlayerStats(null),
+    isGuest: true,
+  };
 }
 
 function applyXpAndCurrencyDelta(
@@ -431,6 +470,17 @@ class PlayerProfileService {
   private lastCloudRefreshAt: number = 0;
   private cloudRefreshInFlight: Promise<PlayerProfile> | null = null;
   private mutationQueue: Promise<any> = Promise.resolve();
+  /** Requests to the online save, one at a time. Never wait for it inside the mutation queue. */
+  private onlineQueue: Promise<any> = Promise.resolve();
+  /** Goes up when the account on this phone changes, so a late answer cannot touch the next account. */
+  private accountEpoch = 0;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private saveDueAt = 0;
+  private saveInFlight: Promise<void> | null = null;
+  private nextSave: Promise<void> | null = null;
+  private stopWatchingItems: (() => void) | null = null;
+  private cloudStatus: CloudSaveStatus = { state: 'guest', areItemsWaiting: false, failures: 0 };
+  private cloudStatusListeners: Set<(status: CloudSaveStatus) => void> = new Set();
   private leaderboardCache: Map<string, { entries: LeaderboardEntry[]; fetchedAt: number }> =
     new Map();
 
@@ -441,6 +491,12 @@ class PlayerProfileService {
   private runSerializedMutation<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.mutationQueue.then(fn, fn);
     this.mutationQueue = next.catch(() => {});
+    return next;
+  }
+
+  private runOnline<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.onlineQueue.then(fn, fn);
+    this.onlineQueue = next.catch(() => {});
     return next;
   }
 
@@ -473,7 +529,9 @@ class PlayerProfileService {
    * Reads the profile from persistent storage. If none exists, creates and saves default.
    */
   public async getProfile(forceRefresh = false): Promise<PlayerProfile> {
-    return this.loadProfileUnsafe(forceRefresh);
+    // Reading again in the middle of a change would bring back the state before it
+    if (forceRefresh) return this.runSerializedMutation(() => this.loadProfileUnsafe(true));
+    return this.loadProfileUnsafe();
   }
 
   private async loadProfileUnsafe(forceRefresh = false): Promise<PlayerProfile> {
@@ -557,6 +615,7 @@ class PlayerProfileService {
           isGuest,
           email,
         };
+        await this.loadBook(best.cloud);
         this.notify();
         return this.cachedProfile;
       } catch (err) {
@@ -565,24 +624,29 @@ class PlayerProfileService {
     }
 
     // Initialize brand new default profile
-    const defaultProfile: PlayerProfile = {
-      id: generateUUID(),
-      nickname: 'Player',
-      avatarId: DEFAULT_AVATAR_ID,
-      unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
-      level: 1,
-      currentXp: 0,
-      xpToNextLevel: 100,
-      coins: 250,
-      gems: 10,
-      stats: normalizePlayerStats(null),
-      isGuest: true,
-    };
+    const defaultProfile = createGuestProfile();
 
+    cloudBook = null;
     this.cachedProfile = defaultProfile;
     await persistProfile(defaultProfile);
     this.notify();
     return defaultProfile;
+  }
+
+  private async loadBook(stored: any): Promise<void> {
+    const { id, isGuest } = this.cachedProfile!;
+    if (isGuest) {
+      cloudBook = null;
+    } else if (stored?.userId === id && typeof stored.phoneId === 'string' && Array.isArray(stored.sent)) {
+      cloudBook = stored;
+    } else {
+      // The first start after versionCode 7 or 8. Version 8 may have signed in without reaching the online save.
+      const [hadFailedSave, lastSyncedId] = await Promise.all([
+        storageGet(PENDING_CLOUD_SYNC_KEY),
+        storageGet(LAST_SYNCED_USER_ID_KEY),
+      ]);
+      cloudBook = createBook(id, hadFailedSave === '1' && lastSyncedId !== id ? 'guest' : 'old_version');
+    }
   }
 
   /**
@@ -797,49 +861,6 @@ class PlayerProfileService {
     });
   }
 
-  private async upsertProfileToSupabase(payload: Record<string, any>): Promise<boolean> {
-    const runUpsert = async (row: Record<string, any>) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const tableApi = supabase.from('profiles') as any;
-        if (!tableApi || typeof tableApi.upsert !== 'function') {
-          return { data: null, error: new Error('upsert unavailable') };
-        }
-        return await Promise.race([
-          tableApi.upsert(row),
-          new Promise<any>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('cloud sync timeout')), 4000);
-          }),
-        ]);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    };
-
-    try {
-      let currentPayload: Record<string, any> = payload;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const res: any = await runUpsert(currentPayload);
-        if (!res?.error) {
-          return true;
-        }
-        if (isMissingSchemaColumnError(res.error)) {
-          const stripped = stripMissingSchemaColumns(currentPayload, res.error);
-          if (stripped) {
-            currentPayload = stripped;
-            continue;
-          }
-        }
-        console.warn('[PlayerProfileService] Cloud profile upsert error:', res.error?.message || res.error);
-        return false;
-      }
-      return false;
-    } catch (err: any) {
-      console.warn('[PlayerProfileService] Cloud profile upsert failed:', err?.message || err);
-      return false;
-    }
-  }
-
   private async getRecordedIdsForKey(storageKey: string): Promise<string[]> {
     try {
       const raw = await storageGet(storageKey);
@@ -870,235 +891,390 @@ class PlayerProfileService {
     await this.markIdRecordedForKey(RECORDED_MATCHES_STORAGE_KEY, matchId);
   }
 
-  /**
-   * Sync local career stats and progression to Supabase `profiles` table for signed-in users.
-   */
-  public async syncProfileToCloud(profile: PlayerProfile): Promise<void> {
-    await this.performSyncProfileToCloud(profile, true);
+  /** Called after every change. It only starts the save, which always sends the newest state. */
+  private async performSyncProfileToCloud(profile: PlayerProfile, _always?: boolean): Promise<void> {
+    if (!profile.isGuest) this.requestCloudSave();
   }
 
-  private async performSyncProfileToCloud(
-    profile: PlayerProfile,
-    markDirtyOnFail: boolean = true
-  ): Promise<boolean> {
-    if (!profile || profile.isGuest || !profile.id) return false;
-    const normalizedStats = normalizePlayerStats(profile.stats);
-    try {
-      const ok = await this.upsertProfileToSupabase({
-        id: profile.id,
-        email: profile.email || '',
-        nickname: profile.nickname,
-        avatar_id: profile.avatarId,
-        unlocked_avatars: normalizeAllUnlockedAvatars(profile.unlockedAvatars, profile.avatarId),
-        level: profile.level,
-        current_xp: profile.currentXp,
-        xp_to_next_level: profile.xpToNextLevel,
-        coins: profile.coins,
-        gems: profile.gems,
-        games_played: normalizedStats.gamesPlayed,
-        wins: normalizedStats.wins,
-        losses: normalizedStats.losses ?? Math.max(0, normalizedStats.gamesPlayed - normalizedStats.wins),
-        win_streak: normalizedStats.winStreak,
-        best_streak: Math.max(normalizedStats.bestStreak ?? 0, normalizedStats.winStreak),
-        rival_calls: normalizedStats.rivalCalls ?? 0,
-        is_guest: false,
-        updated_at: new Date().toISOString(),
+  /** Call once at the app start: loads and saves what is new, and from then on also saves items and choices. */
+  public async startCloudSync(): Promise<void> {
+    this.stopWatchingItems ??= getAccountItems().watchAccountItems(() => {
+      void this.runSerializedMutation(async () => {
+        const profile = await this.loadProfileUnsafe();
+        // Also for guests: remembers when a choice was made
+        await this.readAccount(profile);
+        if (!profile.isGuest) this.requestCloudSave();
       });
-      if (ok) {
-        await storageRemove(PENDING_CLOUD_SYNC_KEY);
-        await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
-        await storageSet(LAST_SYNCED_USER_ID_KEY, profile.id);
-      } else if (markDirtyOnFail) {
-        await storageSet(PENDING_CLOUD_SYNC_KEY, '1');
-      }
-      return ok;
-    } catch (err) {
-      if (markDirtyOnFail) {
-        await storageSet(PENDING_CLOUD_SYNC_KEY, '1');
-      }
-      console.warn('[PlayerProfileService] Cloud stat sync skipped/warning:', err);
-      return false;
+    });
+    await this.runSerializedMutation(async () => this.readAccount(await this.loadProfileUnsafe()));
+    await this.refreshFromCloudIfAuthenticated(true);
+    await this.flushCloudSave();
+  }
+
+  public getCloudStatus(): CloudSaveStatus {
+    return this.cloudStatus;
+  }
+
+  public subscribeCloudStatus(listener: (status: CloudSaveStatus) => void): () => void {
+    this.cloudStatusListeners.add(listener);
+    listener(this.cloudStatus);
+    return () => {
+      this.cloudStatusListeners.delete(listener);
+    };
+  }
+
+  private setCloudStatus(status: CloudSaveStatus): void {
+    const { state, areItemsWaiting, failures } = this.cloudStatus;
+    if (status.state === state && status.areItemsWaiting === areItemsWaiting && status.failures === failures) return;
+    this.cloudStatus = status;
+    this.cloudStatusListeners.forEach((listener) => listener(status));
+  }
+
+  /** Saves soon, or later after a failed try. An earlier plan stays. */
+  private requestCloudSave(delayMs: number = SAVE_DELAY_MS): void {
+    const dueAt = Date.now() + delayMs;
+    if (this.saveTimer && this.saveDueAt <= dueAt) return;
+    this.cancelPlannedSave();
+    this.saveDueAt = dueAt;
+    this.saveTimer = setTimeout(() => void this.flushCloudSave(), delayMs);
+    // Lets the test runner finish. On a phone the timer is only a number.
+    (this.saveTimer as { unref?: () => void }).unref?.();
+  }
+
+  private cancelPlannedSave(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+  }
+
+  /** Saves now everything that is not online yet. Never throws. The result is in getCloudStatus(). */
+  public flushCloudSave(): Promise<void> {
+    this.cancelPlannedSave();
+    if (!this.saveInFlight) {
+      this.saveInFlight = this.runCloudSave()
+        .catch((err) => console.error('[CloudSave] Saving failed:', err?.message || err))
+        .finally(() => {
+          this.saveInFlight = null;
+        });
+      return this.saveInFlight;
+    }
+    // The running one may already be past the newest change, or belong to the account before
+    this.nextSave ??= this.saveInFlight.then(() => {
+      this.nextSave = null;
+      return this.flushCloudSave();
+    });
+    return this.nextSave;
+  }
+
+  private async runCloudSave(): Promise<void> {
+    if ((await this.getProfile()).isGuest) {
+      this.setCloudStatus({ state: 'guest', areItemsWaiting: false, failures: 0 });
+      return;
+    }
+    const epoch = this.accountEpoch;
+    const failure = await this.runOnline(() => this.saveNewestState(epoch)).catch((err): CloudFailure => {
+      console.error('[CloudSave] Saving failed:', err?.message || err);
+      return 'refused';
+    });
+    const unsaved = await this.readUnsaved();
+    if (epoch !== this.accountEpoch) return;
+    this.finishCloudSave(failure, unsaved);
+  }
+
+  private finishCloudSave(failure: CloudFailure | 'sign_in_needed' | null, unsaved: Unsaved): void {
+    const areItemsWaiting = unsaved.items;
+    if (failure === 'sign_in_needed' || failure === 'deleted') {
+      // Trying again is useless until the player signs in
+      this.setCloudStatus({ state: 'sign_in_needed', areItemsWaiting, failures: this.cloudStatus.failures + 1 });
+      return;
+    }
+    // Without internet, but there was nothing to save
+    if (failure && (unsaved.progress || unsaved.items)) {
+      const failures = this.cloudStatus.failures + 1;
+      this.setCloudStatus({ state: 'waiting', areItemsWaiting, failures });
+      this.requestCloudSave(RETRY_DELAYS_MS[Math.min(failures, RETRY_DELAYS_MS.length) - 1]);
+      return;
+    }
+    this.setCloudStatus({ state: unsaved.progress ? 'saving' : 'saved', areItemsWaiting, failures: 0 });
+    if (unsaved.progress) this.requestCloudSave(RETRY_DELAYS_MS[0]);
+    else if (areItemsWaiting) this.requestCloudSave(isInventoryMissing() ? MISSING_COLUMN_RETRY_MS : RETRY_DELAYS_MS[0]);
+  }
+
+  private async readUnsaved(): Promise<Unsaved> {
+    return this.runSerializedMutation(async () => {
+      const profile = await this.loadProfileUnsafe();
+      if (profile.isGuest) return { progress: false, items: false, boughtItems: false };
+      return findUnsaved(await this.readAccount(profile), cloudBook?.base ?? null);
+    });
+  }
+
+  /** Without a login the server would refuse every save, so the player must know. */
+  private async readLogin(userId: string): Promise<'ok' | 'offline' | 'sign_in_needed'> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { data, error } = await Promise.race([
+        supabase.auth.getSession(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('login check timeout')), LOGIN_CHECK_TIMEOUT_MS);
+        }),
+      ]);
+      if (data?.session?.user?.id === userId) return 'ok';
+      if (error?.name === 'AuthRetryableFetchError') return 'offline';
+      console.error('[CloudSave] The login on this phone has ended:', error?.message || 'no login found');
+      return 'sign_in_needed';
+    } catch {
+      return 'offline';
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
-  /**
-   * Refresh Career Statistics and progression from Supabase for authenticated sessions.
-   * Uses a 45s TTL cache & in-flight deduplication to minimize egress on repeated opens.
-   * Merges monotonically so offline local increments are preserved and never reset to 0.
-   */
-  public async refreshFromCloudIfAuthenticated(
-    forceRefresh: boolean = false
-  ): Promise<PlayerProfile> {
-    const localCheck = await this.loadProfileUnsafe(true);
-    if (localCheck.isGuest) {
-      return localCheck;
-    }
+  /** Runs until nothing is unsaved. Returns why it stopped before that. */
+  private async saveNewestState(epoch: number): Promise<CloudFailure | 'sign_in_needed' | null> {
+    let isNewRow = false;
+    let isSaved = false;
+    for (let round = 0; round < MAX_SAVE_ROUNDS; round++) {
+      if (epoch !== this.accountEpoch || !cloudBook) return null;
+      const { userId, base } = cloudBook;
+      const login = await this.readLogin(userId);
+      if (login !== 'ok') return login;
 
-    const now = Date.now();
-    if (!forceRefresh && this.lastCloudRefreshAt > 0 && now - this.lastCloudRefreshAt < CLOUD_REFRESH_TTL_MS) {
-      return localCheck;
-    }
-
-    if (this.cloudRefreshInFlight) {
-      return this.cloudRefreshInFlight;
-    }
-
-    const runRefresh = this.runSerializedMutation(async (): Promise<PlayerProfile> => {
-      const local = await this.loadProfileUnsafe(true);
-      if (local.isGuest) {
-        return local;
+      // Never write over something this phone has not seen
+      const isBaseComplete = base !== null && (base.inventory !== null || isInventoryMissing());
+      if (!isNewRow && !isBaseComplete) {
+        const pulled = await this.pullOnlineSave(userId, epoch);
+        if (pulled !== 'merged' && pulled !== 'no_row') return pulled;
+        isNewRow = pulled === 'no_row';
+        continue;
       }
 
-      let sessionTimer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const { data: sessionData } = await Promise.race([
-          supabase.auth.getSession(),
-          new Promise<any>((_, reject) => {
-            sessionTimer = setTimeout(() => reject(new Error('session timeout')), 3000);
-          }),
-        ]).finally(() => {
-          if (sessionTimer) clearTimeout(sessionTimer);
-        });
-
-        const userId = sessionData?.session?.user?.id;
-        if (!userId) return local;
-
-        const fetchStatsWithCols = async (cols: string) => {
-          let fetchTimer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            return await Promise.race([
-              supabase
-                .from('profiles')
-                .select(cols)
-                .eq('id', userId)
-                .maybeSingle(),
-              new Promise<any>((_, reject) => {
-                fetchTimer = setTimeout(() => reject(new Error('profile fetch timeout')), 4500);
-              }),
-            ]);
-          } finally {
-            if (fetchTimer) clearTimeout(fetchTimer);
-          }
-        };
-
-        let { data: remoteProfile, error: remoteError } = await fetchStatsWithCols(
-          PROFILE_STATS_SELECT_COLUMNS
-        );
-        if (remoteError && isMissingSchemaColumnError(remoteError)) {
-          ({ data: remoteProfile, error: remoteError } = await fetchStatsWithCols(
-            PROFILE_STATS_SELECT_COLUMNS_FALLBACK
-          ));
-        }
-
-        if (remoteError) {
-          return local;
-        }
-
-        this.lastCloudRefreshAt = Date.now();
-
-        const hasPendingSync = (await storageGet(PENDING_CLOUD_SYNC_KEY)) === '1';
-        if (!remoteProfile) {
-          if (hasPendingSync || local.stats.gamesPlayed > 0 || local.level > 1 || local.coins > 250) {
-            await this.performSyncProfileToCloud(local, false);
-          }
-          return local;
-        }
-
-        const remoteUpdatedAtMs = remoteProfile.updated_at ? Date.parse(remoteProfile.updated_at) : NaN;
-        const localUpdatedAtMs = Number(await storageGet(LOCAL_PROFILE_UPDATED_AT_KEY)) || 0;
-        const remoteIsAuthoritativelyNewer =
-          !hasPendingSync &&
-          !Number.isNaN(remoteUpdatedAtMs) &&
-          remoteUpdatedAtMs > localUpdatedAtMs;
-
-        const remoteGamesPlayed =
-          typeof (remoteProfile.games_played ?? remoteProfile.stats?.gamesPlayed) === 'number'
-            ? (remoteProfile.games_played ?? remoteProfile.stats?.gamesPlayed)
-            : 0;
-        const remoteWins =
-          typeof (remoteProfile.wins ?? remoteProfile.stats?.wins) === 'number'
-            ? (remoteProfile.wins ?? remoteProfile.stats?.wins)
-            : 0;
-        const remoteLossesRaw =
-          typeof (remoteProfile.losses ?? remoteProfile.stats?.losses) === 'number'
-            ? (remoteProfile.losses ?? remoteProfile.stats?.losses)
-            : Math.max(0, remoteGamesPlayed - remoteWins);
-        const remoteWinStreak =
-          typeof (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak) === 'number'
-            ? (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak)
-            : 0;
-        const remoteBestStreak = Math.max(
-          typeof (remoteProfile.best_streak ?? remoteProfile.stats?.bestStreak) === 'number'
-            ? (remoteProfile.best_streak ?? remoteProfile.stats?.bestStreak)
-            : 0,
-          remoteWinStreak
-        );
-        const remoteRivalCalls =
-          typeof (remoteProfile.rival_calls ?? remoteProfile.stats?.rivalCalls) === 'number'
-            ? (remoteProfile.rival_calls ?? remoteProfile.stats?.rivalCalls)
-            : 0;
-
-        const gamesPlayed = remoteIsAuthoritativelyNewer
-          ? remoteGamesPlayed
-          : Math.max(local.stats.gamesPlayed, remoteGamesPlayed);
-        const wins = remoteIsAuthoritativelyNewer
-          ? remoteWins
-          : Math.max(local.stats.wins, remoteWins);
-        const losses = remoteIsAuthoritativelyNewer
-          ? Math.max(remoteLossesRaw, Math.max(0, gamesPlayed - wins))
-          : Math.max(local.stats.losses ?? 0, remoteLossesRaw, Math.max(0, gamesPlayed - wins));
-        const winStreak = remoteIsAuthoritativelyNewer
-          ? remoteWinStreak
-          : (remoteGamesPlayed > local.stats.gamesPlayed ? remoteWinStreak : local.stats.winStreak);
-        const bestStreak = remoteIsAuthoritativelyNewer
-          ? Math.max(remoteBestStreak, winStreak)
-          : Math.max(local.stats.bestStreak ?? 0, remoteBestStreak, remoteWinStreak, winStreak);
-        const rivalCalls = remoteIsAuthoritativelyNewer
-          ? remoteRivalCalls
-          : Math.max(local.stats.rivalCalls ?? 0, remoteRivalCalls);
-
-        const merged: PlayerProfile = {
-          ...local,
-          stats: normalizePlayerStats({
-            gamesPlayed,
-            wins,
-            losses,
-            winStreak,
-            bestStreak,
-            rivalCalls,
-          }),
-        };
-
-        this.cachedProfile = merged;
-        await persistProfile(
-          merged,
-          !Number.isNaN(remoteUpdatedAtMs) ? Math.max(localUpdatedAtMs, remoteUpdatedAtMs) : Date.now()
-        );
-        await storageSet(LAST_SYNCED_USER_ID_KEY, userId);
-        this.notify();
-
-        const localAhead =
-          !remoteIsAuthoritativelyNewer &&
-          (local.stats.gamesPlayed > remoteGamesPlayed ||
-            local.stats.wins > remoteWins ||
-            (local.stats.losses ?? 0) > remoteLossesRaw ||
-            (local.stats.bestStreak ?? 0) > remoteBestStreak ||
-            (local.stats.rivalCalls ?? 0) > remoteRivalCalls);
-
-        if (hasPendingSync || localAhead) {
-          await this.performSyncProfileToCloud(merged, hasPendingSync);
-        }
-
-        return merged;
-      } catch {
-        return local;
-      } finally {
-        this.cloudRefreshInFlight = null;
+      const save = await this.runSerializedMutation(() => this.prepareSave(epoch, isNewRow));
+      if (!save) return null;
+      if (this.cloudStatus.state !== 'waiting') this.setCloudStatus({ ...this.cloudStatus, state: 'saving' });
+      const result = await saveProfileRow(save.row);
+      isSaved = result === 'saved';
+      if (isSaved) {
+        const saved = asOnlineRow(save.state, save.at, save.row.values.inventory ?? null);
+        await this.runSerializedMutation(() => this.confirmSave(epoch, saved));
+        isNewRow = false;
+        continue;
       }
+      if (result !== 'offline') await this.runSerializedMutation(() => this.forgetRefusedSave(epoch, save.at));
+      if (result === 'changed') {
+        const pulled = await this.pullOnlineSave(userId, epoch);
+        if (pulled !== 'merged' && pulled !== 'no_row') return pulled;
+        isNewRow = pulled === 'no_row';
+      } else if (result !== 'inventory_missing') {
+        return result as CloudFailure;
+      }
+    }
+    // Something changed after every save. The next try follows soon.
+    return isSaved ? null : 'refused';
+  }
+
+  private async prepareSave(
+    epoch: number,
+    isNewRow: boolean
+  ): Promise<{ row: RowToSave; state: AccountState; at: string } | null> {
+    if (epoch !== this.accountEpoch || !cloudBook) return null;
+    const profile = await this.loadProfileUnsafe();
+    const state = await this.readAccount(profile);
+    const base = isNewRow ? null : cloudBook.base;
+    const unsaved = findUnsaved(state, base);
+    const canSaveItems = !isInventoryMissing() && (base === null || base.inventory !== null);
+    if (!unsaved.progress && !(unsaved.items && canSaveItems)) return null;
+
+    // Remembered before sending: if the answer gets lost, the next save must not count the same coins twice
+    const { sent } = cloudBook;
+    const last = sent.at(-1);
+    let save: SentSave;
+    if (last && last.coins === state.coins && last.gems === state.gems) {
+      save = { ...last, isMarked: last.isMarked && canSaveItems, tries: last.tries + 1 };
+      cloudBook = { ...cloudBook, sent: [...sent.slice(0, -1), save] };
+    } else {
+      const after = Math.max(timeOf(cloudBook.base?.updatedAt), timeOf(last?.at));
+      const at = new Date(Math.max(Date.now(), after + 1)).toISOString();
+      save = { at, coins: state.coins, gems: state.gems, isMarked: canSaveItems, tries: 1 };
+      cloudBook = { ...cloudBook, sent: [...sent, save].slice(-MAX_SENT_SAVES) };
+    }
+    await writeProfile(profile);
+
+    const { at } = save;
+    const { stats, choices } = state;
+    const values: Record<string, any> = {
+      email: profile.email || '',
+      nickname: choices.name,
+      avatar_id: choices.avatar,
+      unlocked_avatars: state.avatars,
+      level: state.level,
+      current_xp: state.xp,
+      xp_to_next_level: state.xpToNext,
+      coins: state.coins,
+      gems: state.gems,
+      games_played: stats.gamesPlayed,
+      wins: stats.wins,
+      losses: stats.losses,
+      win_streak: stats.winStreak,
+      best_streak: stats.bestStreak,
+      rival_calls: stats.rivalCalls,
+      is_guest: false,
+      updated_at: at,
+    };
+    if (canSaveItems) values.inventory = writeInventory(state, base?.inventory ?? null, cloudBook.phoneId, at);
+    const expected = base && {
+      updated_at: base.updatedAt,
+      coins: base.coins,
+      gems: base.gems,
+      level: base.level,
+      current_xp: base.xp,
+    };
+    return { row: { userId: profile.id, values, expected }, state, at };
+  }
+
+  /** The server said no to the only try of this save, so its coins are surely not online. */
+  private async forgetRefusedSave(epoch: number, at: string): Promise<void> {
+    if (epoch !== this.accountEpoch || !cloudBook) return;
+    const sent = cloudBook.sent.filter((save) => save.at !== at || save.tries > 1);
+    if (sent.length === cloudBook.sent.length) return;
+    cloudBook = { ...cloudBook, sent };
+    await writeProfile(await this.loadProfileUnsafe());
+  }
+
+  private async confirmSave(epoch: number, base: OnlineRow): Promise<void> {
+    if (epoch !== this.accountEpoch || !cloudBook) return;
+    cloudBook = { ...cloudBook, base, sent: [] };
+    await writeProfile(await this.loadProfileUnsafe());
+    await this.forgetOldSyncNotes(cloudBook.userId);
+  }
+
+  /** From here on the book knows more than the notes of versionCode 8. */
+  private async forgetOldSyncNotes(userId: string): Promise<void> {
+    await storageRemove(PENDING_CLOUD_SYNC_KEY);
+    await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
+    await storageSet(LAST_SYNCED_USER_ID_KEY, userId);
+  }
+
+  private async pullOnlineSave(userId: string, epoch: number): Promise<'merged' | 'no_row' | CloudFailure> {
+    const fetched = await fetchProfileRow(userId);
+    if (fetched.failure) return fetched.failure;
+    const { row } = fetched;
+    if (!row) return 'no_row';
+    await this.runSerializedMutation(async () => {
+      if (epoch !== this.accountEpoch || !cloudBook) return;
+      const profile = await this.loadProfileUnsafe();
+      const { state, book } = await this.mergeOnlineRow(await this.readAccount(profile), cloudBook, row);
+      await this.writeAccount(profile, state, book);
+      await this.forgetOldSyncNotes(userId);
     });
+    this.lastCloudRefreshAt = Date.now();
+    return 'merged';
+  }
 
-    this.cloudRefreshInFlight = runRefresh;
+  private async mergeOnlineRow(
+    phone: AccountState,
+    book: CloudBook,
+    row: Record<string, any>
+  ): Promise<{ state: AccountState; book: CloudBook }> {
+    const online = readOnlineRow(row);
+    const [hasPlayed, hadFailedSave, changedAt] = await Promise.all([
+      storageGet(HAS_UNSYNCED_GUEST_PROGRESS_KEY),
+      storageGet(PENDING_CLOUD_SYNC_KEY),
+      storageGet(LOCAL_PROFILE_UPDATED_AT_KEY),
+    ]);
+    const state = mergeAccount(phone, online, {
+      ...book,
+      guestHasPlayed: hasPlayed === '1',
+      hadFailedSave: hadFailedSave === '1',
+      changedAt: Number(changedAt) || 0,
+    });
+    const sent = book.base && isSameSave(book.base, online) ? book.sent : [];
+    return { state, book: { ...book, base: online, sent } };
+  }
+
+  /** Everything on this phone that belongs to the account. Call it inside the mutation queue. */
+  private async readAccount(profile: PlayerProfile): Promise<AccountState> {
+    const stats = normalizePlayerStats(profile.stats);
+    const { date, coinsEarned } = await this.getDailyBotEarnings();
+    return {
+      level: profile.level,
+      xp: profile.currentXp,
+      xpToNext: profile.xpToNextLevel || profile.level * 100,
+      coins: profile.coins,
+      gems: profile.gems,
+      stats: {
+        gamesPlayed: stats.gamesPlayed,
+        wins: stats.wins,
+        losses: stats.losses ?? 0,
+        winStreak: stats.winStreak,
+        bestStreak: stats.bestStreak ?? 0,
+        rivalCalls: stats.rivalCalls ?? 0,
+      },
+      avatars: normalizeAllUnlockedAvatars(profile.unlockedAvatars, profile.avatarId),
+      ...(await getAccountItems().readAccountItems(profile.id, profile.nickname, profile.avatarId)),
+      botDay: coinsEarned > 0 ? { date, coins: coinsEarned } : null,
+    };
+  }
+
+  private async writeAccount(
+    account: { id: string; email?: string },
+    state: AccountState,
+    book: CloudBook
+  ): Promise<PlayerProfile> {
+    const profile: PlayerProfile = {
+      id: account.id,
+      nickname: state.choices.name,
+      avatarId: state.choices.avatar,
+      unlockedAvatars: state.avatars,
+      level: state.level,
+      currentXp: state.xp,
+      xpToNextLevel: state.xpToNext,
+      coins: state.coins,
+      gems: state.gems,
+      stats: normalizePlayerStats(state.stats),
+      isGuest: false,
+      email: account.email,
+    };
+    // The items first: if the app is closed in between, the book must not know items that this phone does not have
+    if (state.botDay) {
+      const { date, coins } = state.botDay;
+      await storageSet(DAILY_BOT_STORAGE_KEY, JSON.stringify({ date, coinsEarned: coins }));
+    }
+    await getAccountItems().applyAccountItems(account.id, state);
+    cloudBook = book;
+    this.cachedProfile = profile;
+    await persistProfile(profile);
+    this.notify();
+    return profile;
+  }
+
+  /**
+   * Brings changes from other phones to this one, and saves what is waiting here.
+   * Uses a 45s TTL cache & in-flight deduplication to minimize egress on repeated opens.
+   */
+  public async refreshFromCloudIfAuthenticated(forceRefresh: boolean = false): Promise<PlayerProfile> {
+    const local = await this.getProfile();
+    if (local.isGuest) return local;
+    const isFresh = this.lastCloudRefreshAt > 0 && Date.now() - this.lastCloudRefreshAt < CLOUD_REFRESH_TTL_MS;
+    if (isFresh && !forceRefresh) {
+      this.requestCloudSave(0);
+      return local;
+    }
+
+    this.cloudRefreshInFlight ??= this.pullAndSave(local.id).finally(() => {
+      this.cloudRefreshInFlight = null;
+    });
     return this.cloudRefreshInFlight;
+  }
+
+  private async pullAndSave(userId: string): Promise<PlayerProfile> {
+    const epoch = this.accountEpoch;
+    await this.runOnline(async () => {
+      if (epoch === this.accountEpoch && (await this.readLogin(userId)) === 'ok') {
+        await this.pullOnlineSave(userId, epoch);
+      }
+    }).catch((err) => console.error('[CloudSave] Loading failed:', err?.message || err));
+    // Also finds out if the login has ended
+    this.requestCloudSave(0);
+    return this.getProfile();
   }
 
   /**
@@ -1398,471 +1574,141 @@ class PlayerProfileService {
     return this.cachedProfile;
   }
 
+  /** Ends everything that is still running for the account on this phone. */
+  private leaveAccount(): void {
+    this.accountEpoch += 1;
+    this.cancelPlannedSave();
+    this.lastCloudRefreshAt = 0;
+    this.cloudRefreshInFlight = null;
+    this.leaderboardCache.clear();
+    this.setCloudStatus({ state: 'guest', areItemsWaiting: false, failures: 0 });
+  }
+
+  private async startAsNewGuest(): Promise<PlayerProfile> {
+    const guest = createGuestProfile();
+    const previousId = this.cachedProfile?.id ?? '';
+    cloudBook = null;
+    this.cachedProfile = guest;
+    await persistProfile(guest);
+    await this.removeAccountData(previousId);
+    this.notify();
+    return guest;
+  }
+
+  private async removeAccountData(accountId: string): Promise<void> {
+    await storageRemove('@rivalcard:active_online_match');
+    await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
+    await storageRemove(RECORDED_REWARD_MATCHES_STORAGE_KEY);
+    await storageRemove(PENDING_CLOUD_SYNC_KEY);
+    await storageRemove(LAST_SYNCED_USER_ID_KEY);
+    await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
+    await storageRemove(LOCAL_PROFILE_UPDATED_AT_KEY);
+    await storageRemove(DAILY_BOT_STORAGE_KEY);
+    await getAccountItems().removeAccountItems(accountId);
+  }
+
   /**
    * Reset profile (clears storage & cache for testing).
    */
   public async resetProfile(): Promise<PlayerProfile> {
     return this.runSerializedMutation(async () => {
-      await storageRemove(STORAGE_KEY);
-      await storageRemove(LEGACY_STORAGE_KEY);
-      await storageRemove(ALT_STORAGE_KEY);
-      await storageRemove(DAILY_BOT_STORAGE_KEY);
-      await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
-      await storageRemove(RECORDED_REWARD_MATCHES_STORAGE_KEY);
-      await storageRemove(PENDING_CLOUD_SYNC_KEY);
-      await storageRemove(LAST_SYNCED_USER_ID_KEY);
-      await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
-      await storageRemove(LOCAL_PROFILE_UPDATED_AT_KEY);
-      try {
-        const shop = getShopService();
-        if (shop && typeof shop.resetInventory === 'function') {
-          await shop.resetInventory();
-        }
-      } catch {
-        // ignore
-      }
-      this.cachedProfile = null;
-      this.lastCloudRefreshAt = 0;
-      this.cloudRefreshInFlight = null;
-      this.leaderboardCache.clear();
-      return this.loadProfileUnsafe(true);
+      this.leaveAccount();
+      await storageRemove(KEPT_PROGRESS_KEY);
+      return this.startAsNewGuest();
     });
   }
 
+  private async readKeptProgress(): Promise<Record<string, KeptProgress>> {
+    try {
+      return JSON.parse((await storageGet(KEPT_PROGRESS_KEY)) ?? '{}');
+    } catch {
+      return {};
+    }
+  }
+
+  private async removeKeptProgress(accountId: string): Promise<void> {
+    const { [accountId]: removed, ...others } = await this.readKeptProgress();
+    if (removed) await storageSet(KEPT_PROGRESS_KEY, JSON.stringify(others));
+  }
+
+  /** Before another player uses this phone: progress and items that are not online stay here for this account. */
+  private async keepUnsavedProgress(profile: PlayerProfile): Promise<void> {
+    const book = cloudBook ?? createBook(profile.id, 'old_version');
+    const state = await this.readAccount(profile);
+    const unsaved = findUnsaved(state, book.base);
+    if (!unsaved.progress && !unsaved.items) return;
+    const kept = { ...(await this.readKeptProgress()), [profile.id]: { state, book, keptAt: Date.now() } };
+    const newest = Object.entries(kept).sort(([, a], [, b]) => b.keptAt - a.keptAt);
+    await storageSet(KEPT_PROGRESS_KEY, JSON.stringify(Object.fromEntries(newest.slice(0, MAX_KEPT_ACCOUNTS))));
+  }
+
   /**
-   * Preserves guest player progression and intelligently merges with Supabase cloud account.
-   * - Case A (First-time sign-up): Upserts existing guest stats, coins, and progress so nothing resets to 0.
-   * - Case B (Returning account): Compares local guest stats with remote cloud stats, taking higher/delta values.
-   * Writes merged profile back to local AsyncStorage and notifies all subscribers/stores.
+   * Connects the phone with a Google account and puts both together, see utils/cloudMerge.ts:
+   * - A guest without an online save brings all progress into the new account.
+   * - The same account again (also after its login ended) keeps the progress of this phone.
+   * - Another account starts with its own progress. The one before is kept if it was not saved.
    */
   public async migrateAndLinkGuestAccount(
     authUser: AuthUserLike,
     remoteProfileOverride?: any
   ): Promise<PlayerProfile> {
-    if (!authUser || !authUser.id) {
-      return this.getProfile();
-    }
-
-    return this.runSerializedMutation(async () => {
-      // 1. Grab existing local guest stats FIRST before doing any database write
-      const [rawAlt, rawMain, rawLegacy] = await Promise.all([
-        storageGet(ALT_STORAGE_KEY),
-        storageGet(STORAGE_KEY),
-        storageGet(LEGACY_STORAGE_KEY),
-      ]);
-
-      const candidates: any[] = [];
-      if (this.cachedProfile) candidates.push(this.cachedProfile);
-      for (const item of [rawAlt, rawMain, rawLegacy]) {
-        if (item) {
-          try {
-            const parsed = JSON.parse(item);
-            if (parsed && typeof parsed === 'object') {
-              candidates.push(parsed);
-            }
-          } catch {
-            // ignore
-          }
-        }
+    if (!authUser?.id) return this.getProfile();
+    const epoch = this.accountEpoch;
+    const profile = await this.runOnline(async () => {
+      let row: Record<string, any> | null | undefined = remoteProfileOverride;
+      if (row === undefined && (await this.readLogin(authUser.id)) === 'ok') {
+        row = (await fetchProfileRow(authUser.id, LINK_TIMEOUT_MS)).row;
       }
-
-      let currentGuest: PlayerProfile;
-      if (candidates.length > 0) {
-        currentGuest = candidates.reduce((prev, curr) => {
-          const prevScore =
-            ((prev.level || 1) * 10000) +
-            (prev.currentXp || 0) +
-            (prev.coins || 0) +
-            ((prev.stats?.wins || 0) * 100);
-          const currScore =
-            ((curr.level || 1) * 10000) +
-            (curr.currentXp || 0) +
-            (curr.coins || 0) +
-            ((curr.stats?.wins || 0) * 100);
-          return currScore > prevScore ? curr : prev;
-        }, candidates[0]);
-      } else {
-        currentGuest = await this.loadProfileUnsafe();
-      }
-
-      const guestCoins = currentGuest.coins ?? 250;
-      const guestGems = currentGuest.gems ?? 10;
-      const guestLevel = currentGuest.level ?? 1;
-      const guestXP = currentGuest.currentXp ?? 0;
-      const guestXpToNextLevel = currentGuest.xpToNextLevel || (guestLevel * 100);
-      const guestGamesPlayed = currentGuest.stats?.gamesPlayed || 0;
-      const guestWins = currentGuest.stats?.wins || 0;
-      const guestLosses = currentGuest.stats?.losses ?? Math.max(0, guestGamesPlayed - guestWins);
-      const guestWinStreak = currentGuest.stats?.winStreak || 0;
-      const guestBestStreak = Math.max(currentGuest.stats?.bestStreak ?? 0, guestWinStreak);
-      const guestRivalCalls = currentGuest.stats?.rivalCalls ?? 0;
-      const guestNickname = currentGuest.nickname;
-      const guestUnlockedAvatars = normalizeAllUnlockedAvatars(
-        (currentGuest as any).unlockedAvatars ?? (currentGuest as any).unlocked_avatars,
-        currentGuest.avatarId
+      return this.runSerializedMutation(() =>
+        // The player signed out or deleted the account while this was waiting
+        epoch === this.accountEpoch ? this.linkAccount(authUser, row) : this.loadProfileUnsafe()
       );
-      const guestCandidateAvatar = normalizeAnyAvatarKey(currentGuest.avatarId);
-      const guestAvatarId =
-        guestCandidateAvatar && isAnyAvatarUnlocked(guestUnlockedAvatars, guestCandidateAvatar)
-          ? guestCandidateAvatar
-          : DEFAULT_AVATAR_ID;
-
-      const isAlreadySameCloudUser =
-        currentGuest.isGuest === false && currentGuest.id === authUser.id;
-
-      const authEmail = authUser.email?.trim().toLowerCase() || currentGuest.email;
-      const authDisplayName =
-        authUser.user_metadata?.full_name ||
-        authUser.user_metadata?.name ||
-        authUser.user_metadata?.user_name ||
-        (authEmail ? authEmail.split('@')[0] : undefined);
-
-      // 2. Check Supabase `profiles` table for authUser.id with safety timeout & column fallback
-      let remoteProfile: any = null;
-      let remoteFetchSucceeded = false;
-      if (remoteProfileOverride !== undefined) {
-        remoteProfile = remoteProfileOverride;
-        remoteFetchSucceeded = true;
-      } else {
-        try {
-          const fetchWithCols = async (cols: string) => {
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            try {
-              return await Promise.race([
-                supabase
-                  .from('profiles')
-                  .select(cols)
-                  .eq('id', authUser.id)
-                  .maybeSingle(),
-                new Promise<any>((_, reject) => {
-                  timer = setTimeout(() => reject(new Error('timeout')), 5000);
-                }),
-              ]);
-            } finally {
-              if (timer) clearTimeout(timer);
-            }
-          };
-
-          let { data, error } = await fetchWithCols(PROFILE_LINK_SELECT_COLUMNS);
-          if (error && isMissingSchemaColumnError(error)) {
-            ({ data, error } = await fetchWithCols(PROFILE_LINK_SELECT_COLUMNS_FALLBACK));
-          }
-          if (!error) {
-            remoteFetchSucceeded = true;
-            if (data) {
-              remoteProfile = data;
-            }
-          }
-        } catch (fetchErr) {
-          console.warn('[PlayerProfileService] Could not fetch remote cloud profile (offline/timeout):', fetchErr);
-        }
-      }
-
-      const remoteCoins = typeof remoteProfile?.coins === 'number' ? remoteProfile.coins : null;
-      const remoteGems = typeof remoteProfile?.gems === 'number' ? remoteProfile.gems : null;
-      const remoteLevel = typeof remoteProfile?.level === 'number' ? remoteProfile.level : null;
-      const remoteCurrentXp =
-        typeof (remoteProfile?.current_xp ?? remoteProfile?.currentXp ?? remoteProfile?.xp) === 'number'
-          ? (remoteProfile.current_xp ?? remoteProfile.currentXp ?? remoteProfile.xp)
-          : null;
-      const remoteGamesPlayed =
-        typeof (remoteProfile?.games_played ?? remoteProfile?.stats?.gamesPlayed) === 'number'
-          ? (remoteProfile.games_played ?? remoteProfile.stats?.gamesPlayed)
-          : 0;
-      const remoteWins =
-        typeof (remoteProfile?.wins ?? remoteProfile?.stats?.wins) === 'number'
-          ? (remoteProfile.wins ?? remoteProfile.stats?.wins)
-          : 0;
-      const remoteLosses =
-        typeof (remoteProfile?.losses ?? remoteProfile?.stats?.losses) === 'number'
-          ? (remoteProfile.losses ?? remoteProfile.stats?.losses)
-          : Math.max(0, remoteGamesPlayed - remoteWins);
-      const remoteWinStreak =
-        typeof (remoteProfile?.win_streak ?? remoteProfile?.stats?.winStreak) === 'number'
-          ? (remoteProfile.win_streak ?? remoteProfile.stats?.winStreak)
-          : 0;
-      const remoteBestStreak = Math.max(
-        typeof (remoteProfile?.best_streak ?? remoteProfile?.stats?.bestStreak) === 'number'
-          ? (remoteProfile.best_streak ?? remoteProfile.stats?.bestStreak)
-          : 0,
-        remoteWinStreak
-      );
-      const remoteRivalCalls =
-        typeof (remoteProfile?.rival_calls ?? remoteProfile?.stats?.rivalCalls) === 'number'
-          ? (remoteProfile.rival_calls ?? remoteProfile.stats?.rivalCalls)
-          : 0;
-      const remoteNickname = remoteProfile?.nickname?.trim();
-      const remoteUnlockedRaw = remoteProfile?.unlocked_avatars ?? remoteProfile?.unlockedAvatars;
-      const remoteCandidateAvatar = normalizeAnyAvatarKey(
-        remoteProfile?.avatar_id || remoteProfile?.avatarId
-      );
-      const remoteAvatarId =
-        remoteCandidateAvatar &&
-        (normalizeAvatarKey(remoteCandidateAvatar) !== null ||
-          (Array.isArray(remoteUnlockedRaw) &&
-            isAnyAvatarUnlocked(remoteUnlockedRaw, remoteCandidateAvatar)))
-          ? remoteCandidateAvatar
-          : null;
-
-      const storedLastSyncedUserId = await storageGet(LAST_SYNCED_USER_ID_KEY);
-      const storedUnsyncedGuest = (await storageGet(HAS_UNSYNCED_GUEST_PROGRESS_KEY)) === '1';
-      const hasPendingSync = (await storageGet(PENDING_CLOUD_SYNC_KEY)) === '1';
-      const localUpdatedAtMs = Number(await storageGet(LOCAL_PROFILE_UPDATED_AT_KEY)) || 0;
-      const remoteUpdatedAtMs = remoteProfile?.updated_at ? Date.parse(remoteProfile.updated_at) : NaN;
-
-      const isGuestOrigin =
-        currentGuest.isGuest === true &&
-        (!storedLastSyncedUserId || storedLastSyncedUserId === 'guest');
-      const shouldMergeLocalGuest = storedUnsyncedGuest && isGuestOrigin;
-      const isSameAccountOfflineDelta =
-        storedLastSyncedUserId === authUser.id && hasPendingSync;
-
-      const hasRemoteRow = Boolean(remoteProfile);
-      const guestDeltaCoins = Math.max(0, guestCoins - 250);
-      const guestDeltaGems = Math.max(0, guestGems - 10);
-      const hasLocalGuestProgress =
-        guestLevel > 1 || guestXP > 0 || guestDeltaCoins > 0 || guestDeltaGems > 0 || guestGamesPlayed > 0;
-
-      let merged: PlayerProfile;
-
-      if (!remoteFetchSucceeded) {
-        // Offline / timeout guard: NEVER overwrite remote Supabase data with local/guest state
-        // when we couldn't verify whether remote cloud data exists.
-        const nickname =
-          guestNickname && guestNickname !== 'Player'
-            ? guestNickname
-            : (authDisplayName ? authDisplayName.slice(0, 16) : (guestNickname || 'Player'));
-
-        merged = {
-          ...currentGuest,
-          id: authUser.id,
-          email: authEmail,
-          nickname,
-          avatarId: guestAvatarId,
-          unlockedAvatars: guestUnlockedAvatars,
-          level: guestLevel,
-          currentXp: guestXP,
-          xpToNextLevel: guestXpToNextLevel,
-          coins: guestCoins,
-          gems: guestGems,
-          stats: normalizePlayerStats(currentGuest.stats),
-          isGuest: false,
-        };
-        if ((shouldMergeLocalGuest || hasLocalGuestProgress) && remoteProfileOverride === undefined) {
-          await storageSet(PENDING_CLOUD_SYNC_KEY, '1');
-        }
-      } else if (!hasRemoteRow) {
-        // CASE 2: BRAND NEW USER (no cloud row exists yet for authUser.id)
-        // Only carry local guest progress forward if hasUnsyncedGuestProgress === true AND
-        // lastSyncedUserId was null/guest; otherwise start a clean profile so a prior user's
-        // cached values can never bleed into a brand-new Account B.
-        const canCarryGuest =
-          shouldMergeLocalGuest || (isGuestOrigin && hasLocalGuestProgress);
-        const nickname = canCarryGuest && guestNickname && guestNickname !== 'Player'
-          ? guestNickname
-          : (authDisplayName ? authDisplayName.slice(0, 16) : 'Player');
-
-        const mergedUnlocked = canCarryGuest
-          ? normalizeAllUnlockedAvatars(
-              [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
-              guestAvatarId
-            )
-          : [...DEFAULT_UNLOCKED_AVATARS];
-
-        merged = {
-          id: authUser.id,
-          email: authEmail,
-          nickname,
-          avatarId: canCarryGuest ? guestAvatarId : DEFAULT_AVATAR_ID,
-          unlockedAvatars: mergedUnlocked,
-          level: canCarryGuest ? guestLevel : 1,
-          currentXp: canCarryGuest ? guestXP : 0,
-          xpToNextLevel: canCarryGuest ? guestXpToNextLevel : 100,
-          coins: canCarryGuest ? guestCoins : 250,
-          gems: canCarryGuest ? guestGems : 10,
-          stats: normalizePlayerStats(canCarryGuest ? currentGuest.stats : null),
-          isGuest: false,
-        };
-
-        await this.performSyncProfileToCloud(merged, canCarryGuest && remoteProfileOverride === undefined);
-      } else {
-        // CASE 1: EXISTING CLOUD ROW FOR authUser.id
-        const safeRemoteLevel = remoteLevel ?? 1;
-        const safeRemoteXp = remoteCurrentXp ?? 0;
-        const safeRemoteCoins = remoteCoins ?? 250;
-        const safeRemoteGems = remoteGems ?? 10;
-        const safeRemoteXpToNextLevel =
-          typeof (remoteProfile.xp_to_next_level ?? remoteProfile.xpToNextLevel) === 'number'
-            ? (remoteProfile.xp_to_next_level ?? remoteProfile.xpToNextLevel)
-            : safeRemoteLevel * 100;
-
-        const remoteIsAuthoritativelyNewer =
-          !shouldMergeLocalGuest &&
-          !isSameAccountOfflineDelta &&
-          !Number.isNaN(remoteUpdatedAtMs) &&
-          remoteUpdatedAtMs >= localUpdatedAtMs;
-
-        // Authoritative cloud restore whenever:
-        // - not merging unsynced guest progress AND not flushing an offline delta for this same user
-        // - OR remote updated_at is newer and no offline delta exists
-        const allowReconcileLocal =
-          !remoteIsAuthoritativelyNewer &&
-          (shouldMergeLocalGuest || isSameAccountOfflineDelta);
-
-        if (!allowReconcileLocal) {
-          // Treat Supabase as the authoritative source of truth on sign-in / account switch.
-          let mergedNickname = remoteNickname || authDisplayName;
-          if (!mergedNickname || mergedNickname === 'Player') {
-            mergedNickname = authDisplayName || 'Player';
-          }
-
-          const resolvedAvatarId = remoteAvatarId || DEFAULT_AVATAR_ID;
-          const resolvedUnlocked = normalizeAllUnlockedAvatars(remoteUnlockedRaw, resolvedAvatarId);
-
-          merged = {
-            id: authUser.id,
-            email: remoteProfile.email || authEmail,
-            nickname: mergedNickname.slice(0, 16),
-            avatarId: resolvedAvatarId,
-            unlockedAvatars: resolvedUnlocked,
-            level: safeRemoteLevel,
-            currentXp: safeRemoteXp,
-            xpToNextLevel: safeRemoteXpToNextLevel,
-            coins: safeRemoteCoins,
-            gems: safeRemoteGems,
-            stats: normalizePlayerStats({
-              gamesPlayed: remoteGamesPlayed,
-              wins: remoteWins,
-              losses: remoteLosses,
-              winStreak: remoteWinStreak,
-              bestStreak: remoteBestStreak,
-              rivalCalls: remoteRivalCalls,
-            }),
-            isGuest: false,
-          };
-        } else {
-          // Deterministic non-doubling reconciliation (NEVER sums local + remote!)
-          const mergedCoins = Math.max(safeRemoteCoins, guestCoins);
-          const mergedGems = Math.max(safeRemoteGems, guestGems);
-
-          let mergedLevel = Math.max(safeRemoteLevel, guestLevel);
-          let mergedCurrentXp: number;
-          let mergedXpToNextLevel: number;
-
-          if (guestLevel > safeRemoteLevel) {
-            mergedLevel = guestLevel;
-            mergedCurrentXp = guestXP;
-            mergedXpToNextLevel = guestXpToNextLevel;
-          } else if (safeRemoteLevel > guestLevel) {
-            mergedLevel = safeRemoteLevel;
-            mergedCurrentXp = Math.max(safeRemoteXp, 0);
-            mergedXpToNextLevel = safeRemoteXpToNextLevel;
-          } else {
-            mergedLevel = safeRemoteLevel;
-            mergedCurrentXp = Math.max(safeRemoteXp, guestXP);
-            mergedXpToNextLevel = safeRemoteXpToNextLevel;
-          }
-
-          const mergedGamesPlayed = Math.max(remoteGamesPlayed, guestGamesPlayed);
-          const mergedWins = Math.max(remoteWins, guestWins);
-          const mergedLosses = Math.max(
-            remoteLosses,
-            guestLosses,
-            Math.max(0, mergedGamesPlayed - mergedWins)
-          );
-          const mergedWinStreak =
-            remoteGamesPlayed > guestGamesPlayed
-              ? remoteWinStreak
-              : guestGamesPlayed > remoteGamesPlayed
-                ? guestWinStreak
-                : Math.max(remoteWinStreak, guestWinStreak);
-
-          let mergedNickname = remoteNickname || authDisplayName;
-          if (!mergedNickname || mergedNickname === 'Player') {
-            mergedNickname = (guestNickname && guestNickname !== 'Player') ? guestNickname : (authDisplayName || 'Player');
-          }
-
-          const mergedAvatarId = remoteAvatarId || guestAvatarId || DEFAULT_AVATAR_ID;
-          const mergedUnlocked = normalizeAllUnlockedAvatars(
-            [...guestUnlockedAvatars, ...(Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw : [])],
-            mergedAvatarId
-          );
-
-          merged = {
-            id: authUser.id,
-            email: authEmail || remoteProfile.email,
-            nickname: mergedNickname.slice(0, 16),
-            avatarId: mergedAvatarId,
-            unlockedAvatars: mergedUnlocked,
-            level: mergedLevel,
-            currentXp: mergedCurrentXp,
-            xpToNextLevel: mergedXpToNextLevel,
-            coins: mergedCoins,
-            gems: mergedGems,
-            stats: normalizePlayerStats({
-              gamesPlayed: mergedGamesPlayed,
-              wins: mergedWins,
-              losses: mergedLosses,
-              winStreak: mergedWinStreak,
-              bestStreak: Math.max(guestBestStreak, remoteBestStreak, mergedWinStreak),
-              rivalCalls: Math.max(guestRivalCalls, remoteRivalCalls),
-            }),
-            isGuest: false,
-          };
-
-          const shouldPushToCloud =
-            mergedGamesPlayed > remoteGamesPlayed ||
-            mergedWins > remoteWins ||
-            mergedLosses > remoteLosses ||
-            mergedLevel > safeRemoteLevel ||
-            (mergedLevel === safeRemoteLevel && mergedCurrentXp > safeRemoteXp) ||
-            mergedCoins > safeRemoteCoins ||
-            mergedGems > safeRemoteGems ||
-            Math.max(guestBestStreak, remoteBestStreak, mergedWinStreak) > remoteBestStreak ||
-            mergedUnlocked.length > (Array.isArray(remoteUnlockedRaw) ? remoteUnlockedRaw.length : 0);
-
-          if (shouldPushToCloud) {
-            await this.performSyncProfileToCloud(merged, remoteProfileOverride === undefined);
-          }
-        }
-      }
-
-      // Sync or replace unlocked items/cosmetics cleanly from remote without leaking across accounts
-      if (remoteProfile && (remoteProfile.unlocked_items || remoteProfile.owned_item_ids)) {
-        const remoteItems = remoteProfile.unlocked_items || remoteProfile.owned_item_ids;
-        if (Array.isArray(remoteItems)) {
-          try {
-            const shop = getShopService();
-            if (shop) {
-              if (!shouldMergeLocalGuest && typeof shop.resetInventory === 'function') {
-                await shop.resetInventory();
-              }
-              if (remoteItems.length > 0 && typeof shop.mergeInventory === 'function') {
-                await shop.mergeInventory(remoteItems);
-              }
-            }
-          } catch (itemErr) {
-            console.warn('[PlayerProfileService] Inventory merge warning:', itemErr);
-          }
-        }
-      }
-
-      // 3. Write merged profile back to local AsyncStorage and record sync ownership
-      this.cachedProfile = merged;
-      this.lastCloudRefreshAt = 0;
-      this.leaderboardCache.clear();
-      if (remoteFetchSucceeded) {
-        await storageSet(LAST_SYNCED_USER_ID_KEY, authUser.id);
-        await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
-      }
-      await persistProfile(
-        merged,
-        !Number.isNaN(remoteUpdatedAtMs) ? Math.max(localUpdatedAtMs, remoteUpdatedAtMs) : Date.now()
-      );
-      this.notify();
-
-      return merged;
     });
+    this.requestCloudSave(0);
+    return profile;
+  }
+
+  /** row: null when the account has no online save, undefined when that could not be found out. */
+  private async linkAccount(
+    authUser: AuthUserLike,
+    row: Record<string, any> | null | undefined
+  ): Promise<PlayerProfile> {
+    let current = await this.loadProfileUnsafe();
+    if (!current.isGuest && current.id !== authUser.id) {
+      // Another player takes over this phone
+      await this.keepUnsavedProgress(current);
+      this.leaveAccount();
+      current = await this.startAsNewGuest();
+    }
+    let state = await this.readAccount(current);
+    let book: CloudBook;
+    if (!current.isGuest) {
+      book = cloudBook ?? createBook(authUser.id, 'old_version');
+    } else {
+      book = createBook(authUser.id, 'guest');
+      const kept = (await this.readKeptProgress())[authUser.id];
+      if (kept) {
+        const hasPlayed = (await storageGet(HAS_UNSYNCED_GUEST_PROGRESS_KEY)) === '1';
+        state = addGuestProgress(kept.state, state, hasPlayed);
+        book = kept.book;
+      }
+    }
+    if (row) ({ state, book } = await this.mergeOnlineRow(state, book, row));
+
+    const email = authUser.email?.trim().toLowerCase() || current.email;
+    if (state.choices.name === 'Player') {
+      const { full_name, name, user_name } = authUser.user_metadata ?? {};
+      const displayName = full_name || name || user_name || email?.split('@')[0];
+      state.choices.name = String(displayName || 'Player').slice(0, 16);
+    }
+    const profile = await this.writeAccount({ id: authUser.id, email }, state, book);
+    // Without an answer the notes about guest progress are still needed later
+    if (row) await this.forgetOldSyncNotes(authUser.id);
+    else if (row === null) await storageSet(LAST_SYNCED_USER_ID_KEY, authUser.id);
+    await this.removeKeptProgress(authUser.id);
+    this.lastCloudRefreshAt = 0;
+    this.leaderboardCache.clear();
+    return profile;
   }
 
   /**
@@ -1890,113 +1736,101 @@ class PlayerProfileService {
     return this.getProfile();
   }
 
+  /** Call this before signing out, and ask the player when something is not saved. */
+  public async saveBeforeSignOut(): Promise<{ isSaved: boolean; isLoginNeeded: boolean; onlyItems: boolean }> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The server may have the column for items by now, and the next tries start with short pauses again
+    forgetMissingColumns();
+    this.setCloudStatus({ ...this.cloudStatus, failures: 0 });
+    await Promise.race([
+      this.flushCloudSave(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SAVE_BEFORE_SIGN_OUT_MS);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+    const { progress, boughtItems } = await this.readUnsaved();
+    return {
+      isSaved: !progress && !boughtItems,
+      isLoginNeeded: this.cloudStatus.state === 'sign_in_needed',
+      onlyItems: !progress,
+    };
+  }
+
   /**
-   * Signs out from Supabase Auth and reverts local session to a clean guest state.
+   * Signs out on this phone and starts a clean guest. Everything that is not saved online stays on this phone
+   * for the next sign-in with the same account.
    */
   public async signOut(): Promise<PlayerProfile> {
     return this.runSerializedMutation(async () => {
-      try {
-        await supabase.auth.signOut().catch(() => {});
-      } catch {
-        // ignore
-      }
-
-      const cleanGuest: PlayerProfile = {
-        id: generateUUID(),
-        nickname: 'Player',
-        avatarId: DEFAULT_AVATAR_ID,
-        unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
-        level: 1,
-        currentXp: 0,
-        xpToNextLevel: 100,
-        coins: 250,
-        gems: 10,
-        stats: normalizePlayerStats(null),
-        isGuest: true,
-      };
-      this.cachedProfile = cleanGuest;
-      this.lastCloudRefreshAt = 0;
-      this.cloudRefreshInFlight = null;
-      this.leaderboardCache.clear();
-      await persistProfile(cleanGuest);
-      await storageRemove('@rivalcard:active_online_match');
-      await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
-      await storageRemove(RECORDED_REWARD_MATCHES_STORAGE_KEY);
-      await storageRemove(PENDING_CLOUD_SYNC_KEY);
-      await storageRemove(LAST_SYNCED_USER_ID_KEY);
-      await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
-      await storageRemove(LOCAL_PROFILE_UPDATED_AT_KEY);
-      await storageRemove(DAILY_BOT_STORAGE_KEY);
-      try {
-        const shop = getShopService();
-        if (shop && typeof shop.resetInventory === 'function') {
-          await shop.resetInventory();
-        }
-      } catch {
-        // ignore
-      }
-      this.notify();
-      return cleanGuest;
+      const current = await this.loadProfileUnsafe();
+      if (!current.isGuest) await this.keepUnsavedProgress(current);
+      this.leaveAccount();
+      await endLoginOnThisPhone();
+      return this.startAsNewGuest();
     });
   }
 
   /**
-   * Deletes user account, invokes auth wipe, and clears all local storage keys:
+   * Deletes the online profile and login (supabase/security/07_delete_account.sql). Throws a message for the
+   * player if the server did not confirm it. Guests have nothing online, so nothing is sent for them.
+   */
+  private async deleteOnlineAccount(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+
+    const requestDeletion = async (): Promise<boolean> => {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError?.name === 'AuthRetryableFetchError') throw sessionError;
+      if (!data?.session) return false;
+      // The player already saw "could not confirm", so a slow login refresh must not delete the account later
+      if (timedOut) return false;
+      const { error } = await supabase.rpc('delete_my_account');
+      if (error) throw error;
+      return true;
+    };
+
+    let deleted: boolean;
+    try {
+      deleted = await Promise.race([
+        requestDeletion(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            reject(new Error('delete account timeout'));
+          }, DELETE_ACCOUNT_TIMEOUT_MS);
+        }),
+      ]);
+    } catch (err: any) {
+      console.warn('[PlayerProfileService] Account deletion failed:', err?.message || err);
+      throw new Error(DELETE_ACCOUNT_NOT_CONFIRMED);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    if (!deleted && !(await this.getProfile()).isGuest) {
+      throw new Error(DELETE_ACCOUNT_SIGN_IN_FIRST);
+    }
+  }
+
+  /**
+   * Deletes the online account first and then clears all local storage keys:
    * @rivalcard:player_profile, @rivalcard:inventory, @rivalcard:settings, @rivalcard:active_online_match.
    * Resets the app state cleanly to a brand new guest user.
+   * If the online account could not be deleted, it throws and nothing on the phone changes.
    */
   public async deleteAccount(): Promise<PlayerProfile> {
+    // Not inside the queue: the call can refresh the login, and the listener in App.tsx then waits for the queue
+    await this.deleteOnlineAccount();
+
     return this.runSerializedMutation(async () => {
-      try {
-        await supabase.auth.signOut().catch(() => {});
-      } catch {
-        // ignore
-      }
-
-      // Wipe all player keys
-      await storageRemove(STORAGE_KEY);
-      await storageRemove(LEGACY_STORAGE_KEY);
-      await storageRemove(ALT_STORAGE_KEY);
-      await storageRemove('@rivalcard:inventory');
+      const { id } = await this.loadProfileUnsafe();
+      this.leaveAccount();
+      await endLoginOnThisPhone();
+      await this.removeKeptProgress(id);
       await storageRemove('@rivalcard:settings');
-      await storageRemove('@rivalcard:active_online_match');
       await storageRemove('@rivalcard:onboarding_completed');
-      await storageRemove(RECORDED_MATCHES_STORAGE_KEY);
-      await storageRemove(RECORDED_REWARD_MATCHES_STORAGE_KEY);
-      await storageRemove(PENDING_CLOUD_SYNC_KEY);
-      await storageRemove(LAST_SYNCED_USER_ID_KEY);
-      await storageRemove(HAS_UNSYNCED_GUEST_PROGRESS_KEY);
-      await storageRemove(LOCAL_PROFILE_UPDATED_AT_KEY);
-      await storageRemove(DAILY_BOT_STORAGE_KEY);
-      try {
-        const shop = getShopService();
-        if (shop && typeof shop.resetInventory === 'function') {
-          await shop.resetInventory();
-        }
-      } catch {
-        // ignore
-      }
-
-      const freshGuest: PlayerProfile = {
-        id: generateUUID(),
-        nickname: 'Player',
-        avatarId: DEFAULT_AVATAR_ID,
-        unlockedAvatars: [...DEFAULT_UNLOCKED_AVATARS],
-        level: 1,
-        currentXp: 0,
-        xpToNextLevel: 100,
-        coins: 250,
-        gems: 10,
-        stats: normalizePlayerStats(null),
-        isGuest: true,
-      };
-      this.cachedProfile = freshGuest;
-      this.lastCloudRefreshAt = 0;
-      this.cloudRefreshInFlight = null;
-      this.leaderboardCache.clear();
-      await persistProfile(freshGuest);
-      this.notify();
-      return freshGuest;
+      return this.startAsNewGuest();
     });
   }
 }

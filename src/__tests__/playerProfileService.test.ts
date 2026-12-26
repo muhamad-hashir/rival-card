@@ -9,6 +9,7 @@ import {
   getAvatarConfig,
 } from '../services/playerProfileService';
 import { supabase } from '../services/supabase';
+import { forgetMissingColumns } from '../services/cloudProfile';
 
 describe('Player Profile Service (Guest Profile System)', () => {
   beforeEach(async () => {
@@ -382,10 +383,19 @@ describe('Player Profile Service (Guest Profile System)', () => {
   it('never overwrites remote cloud stats if migrateAndLinkGuestAccount fetch fails, and preserves bestStreak & re-links idempotently', async () => {
     const origFrom = supabase.from;
     const origGetSession = supabase.auth.getSession;
-    const upsertedRows: any[] = [];
+    const savedRows: any[] = [];
+    /** A save of an existing row: update(...).eq(...).select('id') */
+    const saveRequest = (answer: () => object) => {
+      const request: any = { eq: () => request, is: () => request, select: async () => answer() };
+      return request;
+    };
 
     try {
-      // 1. Simulate transient remote fetch failure during sign-in -> MUST NOT upsert empty guest over cloud!
+      // 1. Simulate transient remote fetch failure during sign-in -> MUST NOT save an empty guest over cloud!
+      const save = (row: any) => {
+        savedRows.push(row);
+        return saveRequest(() => ({ data: [{ id: 'cloud_user_99' }], error: null }));
+      };
       (supabase as any).from = () => ({
         select: () => ({
           eq: () => ({
@@ -395,17 +405,20 @@ describe('Player Profile Service (Guest Profile System)', () => {
             }),
           }),
         }),
-        upsert: async (row: any) => {
-          upsertedRows.push(row);
-          return { data: null, error: null };
-        },
+        update: save,
+        insert: save,
+      });
+      (supabase.auth as any).getSession = async () => ({
+        data: { session: { user: { id: 'cloud_user_99' } } },
       });
 
       await playerProfileService.migrateAndLinkGuestAccount({
         id: 'cloud_user_99',
         email: 'user99@example.com',
       });
-      assert.strictEqual(upsertedRows.length, 0, 'Must never overwrite Supabase when remote fetch failed');
+      await playerProfileService.flushCloudSave();
+      assert.strictEqual(playerProfileService.getCloudStatus().state, 'waiting');
+      assert.strictEqual(savedRows.length, 0, 'Must never overwrite Supabase when remote fetch failed');
 
       // 2. Restore with remote best_streak=6, then verify re-linking same account ID does NOT double-count
       await playerProfileService.resetProfile();
@@ -449,37 +462,41 @@ describe('Player Profile Service (Guest Profile System)', () => {
           current_xp: 200,
           coins: 1200,
           gems: 20,
+          inventory: {},
         }
       );
       assert.strictEqual(relinked.stats.gamesPlayed, 8, 'Re-linking same cloud user must not double-count matches');
       assert.strictEqual(relinked.stats.wins, 6);
 
-      // 3. Verify upsert falls back cleanly when remote schema lacks best_streak/losses/rival_calls columns
-      (supabase.auth as any).getSession = async () => ({
-        data: { session: { user: { id: 'cloud_user_99' } } },
-      });
+      // 3. Verify the save falls back cleanly when remote schema lacks best_streak/losses/rival_calls columns
       let sawFullPayloadError = false;
-      let fallbackUpsertSucceeded = false;
+      let fallbackSaveSucceeded = false;
+      const missingColumns = ['losses', 'best_streak', 'rival_calls'];
       (supabase as any).from = () => ({
-        upsert: async (row: any) => {
-          if ('best_streak' in row || 'losses' in row || 'rival_calls' in row) {
-            sawFullPayloadError = true;
-            return {
-              data: null,
-              error: { code: 'PGRST204', message: "Could not find the 'best_streak' column of 'profiles'" },
-            };
-          }
-          fallbackUpsertSucceeded = true;
-          return { data: null, error: null };
-        },
+        update: (row: any) =>
+          saveRequest(() => {
+            const missing = missingColumns.find((column) => column in row);
+            if (missing) {
+              sawFullPayloadError = true;
+              return {
+                data: null,
+                error: { code: 'PGRST204', message: `Could not find the '${missing}' column of 'profiles'` },
+              };
+            }
+            fallbackSaveSucceeded = true;
+            return { data: [{ id: 'cloud_user_99' }], error: null };
+          }),
       });
 
       const updated = await playerProfileService.recordMatchResult(true, { matchId: 'schema_fallback_9' });
       assert.strictEqual(updated.stats.gamesPlayed, 9);
       assert.strictEqual(updated.stats.wins, 7);
+      await playerProfileService.flushCloudSave();
       assert.strictEqual(sawFullPayloadError, true);
-      assert.strictEqual(fallbackUpsertSucceeded, true);
+      assert.strictEqual(fallbackSaveSucceeded, true);
+      assert.strictEqual(playerProfileService.getCloudStatus().state, 'saved');
     } finally {
+      forgetMissingColumns();
       (supabase as any).from = origFrom;
       (supabase.auth as any).getSession = origGetSession;
     }

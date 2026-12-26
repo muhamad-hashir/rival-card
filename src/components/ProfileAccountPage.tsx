@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { PlayerProfile } from '../services/playerProfileService';
+import type { CloudSaveStatus, PlayerProfile } from '../services/playerProfileService';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { AvatarIcon } from './AvatarIcon';
 import { PAGE_PADDING } from './PagedModal';
@@ -40,6 +40,7 @@ export interface NameEditor {
 export interface GoogleAccount {
   isConnected: boolean;
   email?: string | null;
+  cloudStatus: CloudSaveStatus;
   isSigningIn: boolean;
   error: string | null;
   onSignIn: () => void;
@@ -207,25 +208,77 @@ const Balance: React.FC<{ image: ImageSourcePropType; amount: number; label: str
   </View>
 );
 
+interface AccountInfo {
+  isGood: boolean;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  status: string;
+  text: string;
+}
+
+/** Says "saved" only when it is true. */
+const getAccountInfo = ({ isConnected, cloudStatus }: GoogleAccount): AccountInfo => {
+  if (!isConnected) {
+    return {
+      isGood: false,
+      icon: 'cloud-offline',
+      status: 'Not signed in',
+      text: 'Sign in to save your level, coins, avatars and items online, so you never lose them.',
+    };
+  }
+  switch (cloudStatus.state) {
+    case 'sign_in_needed':
+      return {
+        isGood: false,
+        icon: 'cloud-offline',
+        status: 'Not saved online',
+        text: 'Your login has ended. Sign in again to save your progress online. It is safe on this phone.',
+      };
+    case 'waiting':
+      return {
+        isGood: false,
+        icon: 'cloud-offline',
+        status: 'Not saved online yet',
+        text: 'Your newest progress is safe on this phone. We keep trying to save it online.',
+      };
+    case 'saved':
+      return {
+        isGood: true,
+        icon: 'cloud-done',
+        status: 'Saved online',
+        text: cloudStatus.areItemsWaiting
+          ? 'Your level, coins and avatars are saved. Your newest card backs, emotes and choices are still only on this phone.'
+          : 'Your level, coins, avatars and items are saved online. Sign in on any phone to get them back.',
+      };
+    default:
+      return {
+        isGood: true,
+        icon: 'cloud-upload',
+        status: 'Saving…',
+        text: 'Your progress is being saved online.',
+      };
+  }
+};
+
 const AccountCard: React.FC<{ account: GoogleAccount; width: number }> = ({ account, width }) => {
-  const { isConnected, email, isSigningIn, error, onSignIn, onSignOut } = account;
+  const { isConnected, email, cloudStatus, isSigningIn, error, onSignIn, onSignOut } = account;
+  const { isGood, icon, status, text } = getAccountInfo(account);
+  const isSignInShown = !isConnected || cloudStatus.state === 'sign_in_needed';
+  const signInLabel = isConnected ? 'Sign in again' : 'Sign in with Google';
   return (
-    <View style={[styles.account, isConnected ? styles.accountOn : styles.accountOff]}>
+    <View style={[styles.account, isGood ? styles.accountOn : styles.accountOff]}>
       <View style={styles.accountHeader}>
-        <View style={[styles.accountIcon, { backgroundColor: isConnected ? '#1B9A4B' : '#F08A00' }]}>
-          <Ionicons name={isConnected ? 'cloud-done' : 'cloud-offline'} size={22} color="#FFFFFF" />
+        <View style={[styles.accountIcon, { backgroundColor: isGood ? '#1B9A4B' : '#F08A00' }]}>
+          <Ionicons name={icon} size={22} color="#FFFFFF" />
         </View>
         <View style={styles.accountTitles}>
           <Text style={styles.accountTitle}>{isConnected ? 'Google account' : 'Guest account'}</Text>
           <View style={styles.accountStatusRow}>
             <Ionicons
-              name={isConnected ? 'checkmark-circle' : 'alert-circle'}
+              name={isGood ? 'checkmark-circle' : 'alert-circle'}
               size={14}
-              color={isConnected ? '#15803D' : '#B45309'}
+              color={isGood ? '#15803D' : '#B45309'}
             />
-            <Text style={[styles.accountStatus, { color: isConnected ? '#15803D' : '#B45309' }]}>
-              {isConnected ? 'Signed in' : 'Not signed in'}
-            </Text>
+            <Text style={[styles.accountStatus, { color: isGood ? '#15803D' : '#B45309' }]}>{status}</Text>
           </View>
         </View>
         {isConnected && (
@@ -247,20 +300,16 @@ const AccountCard: React.FC<{ account: GoogleAccount; width: number }> = ({ acco
           {email}
         </Text>
       )}
-      <Text style={styles.accountText}>
-        {isConnected
-          ? 'Your level, coins and avatars are saved online. Sign in on any phone to get them back.'
-          : 'Sign in to save your level, coins and avatars online, so you never lose them.'}
-      </Text>
+      <Text style={styles.accountText}>{text}</Text>
 
-      {!!error && !isConnected && (
+      {!!error && isSignInShown && (
         <View style={styles.accountError}>
           <Ionicons name="warning" size={14} color="#C81E1E" />
           <Text style={styles.accountErrorText}>{error}</Text>
         </View>
       )}
 
-      {!isConnected && (
+      {isSignInShown && (
         <ComicButton
           width={width}
           height={46}
@@ -269,7 +318,7 @@ const AccountCard: React.FC<{ account: GoogleAccount; width: number }> = ({ acco
           lipColor="#D9CDB6"
           onPress={onSignIn}
           disabled={isSigningIn}
-          accessibilityLabel="Sign in with Google"
+          accessibilityLabel={signInLabel}
           testID="profile-google-sign-in-btn"
         >
           <View style={styles.buttonContent}>
@@ -278,7 +327,7 @@ const AccountCard: React.FC<{ account: GoogleAccount; width: number }> = ({ acco
             ) : (
               <>
                 <Ionicons name="logo-google" size={19} color="#4285F4" />
-                <Text style={[styles.buttonText, styles.buttonTextDark]}>Sign in with Google</Text>
+                <Text style={[styles.buttonText, styles.buttonTextDark]}>{signInLabel}</Text>
               </>
             )}
           </View>

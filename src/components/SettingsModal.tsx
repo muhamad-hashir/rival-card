@@ -15,6 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { PopInView } from './ui/PopInView';
 import { StatIcon } from './ui/StatIcon';
+import { SignOutQuestion, useCloudStatus, useSafeSignOut } from './SafeSignOut';
 import {
   UserSettings,
   DEFAULT_SETTINGS,
@@ -22,6 +23,7 @@ import {
 } from '../services/settingsService';
 import {
   playerProfileService,
+  CloudSaveState,
   PlayerProfile,
 } from '../services/playerProfileService';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
@@ -33,6 +35,14 @@ import { signOutNativeGoogle } from '../services/authService';
 import { openStoreReviewPage } from '../services/reviewService';
 import { isSnowSeason } from '../utils/snowfall';
 
+const CLOUD_STATUS_TEXT: Record<CloudSaveState, string | null> = {
+  guest: null,
+  saved: 'Saved online',
+  saving: 'Saving online…',
+  waiting: 'Not saved online yet. We keep trying.',
+  sign_in_needed: 'Not saved online. Sign in again in your profile.',
+};
+
 function getAppVersion(): string {
   try {
     const Constants = require('expo-constants')?.default ?? require('expo-constants');
@@ -43,7 +53,7 @@ function getAppVersion(): string {
   } catch {
     // Fallback if expo-constants is unavailable in test runner
   }
-  return '1.2.0';
+  return '1.3.0';
 }
 
 export interface SettingsModalProps {
@@ -68,6 +78,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<'sign_out' | 'delete_account' | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const toastFadeAnim = useRef(new Animated.Value(0)).current;
@@ -205,47 +216,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     showToast('Player ID copied to clipboard!');
   };
 
-  const handleSignOutConfirm = async () => {
-    if (isProcessing) return;
-    setIsProcessing(true);
+  const { state: cloudState, areItemsWaiting } = useCloudStatus();
+  const cloudStatusText =
+    cloudState === 'saved' && areItemsWaiting
+      ? 'Saved online, but not your newest items yet'
+      : CLOUD_STATUS_TEXT[cloudState];
+  const safeSignOut = useSafeSignOut((freshGuest) => {
+    setSessionUser(null);
+    setProfile(freshGuest);
+    showToast('Signed out. You now play as a guest.');
+    setTimeout(() => {
+      onClose();
+    }, 700);
+  });
+
+  const handleSignOutConfirm = () => {
     hapticsService.cardSnap();
     soundService.playCardSnap();
-
-    try {
-      const freshGuest = await signOutNativeGoogle();
-      setSessionUser(null);
-      setProfile(freshGuest);
-      setPendingConfirmation(null);
-      showToast('Signed out. Local session reset to Guest.');
-      setTimeout(() => {
-        onClose();
-      }, 700);
-    } catch {
-      showToast('Error during sign out. Please try again.');
-    } finally {
-      setIsProcessing(false);
-    }
+    setPendingConfirmation(null);
+    void safeSignOut.start();
   };
 
   const handleDeleteAccountConfirm = async () => {
     if (isProcessing) return;
     setIsProcessing(true);
+    setDeleteError(null);
     hapticsService.cardSnap();
     soundService.playCardSnap();
 
     try {
-      await signOutNativeGoogle().catch(() => {});
-      const freshGuest = await playerProfileService.deleteAccount();
+      // The server needs the login to delete the account, so signing out comes after it
+      await playerProfileService.deleteAccount();
+      const freshGuest = await signOutNativeGoogle();
       await settingsService.resetSettings();
       setSessionUser(null);
       setProfile(freshGuest);
       setPendingConfirmation(null);
-      showToast('Account deleted. Clean guest state created.');
+      showToast('Account deleted. You now play as a guest.');
       setTimeout(() => {
         onClose();
       }, 700);
-    } catch {
-      showToast('Error deleting account. Please try again.');
+    } catch (err: any) {
+      // Shown in the box, because the box covers the toast
+      setDeleteError(err?.message || 'Error deleting account. Please try again.');
     } finally {
       setIsProcessing(false);
     }
@@ -571,6 +584,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <Text style={styles.accountIdText} numberOfLines={1}>
                         ID: {displayAccountId || '—'}
                       </Text>
+                      {cloudStatusText && (
+                        <Text style={styles.accountIdText} testID="cloud-save-status">
+                          {cloudStatusText}
+                        </Text>
+                      )}
                     </View>
 
                     <TouchableOpacity
@@ -590,19 +608,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {/* Side-by-side Action Buttons Row */}
                   <View style={styles.accountActionRow}>
-                    <TouchableOpacity
-                      onPress={() => setPendingConfirmation('sign_out')}
-                      style={[styles.signOutBtn, { flex: 1 }]}
-                      activeOpacity={0.8}
-                      accessibilityRole="button"
-                      accessibilityLabel="Sign Out"
-                      testID="sign-out-btn"
-                    >
-                      <Text style={styles.signOutBtnText}>Sign Out</Text>
-                    </TouchableOpacity>
+                    {/* A guest has no login. Signing out would only erase the progress on this phone. */}
+                    {isConnected && (
+                      <TouchableOpacity
+                        onPress={() => setPendingConfirmation('sign_out')}
+                        style={[styles.signOutBtn, { flex: 1 }]}
+                        activeOpacity={0.8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Sign Out"
+                        testID="sign-out-btn"
+                      >
+                        <Text style={styles.signOutBtnText}>Sign Out</Text>
+                      </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
-                      onPress={() => setPendingConfirmation('delete_account')}
+                      onPress={() => {
+                        setDeleteError(null);
+                        setPendingConfirmation('delete_account');
+                      }}
                       style={[styles.deleteAccountBtn, { flex: 1 }]}
                       activeOpacity={0.8}
                       accessibilityRole="button"
@@ -631,9 +655,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </Text>
                 <Text style={styles.confirmationBody}>
                   {pendingConfirmation === 'sign_out'
-                    ? 'Sign out of your account? Your local session will revert to a fresh guest profile.'
-                    : 'Delete your account? This action cannot be undone and will permanently wipe all your progression, inventory, and stats.'}
+                    ? 'Sign out on this phone? Your progress is saved online first. After that you play as a new guest.'
+                    : 'Delete your account? This cannot be undone. Your level, stats, coins and gems will be lost. Avatars bought with real money can be restored from Google Play.'}
                 </Text>
+                {pendingConfirmation === 'delete_account' && deleteError && (
+                  <Text style={styles.confirmationError} accessibilityRole="alert" testID="delete-account-error">
+                    {deleteError}
+                  </Text>
+                )}
 
                 <View style={styles.confirmationBtnRow}>
                   <TouchableOpacity
@@ -662,13 +691,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     testID="confirm-action-btn"
                   >
                     <Text style={styles.confirmActionText}>
-                      {pendingConfirmation === 'sign_out' ? 'Sign Out' : 'Delete Permanently'}
+                      {pendingConfirmation === 'sign_out'
+                        ? 'Sign Out'
+                        : isProcessing
+                        ? 'Deleting…'
+                        : 'Delete Permanently'}
                     </Text>
                   </TouchableOpacity>
                 </View>
               </View>
             </View>
           )}
+          <SignOutQuestion signOut={safeSignOut} />
         </PopInView>
       </View>
     </Modal>
@@ -1100,6 +1134,14 @@ const styles = StyleSheet.create({
     ...FONT_BODY,
     fontSize: 12,
     color: '#475569',
+    textAlign: 'center',
+    lineHeight: 17,
+    marginBottom: 14,
+  },
+  confirmationError: {
+    ...FONT_LABEL,
+    fontSize: 12,
+    color: '#B91C1C',
     textAlign: 'center',
     lineHeight: 17,
     marginBottom: 14,

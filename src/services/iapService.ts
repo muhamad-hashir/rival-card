@@ -12,7 +12,10 @@ import {
   IapProductType,
   isIapAvatarReward,
 } from '../constants/iapProducts';
+import { PLAY_LICENSE_KEY } from '../constants/playLicenseKey';
+import { isPlayLicenseKey, PlayReceipt, readPlayReceipt } from '../utils/playReceipt';
 import { playerProfileService, PlayerProfile } from './playerProfileService';
+import { ANDROID_PACKAGE_ID } from './reviewService';
 import { isExpoGoRuntime } from './googleMobileAdsLoader';
 import { getExpoIapModule } from './expoIapLoader';
 import type {
@@ -26,6 +29,9 @@ import type {
 export const IAP_PROCESSED_TX_STORAGE_KEY = '@rivalcard:iap_processed_tx_ids';
 export const IAP_UNAVAILABLE_LAUNCH_MESSAGE =
   'In-app purchases will unlock once Rival Card goes live on Google Play!';
+
+export const IAP_NOT_CONFIRMED_MESSAGE =
+  'Google Play did not confirm this purchase, so nothing was added.';
 
 const MAX_TRACKED_TRANSACTION_IDS = 200;
 const PURCHASE_RESPONSE_TIMEOUT_MS = 90_000;
@@ -72,6 +78,7 @@ export interface IapTestOverrides {
   platformOS?: string;
   isExpoGo?: boolean;
   expoIapModule?: ExpoIapModuleLike | null;
+  licenseKey?: string;
 }
 
 const memoryStorage: Record<string, string> = {};
@@ -213,16 +220,6 @@ function getPurchaseSku(purchase?: ExpoIapPurchaseLike | null): string {
   return '';
 }
 
-function getPurchaseTransactionKey(purchase?: ExpoIapPurchaseLike | null): string {
-  if (!purchase) return '';
-  const txId = typeof purchase.transactionId === 'string' ? purchase.transactionId.trim() : '';
-  if (txId) return txId;
-  const token = typeof purchase.purchaseToken === 'string' ? purchase.purchaseToken.trim() : '';
-  if (token) return token;
-  const fallbackId = typeof purchase.id === 'string' ? purchase.id.trim() : '';
-  return fallbackId;
-}
-
 function toObfuscatedAccountId(userId?: string | null): string | undefined {
   const clean = userId?.trim();
   if (!clean) return undefined;
@@ -270,9 +267,25 @@ class IapService {
     return getExpoIapModule();
   }
 
+  private getLicenseKey(): string {
+    return this.testOverrides?.licenseKey ?? PLAY_LICENSE_KEY;
+  }
+
+  /**
+   * The receipt of a purchase, but only when Google Play signed it for this game and this product.
+   * Nothing may be given to the player without it: a patched phone can claim any purchase.
+   */
+  private readConfirmedReceipt(purchase: ExpoIapPurchaseLike, productId: string): PlayReceipt | null {
+    const receipt = readPlayReceipt(purchase.dataAndroid, purchase.signatureAndroid, this.getLicenseKey());
+    if (!receipt || receipt.isPending) return null;
+    if (receipt.packageName !== ANDROID_PACKAGE_ID || !receipt.productIds.includes(productId)) return null;
+    return receipt;
+  }
+
   /**
    * Returns true on Android native builds where the `expo-iap` module is linked
-   * (excluding Web, Node, and Expo Go).
+   * (excluding Web, Node, and Expo Go) and receipts can be checked. Without the key the store stays closed,
+   * so nobody pays for something the game would then refuse to give.
    */
   public isIapConfigured(): boolean {
     if (this.getPlatformOS() !== 'android') {
@@ -281,7 +294,7 @@ class IapService {
     if (this.getIsExpoGo()) {
       return false;
     }
-    return Boolean(this.resolveExpoIapModule());
+    return Boolean(this.resolveExpoIapModule()) && isPlayLicenseKey(this.getLicenseKey());
   }
 
   /**
@@ -617,40 +630,36 @@ class IapService {
       return;
     }
 
-    const hasValidProof =
-      purchase.purchaseState === 'purchased' ||
-      (purchase.purchaseState !== 'unknown' &&
-        Boolean(purchase.purchaseToken?.trim() || purchase.transactionId?.trim()));
-
-    if (!hasValidProof) {
+    // Not finished on purpose: Google Play refunds a real payment by itself when a purchase is never finished
+    const receipt = this.readConfirmedReceipt(purchase, def.productId);
+    if (!receipt) {
+      console.error('[IapService] Purchase without a valid Google Play signature:', def.productId);
       this.settleActivePurchase({
         success: false,
         cancelled: false,
         productId: def.productId,
-        message: 'Purchase could not be verified with Google Play.',
-        error: 'Purchase state not confirmed.',
+        message: IAP_NOT_CONFIRMED_MESSAGE,
+        error: IAP_NOT_CONFIRMED_MESSAGE,
       });
       return;
     }
 
     const isConsumable = def.type === 'consumable';
-    const txKey = getPurchaseTransactionKey(purchase);
+    const txKey = receipt.transactionKey;
 
-    if (txKey) {
-      const processed = await this.getProcessedTransactionIds();
-      if (processed.includes(txKey)) {
-        await this.finalizePlayTransaction(expoIap, purchase, isConsumable);
-        this.settleActivePurchase({
-          success: true,
-          cancelled: false,
-          alreadyProcessed: true,
-          productId: def.productId,
-          transactionId: txKey,
-          profile: await playerProfileService.getProfile(),
-          message: `${def.title} was already credited!`,
-        });
-        return;
-      }
+    const processed = await this.getProcessedTransactionIds();
+    if (processed.includes(txKey)) {
+      await this.finalizePlayTransaction(expoIap, purchase, isConsumable);
+      this.settleActivePurchase({
+        success: true,
+        cancelled: false,
+        alreadyProcessed: true,
+        productId: def.productId,
+        transactionId: txKey,
+        profile: await playerProfileService.getProfile(),
+        message: `${def.title} was already credited!`,
+      });
+      return;
     }
 
     if (def.type === 'non_consumable' && isIapAvatarReward(def.reward)) {
@@ -662,7 +671,7 @@ class IapService {
           success: false,
           cancelled: false,
           productId: def.productId,
-          transactionId: txKey || undefined,
+          transactionId: txKey,
           message: grantRes.error || 'Could not unlock VIP avatar.',
           error: grantRes.error || 'Could not unlock VIP avatar.',
         });
@@ -675,16 +684,14 @@ class IapService {
         await shop.mergeInventory([def.shopItemId]).catch(() => {});
       }
 
-      if (txKey) {
-        await this.markTransactionProcessed(txKey);
-      }
+      await this.markTransactionProcessed(txKey);
       await this.finalizePlayTransaction(expoIap, purchase, false);
 
       this.settleActivePurchase({
         success: true,
         cancelled: false,
         productId: def.productId,
-        transactionId: txKey || undefined,
+        transactionId: txKey,
         unlockedAvatarId: def.reward.avatarId,
         profile: grantRes.profile,
         message: `Unlocked & Equipped ${def.title}!`,
@@ -699,9 +706,7 @@ class IapService {
       currencyReward.gems
     );
 
-    if (txKey) {
-      await this.markTransactionProcessed(txKey);
-    }
+    await this.markTransactionProcessed(txKey);
     await this.finalizePlayTransaction(expoIap, purchase, true);
 
     const rewardParts: string[] = [];
@@ -716,7 +721,7 @@ class IapService {
       success: true,
       cancelled: false,
       productId: def.productId,
-      transactionId: txKey || undefined,
+      transactionId: txKey,
       coinsAwarded: currencyReward.coins,
       gemsAwarded: currencyReward.gems,
       profile: updatedProfile,
@@ -962,6 +967,7 @@ class IapService {
       if (!purchase || purchase.purchaseState === 'pending') continue;
       const def = getIapProductById(getPurchaseSku(purchase));
       if (def?.type !== 'non_consumable') continue;
+      if (!this.readConfirmedReceipt(purchase, def.productId)) continue;
       owned.add(def.productId);
       await this.finalizePlayTransaction(expoIap, purchase, false);
     }

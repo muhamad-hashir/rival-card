@@ -13,10 +13,9 @@ import {
 } from '../services/multiplayerService';
 import {
   playerProfileService,
-  PROFILE_STATS_SELECT_COLUMNS,
-  PROFILE_LINK_SELECT_COLUMNS,
   LEADERBOARD_SELECT_COLUMNS,
 } from '../services/playerProfileService';
+import { PROFILE_SELECT_COLUMNS } from '../services/cloudProfile';
 import { supabase } from '../services/supabase';
 import { createGame, playCard } from '../gameEngine';
 
@@ -46,8 +45,7 @@ describe('Supabase Egress, Indexes & Free-Tier Optimization', () => {
       );
     }
 
-    assert.ok(!PROFILE_STATS_SELECT_COLUMNS.includes('*'));
-    assert.ok(!PROFILE_LINK_SELECT_COLUMNS.includes('*'));
+    assert.ok(!PROFILE_SELECT_COLUMNS.includes('*'));
     assert.ok(!LEADERBOARD_SELECT_COLUMNS.includes('*'));
   });
 
@@ -145,7 +143,7 @@ describe('Supabase Egress, Indexes & Free-Tier Optimization', () => {
     // First call hits Supabase with explicit lean columns
     const first = await playerProfileService.refreshFromCloudIfAuthenticated();
     assert.strictEqual(selectCalls, 1);
-    assert.strictEqual(selectedCols, PROFILE_STATS_SELECT_COLUMNS);
+    assert.strictEqual(selectedCols, PROFILE_SELECT_COLUMNS);
     assert.strictEqual(first.stats.gamesPlayed, 4);
 
     // Second call inside 45s TTL window is served from cache (0 extra Supabase hits)

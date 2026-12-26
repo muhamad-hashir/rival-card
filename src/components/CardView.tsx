@@ -16,17 +16,20 @@ import { FONT_DISPLAY } from '../styles/typography';
 
 const CARD_BACK_IMAGE = require('../../assets/store/card_backs/classic_back.png');
 
+// Small copies: the originals in assets/icons are up to 2048 px, and took too long to appear on a card
 const ACTION_ICONS: Record<string, any> = {
-  skip: require('../../assets/icons/icon_skip.png'),
-  reverse: require('../../assets/icons/icon_reverse.png'),
-  draw2: require('../../assets/icons/icon_draw2.png'),
-  wild: require('../../assets/icons/icon_wild_color_change.png'),
-  wild_draw4: require('../../assets/icons/icon_wild_4.png'),
-  mute: require('../../assets/icons/icon_mute.png'),
-  rival_swap: require('../../assets/icons/icon_swap.png'),
-  shield: require('../../assets/icons/icon_shield.png'),
-  mirror: require('../../assets/icons/icon_mirror.png'),
+  skip: require('../../assets/icons/card/icon_skip.png'),
+  draw2: require('../../assets/icons/card/icon_draw2.png'),
+  wild: require('../../assets/icons/card/icon_wild_color_change.png'),
+  wild_draw4: require('../../assets/icons/card/icon_wild_4.png'),
+  mute: require('../../assets/icons/card/icon_mute.png'),
+  rival_swap: require('../../assets/icons/card/icon_swap.png'),
+  shield: require('../../assets/icons/card/icon_shield.png'),
+  mirror: require('../../assets/icons/card/icon_mirror.png'),
 };
+
+/** Whether a card shows a picture. The others are drawn with text and shapes. */
+export const hasCardPicture = (value: Card['value']): boolean => value in ACTION_ICONS;
 
 export interface CardViewProps {
   card?: Card;
@@ -43,6 +46,8 @@ export interface CardViewProps {
     borderColor?: string;
   };
   activeColor?: string;
+  /** Called when the picture of the card is on the screen, or could not be loaded. */
+  onPictureReady?: () => void;
 }
 
 export const CardView: React.FC<CardViewProps> = React.memo(({
@@ -57,6 +62,7 @@ export const CardView: React.FC<CardViewProps> = React.memo(({
   cardBackImage,
   cardBackStyle,
   activeColor,
+  onPictureReady,
 }) => {
   const [imageError, setImageError] = useState(false);
   const dimensions = getCardDimensions(size);
@@ -150,6 +156,7 @@ export const CardView: React.FC<CardViewProps> = React.memo(({
         <View style={styles.cornerMotifShadow}>
           <Image
             source={actionIcon}
+            fadeDuration={0}
             style={dimensions.cornerIcon}
             resizeMode="contain"
             onError={() => setImageError(true)}
@@ -221,13 +228,18 @@ export const CardView: React.FC<CardViewProps> = React.memo(({
             <View style={styles.actionIconContainer}>
               <Image
                 source={actionIcon}
+                fadeDuration={0}
                 style={[
                   dimensions.actionIcon,
                   (isShield || isMirror) && dimensions.specialIcon,
                   styles.actionIconImage,
                 ]}
                 resizeMode="contain"
-                onError={() => setImageError(true)}
+                onLoad={onPictureReady}
+                onError={() => {
+                  setImageError(true);
+                  onPictureReady?.();
+                }}
               />
             </View>
           ) : isWild ? (

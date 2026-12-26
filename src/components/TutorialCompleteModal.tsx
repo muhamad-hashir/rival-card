@@ -14,14 +14,14 @@ import { PopInView } from './ui/PopInView';
 const HALO = require('../../assets/home/comic/logo-halo.png');
 const STAR = require('../../assets/home/star-5pt.png');
 const LEARNED_CARDS = [
-  { name: '+2', source: require('../../assets/icons/icon_draw2.png') },
-  { name: 'Swap', source: require('../../assets/icons/icon_swap.png') },
-  { name: 'Shield', source: require('../../assets/icons/icon_shield.png') },
-  { name: 'Wild', source: require('../../assets/icons/icon_wild_color_change.png') },
-  { name: 'Mirror', source: require('../../assets/icons/icon_mirror.png') },
-  { name: 'Skip', source: require('../../assets/icons/icon_skip.png') },
-  { name: '+4', source: require('../../assets/icons/icon_wild_4.png') },
-  { name: 'Mute', source: require('../../assets/icons/icon_mute.png') },
+  { name: '+2', source: require('../../assets/icons/card/icon_draw2.png') },
+  { name: 'Swap', source: require('../../assets/icons/card/icon_swap.png') },
+  { name: 'Shield', source: require('../../assets/icons/card/icon_shield.png') },
+  { name: 'Wild', source: require('../../assets/icons/card/icon_wild_color_change.png') },
+  { name: 'Mirror', source: require('../../assets/icons/card/icon_mirror.png') },
+  { name: 'Skip', source: require('../../assets/icons/card/icon_skip.png') },
+  { name: '+4', source: require('../../assets/icons/card/icon_wild_4.png') },
+  { name: 'Mute', source: require('../../assets/icons/card/icon_mute.png') },
 ];
 
 export interface TutorialCompleteModalProps {

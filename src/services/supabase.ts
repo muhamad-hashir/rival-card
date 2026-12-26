@@ -30,10 +30,12 @@ const rawKey = (envKey || '').trim();
 const SUPABASE_URL = rawUrl && rawUrl.startsWith('http') ? rawUrl : FALLBACK_SUPABASE_URL;
 const SUPABASE_ANON_KEY = rawKey && rawKey.length > 0 ? rawKey : FALLBACK_SUPABASE_ANON_KEY;
 
-// Safe Storage Adapter with automatic graceful fallback to memoryStore
-// if native AsyncStorage module is null or throws (e.g. inside Expo Go / web).
+// Safe storage: works without the native module too (Expo Go, web, tests), then only until the app closes.
+// The login lives here. A write that fails is tried again, and the new value stays readable until it is on disk:
+// the server accepts a login key only once, so falling back to an older one would end the login.
 const memoryStore = new Map<string, string>();
-let nativeAsyncStorageFailed = false;
+/** Newest values that are not on disk yet. null: removed. */
+const notOnDisk = new Map<string, string | null>();
 
 let NativeAsyncStorage: any = null;
 try {
@@ -41,51 +43,48 @@ try {
   const mod = require('@react-native-async-storage/async-storage');
   NativeAsyncStorage = mod?.default ?? mod;
 } catch {
-  nativeAsyncStorageFailed = true;
+  // memory only
+}
+
+async function writeToDisk(key: string, value: string | null): Promise<void> {
+  notOnDisk.set(key, value);
+  // Stops when something newer was written in the meantime
+  for (let attempt = 0; attempt < 2 && notOnDisk.get(key) === value; attempt++) {
+    try {
+      if (value === null) await NativeAsyncStorage.removeItem(key);
+      else await NativeAsyncStorage.setItem(key, value);
+      if (notOnDisk.get(key) === value) notOnDisk.delete(key);
+      return;
+    } catch {
+      // try once more
+    }
+  }
 }
 
 export const safeStorage = {
   getItem: async (key: string): Promise<string | null> => {
-    if (!nativeAsyncStorageFailed && NativeAsyncStorage && typeof NativeAsyncStorage.getItem === 'function') {
-      try {
-        const val = await NativeAsyncStorage.getItem(key).catch(() => {
-          nativeAsyncStorageFailed = true;
-          return null;
-        });
-        if (val !== null && val !== undefined) {
-          return val;
-        }
-      } catch {
-        nativeAsyncStorageFailed = true;
-      }
+    const newest = notOnDisk.get(key);
+    if (newest !== undefined) {
+      await writeToDisk(key, newest);
+      return newest;
+    }
+    try {
+      const val = await NativeAsyncStorage.getItem(key);
+      if (val !== null && val !== undefined) return val;
+    } catch {
+      // use the memory below
     }
     return memoryStore.get(key) ?? null;
   },
 
   setItem: async (key: string, value: string): Promise<void> => {
-    if (!nativeAsyncStorageFailed && NativeAsyncStorage && typeof NativeAsyncStorage.setItem === 'function') {
-      try {
-        await NativeAsyncStorage.setItem(key, value).catch(() => {
-          nativeAsyncStorageFailed = true;
-        });
-      } catch {
-        nativeAsyncStorageFailed = true;
-      }
-    }
     memoryStore.set(key, value);
+    await writeToDisk(key, value);
   },
 
   removeItem: async (key: string): Promise<void> => {
-    if (!nativeAsyncStorageFailed && NativeAsyncStorage && typeof NativeAsyncStorage.removeItem === 'function') {
-      try {
-        await NativeAsyncStorage.removeItem(key).catch(() => {
-          nativeAsyncStorageFailed = true;
-        });
-      } catch {
-        nativeAsyncStorageFailed = true;
-      }
-    }
     memoryStore.delete(key);
+    await writeToDisk(key, null);
   },
 };
 
@@ -123,5 +122,28 @@ try {
 }
 
 export const supabase: SupabaseClient = supabaseClient;
+
+const SIGN_OUT_TIMEOUT_MS = 5000;
+
+/** Ends the login on this phone only. Other phones stay signed in. Also works without internet. */
+export async function endLoginOnThisPhone(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { error } = await Promise.race([
+      supabase.auth.signOut({ scope: 'local' }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('sign out timeout')), SIGN_OUT_TIMEOUT_MS);
+      }),
+    ]);
+    if (!error) return;
+  } catch {
+    // the login is removed below
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  // Without this the login would come back at the next app start
+  const { storageKey } = supabase.auth as unknown as { storageKey?: string };
+  if (storageKey) await safeStorage.removeItem(storageKey);
+}
 
 export * from './multiplayerService';

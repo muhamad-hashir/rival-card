@@ -3,6 +3,7 @@ import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createSign, generateKeyPairSync } from 'node:crypto';
 import {
   IAP_PRODUCT_IDS,
   IAP_PRODUCT_LIST,
@@ -17,7 +18,7 @@ import {
   isVipAvatarUnlocked,
   type VipAvatarKey,
 } from '../../constants/avatars';
-import { iapService, IAP_UNAVAILABLE_LAUNCH_MESSAGE } from '../iapService';
+import { iapService, IAP_NOT_CONFIRMED_MESSAGE, IAP_UNAVAILABLE_LAUNCH_MESSAGE } from '../iapService';
 import { shopService, SHOP_CATALOG } from '../shopService';
 import { playerProfileService } from '../playerProfileService';
 import { supabase } from '../supabase';
@@ -27,6 +28,26 @@ import type {
   ExpoIapProductLike,
   ExpoIapPurchaseLike,
 } from '../expoIapTypes';
+
+const playKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const TEST_LICENSE_KEY = playKeys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+
+/** Adds the receipt Google Play would send with this purchase. */
+function signedByPlay(purchase: ExpoIapPurchaseLike, changes: Record<string, unknown> = {}): ExpoIapPurchaseLike {
+  const dataAndroid = JSON.stringify({
+    orderId: purchase.transactionId ?? undefined,
+    packageName: 'com.hashir.rivalcard',
+    productId: purchase.productId,
+    purchaseState: purchase.purchaseState === 'pending' ? 4 : 0,
+    purchaseToken: purchase.purchaseToken ?? undefined,
+    ...changes,
+  });
+  const signatureAndroid = createSign('RSA-SHA1').update(dataAndroid).sign(playKeys.privateKey, 'base64');
+  return { ...purchase, dataAndroid, signatureAndroid };
+}
+
+/** A purchase as the test wrote it when it has its own receipt, or else signed by Google Play. */
+const withReceipt = (purchase: ExpoIapPurchaseLike) => ('dataAndroid' in purchase ? purchase : signedByPlay(purchase));
 
 function createMockExpoIapSdk(options?: {
   livePrices?: Record<string, { price: number; displayPrice: string; currency?: string }>;
@@ -66,7 +87,7 @@ function createMockExpoIapSdk(options?: {
   });
 
   const emitPurchase = (p: ExpoIapPurchaseLike) => {
-    for (const cb of updatedListeners) cb(p);
+    for (const cb of updatedListeners) cb(withReceipt(p));
   };
   const emitError = (e: ExpoIapErrorLike) => {
     for (const cb of errorListeners) cb(e);
@@ -140,7 +161,7 @@ function createMockExpoIapSdk(options?: {
     finishTransaction: async (args) => {
       finishCalls.push(args);
     },
-    getAvailablePurchases: async () => options?.availablePurchases ?? [],
+    getAvailablePurchases: async () => (options?.availablePurchases ?? []).map(withReceipt),
   };
 
   return {
@@ -239,6 +260,7 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
       platformOS: 'android',
       isExpoGo: false,
       expoIapModule: mock.sdk,
+      licenseKey: TEST_LICENSE_KEY,
     });
 
     assert.strictEqual(iapService.isIapConfigured(), true);
@@ -270,6 +292,7 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
       platformOS: 'android',
       isExpoGo: false,
       expoIapModule: mock.sdk,
+      licenseKey: TEST_LICENSE_KEY,
     });
     await iapService.initialize('supa_user_99');
 
@@ -315,6 +338,7 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
       platformOS: 'android',
       isExpoGo: false,
       expoIapModule: mock.sdk,
+      licenseKey: TEST_LICENSE_KEY,
     });
 
     const vipBuy = await iapService.purchaseIapProduct('rivalcard_avatar_robo_king');
@@ -372,7 +396,7 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
         },
       ],
     });
-    iapService.__setTestOverrides({ platformOS: 'android', isExpoGo: false, expoIapModule: mock.sdk });
+    iapService.__setTestOverrides({ platformOS: 'android', isExpoGo: false, expoIapModule: mock.sdk, licenseKey: TEST_LICENSE_KEY });
 
     // A new install: the profile knows nothing, Google Play knows the purchase
     await iapService.initialize();
@@ -397,13 +421,22 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
     await comesBack('golden_phoenix');
 
     // Signing in takes the online save, which may have lost the avatar. It keeps its own coins and gems.
-    const service = playerProfileService as any;
-    const originalUpsert = service.upsertProfileToSupabase;
+    const client = supabase as any;
+    const original = { from: client.from, getSession: client.auth.getSession };
     const saved: any[] = [];
-    service.upsertProfileToSupabase = async (row: any) => {
-      saved.push(row);
-      return true;
-    };
+    client.auth.getSession = async () => ({ data: { session: { user: { id: 'user-with-online-save' } } } });
+    client.from = () => ({
+      update: (row: any) => {
+        const request = {
+          eq: () => request,
+          select: async () => {
+            saved.push(row);
+            return { data: [{ id: 'user-with-online-save' }], error: null };
+          },
+        };
+        return request;
+      },
+    });
     try {
       await playerProfileService.migrateAndLinkGuestAccount(
         { id: 'user-with-online-save', email: 'player@example.com' },
@@ -414,6 +447,7 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
           level: 5,
           unlocked_avatars: ['fox', 'bot', 'panda'],
           updated_at: new Date().toISOString(),
+          inventory: {},
         }
       );
       const signedIn = await comesBack('golden_phoenix');
@@ -421,10 +455,11 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
       assert.strictEqual(signedIn.coins, 40);
       assert.strictEqual(signedIn.gems, 3);
       assert.ok(isAvatarUnlocked(signedIn.unlockedAvatars, 'panda'));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await playerProfileService.flushCloudSave();
       assert.ok(saved.at(-1)?.unlocked_avatars.includes('golden_phoenix'), 'the online save is repaired too');
     } finally {
-      service.upsertProfileToSupabase = originalUpsert;
+      client.from = original.from;
+      client.auth.getSession = original.getSession;
     }
 
     // An avatar bought while playing is protected from then on
@@ -433,6 +468,85 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
     await playerProfileService.resetProfile();
     await comesBack('robo_king');
     await comesBack('golden_phoenix');
+  });
+
+  test('Purchases that Google Play did not sign give nothing, like the ones Lucky Patcher makes up', async () => {
+    const buy = (sku: string): ExpoIapPurchaseLike => ({
+      id: 'GPA.FAKE',
+      productId: sku,
+      transactionId: 'GPA.FAKE',
+      purchaseToken: 'fake-token',
+      purchaseState: 'purchased',
+      isAcknowledgedAndroid: true,
+    });
+    const real = signedByPlay(buy('rivalcard_coins_1500'));
+    const fakes: [string, (sku: string) => ExpoIapPurchaseLike][] = [
+      ['no receipt', (sku) => ({ ...buy(sku), dataAndroid: null, signatureAndroid: null })],
+      ['made up signature', (sku) => ({ ...signedByPlay(buy(sku)), signatureAndroid: 'A'.repeat(342) + '==' })],
+      ['receipt of a cheaper product', (sku) => ({ ...real, productId: sku })],
+      ['receipt of another app', (sku) => signedByPlay(buy(sku), { packageName: 'com.other.game' })],
+      ['not paid yet', (sku) => signedByPlay(buy(sku), { purchaseState: 4 })],
+    ];
+    for (const [name, fake] of fakes) {
+      const mock = createMockExpoIapSdk({
+        availablePurchases: [fake('rivalcard_avatar_robo_king'), fake('rivalcard_avatar_golden_phoenix')],
+        onRequestPurchase: (sku, emitPurchase) => emitPurchase(fake(sku)),
+      });
+      iapService.__setTestOverrides({
+        platformOS: 'android',
+        isExpoGo: false,
+        expoIapModule: mock.sdk,
+        licenseKey: TEST_LICENSE_KEY,
+      });
+      for (const sku of ['rivalcard_avatar_robo_king', 'rivalcard_gems_130', 'rivalcard_coins_6000']) {
+        const result = await iapService.purchaseIapProduct(sku);
+        assert.strictEqual(result.success, false, `${name}: ${sku}`);
+        assert.strictEqual(result.message, IAP_NOT_CONFIRMED_MESSAGE, name);
+      }
+      await iapService.keepOwnedAvatars();
+      assert.deepStrictEqual((await iapService.restoreIapPurchases()).restoredAvatarIds, [], name);
+
+      const profile = await playerProfileService.getProfile();
+      assert.deepStrictEqual(profile.unlockedAvatars, ['fox', 'bot'], name);
+      assert.deepStrictEqual([profile.coins, profile.gems], [250, 10], name);
+      assert.strictEqual(mock.finishCalls.length, 0, `${name}: a refused purchase is not finished`);
+    }
+  });
+
+  test('One real receipt pays once, also when a patched phone gives it a new order number', async () => {
+    const real = signedByPlay({
+      productId: 'rivalcard_gems_30',
+      transactionId: 'GPA.REAL',
+      purchaseToken: 'real-token',
+      purchaseState: 'purchased',
+    });
+    let count = 0;
+    const mock = createMockExpoIapSdk({
+      onRequestPurchase: (_sku, emitPurchase) =>
+        emitPurchase({ ...real, id: `copy-${++count}`, transactionId: `copy-${count}`, purchaseToken: `copy-${count}` }),
+    });
+    iapService.__setTestOverrides({
+      platformOS: 'android',
+      isExpoGo: false,
+      expoIapModule: mock.sdk,
+      licenseKey: TEST_LICENSE_KEY,
+    });
+    assert.strictEqual((await iapService.purchaseIapProduct('rivalcard_gems_30')).gemsAwarded, 30);
+    assert.strictEqual((await iapService.purchaseIapProduct('rivalcard_gems_30')).alreadyProcessed, true);
+    assert.strictEqual((await playerProfileService.getProfile()).gems, 40);
+  });
+
+  test('Without the Google Play key the store stays closed, and a store version cannot be built', async () => {
+    const mock = createMockExpoIapSdk();
+    iapService.__setTestOverrides({ platformOS: 'android', isExpoGo: false, expoIapModule: mock.sdk, licenseKey: '' });
+    assert.strictEqual(iapService.isIapConfigured(), false);
+    assert.strictEqual((await iapService.purchaseIapProduct('rivalcard_gems_30')).success, false);
+    assert.strictEqual(mock.requestCalls.length, 0, 'nobody is asked to pay');
+
+    const appConfig = fs.readFileSync(path.resolve(process.cwd(), 'app.config.ts'), 'utf8');
+    assert.match(appConfig, /EAS_BUILD_PROFILE === 'production'\) assertPlayLicenseKey\(projectRoot\)/);
+    const keyFile = fs.readFileSync(path.resolve(process.cwd(), 'src/constants/playLicenseKey.ts'), 'utf8');
+    assert.match(keyFile, /PLAY_LICENSE_KEY: string = '[^']*'/, 'the build check reads this line');
   });
 
   test('Without Google Play nothing is given, and the game asks for owned avatars at every start', async () => {
@@ -466,6 +580,7 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
       platformOS: 'android',
       isExpoGo: false,
       expoIapModule: mock.sdk,
+      licenseKey: TEST_LICENSE_KEY,
     });
 
     const cancelRes = await iapService.purchaseIapProduct('rivalcard_gems_75');

@@ -12,6 +12,7 @@ import { ProfileAccountPage } from './ProfileAccountPage';
 import { ProfileAvatarsPage } from './ProfileAvatarsPage';
 import type { AvatarNotice } from './ProfileAvatarsPage';
 import { ProfileStatsPage } from './ProfileStatsPage';
+import { SignOutQuestion, useCloudStatus, useSafeSignOut } from './SafeSignOut';
 import { COMIC_NAVY, ComicButton } from './ui/ComicButton';
 import { authService } from '../services/authService';
 import { errorToastService } from '../services/errorToastService';
@@ -237,7 +238,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       if (res && !res.cancelled) {
         soundService.playWinChime();
         errorToastService.show({
-          message: 'Connected with Google! Cloud save active.',
+          message: 'Connected with Google!',
           type: 'info',
           durationMs: 3000,
         });
@@ -253,24 +254,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     }
   };
 
-  const handleSignOut = async () => {
+  const cloudStatus = useCloudStatus();
+  const safeSignOut = useSafeSignOut((guest) => {
+    setSession(null);
+    setLiveProfile(guest);
+    setSelectedAvatarId(guest.avatarId);
+    setAuthError(null);
+    errorToastService.show({
+      message: 'Signed out. Playing as Guest.',
+      type: 'info',
+      durationMs: 2500,
+    });
+    void reassertImmersiveMode();
+  });
+
+  const handleSignOut = () => {
     hapticsService.cardSnap();
     soundService.playCardDraw();
-    try {
-      await authService.signOutNativeGoogle();
-      setSession(null);
-      errorToastService.show({
-        message: 'Signed out. Playing as Guest.',
-        type: 'info',
-        durationMs: 2500,
-      });
-      setAuthError(null);
-      await playerProfileService.getProfile(true);
-    } catch (err) {
-      console.warn('Sign out warning:', err);
-    } finally {
-      await reassertImmersiveMode();
-    }
+    void safeSignOut.start();
   };
 
   // An avatar the player owns: equip it right away
@@ -447,6 +448,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           account={{
             isConnected,
             email: connectedEmail,
+            cloudStatus,
             isSigningIn,
             error: authError,
             onSignIn: handleGoogleSignIn,
@@ -501,7 +503,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       footer={null}
       testIDPrefix="profile"
       overlay={
-        pendingUnlockAvatar && (
+        safeSignOut.step ? (
+          <SignOutQuestion signOut={safeSignOut} />
+        ) : pendingUnlockAvatar && (
           <UnlockQuestion
             avatar={pendingUnlockAvatar}
             coins={currentCoins}

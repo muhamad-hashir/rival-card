@@ -150,6 +150,31 @@ describe('App Initialization & Crash Protections', () => {
     assert.match(appSrc, /onReady=\{handleLoadingScreenReady\}/);
   });
 
+  test('LoadingScreen is only shown once every card has its picture', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+    const loadingSrc = read('src/screens/LoadingScreen.tsx');
+    const appSrc = read('App.tsx');
+
+    // The phone's splash screen covers it until then, with a time limit in case a picture never comes
+    assert.match(loadingSrc, /isTimeUp \|\| \(isTextReady && isLogoReady && \(isHandReady \|\| !hasHand\)\)/);
+    assert.match(loadingSrc, /if \(isShown\) onReady\?\.\(\);/);
+    assert.match(loadingSrc, /isShown=\{isShown && isHandReady\}/, 'a card without its picture is never seen');
+    assert.match(appSrc, /setHasShownLoadingScreen\(true\), FULL_HAND_TIME\)/);
+    assert.equal(appSrc.split('SplashScreen.hideAsync()').length - 1, 1, 'nothing else hides the splash screen');
+    assert.match(appSrc, /const isLoading = !isReady \|\| !hasShownLoadingScreen;/);
+
+    // Pictures on cards are small, so they appear at once. A PNG has its width in bytes 16 to 19.
+    const icons = [...read('src/components/CardView.tsx').matchAll(/require\('\.\.\/\.\.\/(assets\/icons\/[^']+)'\)/g)];
+    assert.equal(icons.length, 8);
+    for (const [, file] of icons) {
+      const png = fs.readFileSync(path.join(process.cwd(), file));
+      assert.ok(png.readUInt32BE(16) <= 256 && png.length < 100_000, file);
+      assert.ok(appSrc.includes(`require('./${file}')`), `${file} is loaded at the start`);
+    }
+  });
+
   test('babel.config.js strips console.* except console.error in production and sound/haptics execute fire-and-forget', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');

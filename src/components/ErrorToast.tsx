@@ -47,8 +47,9 @@ export const ErrorToast: React.FC = () => {
             duration: 160,
             useNativeDriver: true,
           }),
-        ]).start(() => {
-          setToast(null);
+        ]).start(({ finished }) => {
+          // Interrupted by a new message, which must stay
+          if (finished) setToast(null);
         });
       }
     });

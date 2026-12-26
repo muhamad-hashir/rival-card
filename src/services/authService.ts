@@ -223,18 +223,13 @@ export const signInWithGoogleNative = async (): Promise<{
 
 /**
  * Signs out from both native Google Sign-In and Supabase Auth, returning to clean guest state.
+ * Screens first call playerProfileService.saveBeforeSignOut() and ask when something is not saved.
  */
 export const signOutNativeGoogle = async (): Promise<PlayerProfile> => {
   try {
     if (GoogleSignin && typeof GoogleSignin.signOut === 'function') {
       await GoogleSignin.signOut().catch(() => {});
     }
-  } catch {
-    // ignore
-  }
-
-  try {
-    await supabase.auth.signOut().catch(() => {});
   } catch {
     // ignore
   }

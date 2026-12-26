@@ -407,6 +407,14 @@ export function isWildCard(card: Card): boolean {
   );
 }
 
+/**
+ * Whether the player has to pick a color for a card they are about to play. A card that empties the hand
+ * wins at once, even a Rival Swap: there is no color to pick and no hand to swap.
+ */
+export function needsColorChoice(card: Card, handSize: number, cardsPlayed: 1 | 2 = 1): boolean {
+  return isWildCard(card) && handSize > cardsPlayed;
+}
+
 const NUMBER_CARD_VALUES = new Set<string>([
   '0',
   '1',

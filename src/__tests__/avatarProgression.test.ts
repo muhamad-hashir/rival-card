@@ -21,6 +21,7 @@ import {
   playerProfileService,
 } from '../services/playerProfileService';
 import { supabase } from '../services/supabase';
+import { forgetMissingColumns } from '../services/cloudProfile';
 
 describe('12-Avatar Level + Coin Progression System', () => {
   const originalFrom = supabase.from;
@@ -238,35 +239,33 @@ describe('12-Avatar Level + Coin Progression System', () => {
   });
 
   test('Supabase cloud sync gracefully falls back if unlocked_avatars column is not yet migrated', async () => {
-    const upsertPayloads: Array<Record<string, any>> = [];
-    let attempt = 0;
-
+    const payloads: Array<Record<string, any>> = [];
+    const originalGetSession = supabase.auth.getSession;
+    (supabase.auth as any).getSession = async () => ({ data: { session: { user: { id: 'fallback_user' } } } });
     (supabase as any).from = () => ({
-      upsert: async (row: Record<string, any>) => {
-        attempt += 1;
-        upsertPayloads.push(row);
-        if (attempt === 1) {
-          return {
-            error: {
-              code: '42703',
-              message: 'column profiles.unlocked_avatars does not exist',
-            },
-          };
-        }
-        return { error: null };
-      },
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      insert: (row: Record<string, any>) => ({
+        select: async () => {
+          payloads.push(row);
+          return 'unlocked_avatars' in row
+            ? { error: { code: '42703', message: 'column profiles.unlocked_avatars does not exist' } }
+            : { data: [{ id: row.id }], error: null };
+        },
+      }),
     });
 
-    const profile = await playerProfileService.getProfile();
-    await playerProfileService.syncProfileToCloud({
-      ...profile,
-      isGuest: false,
-      email: 'fallback@rivalcard.com',
-    });
+    try {
+      await playerProfileService.migrateAndLinkGuestAccount({ id: 'fallback_user', email: 'fallback@rivalcard.com' });
+      await playerProfileService.flushCloudSave();
+      assert.strictEqual(playerProfileService.getCloudStatus().state, 'saved');
+    } finally {
+      (supabase.auth as any).getSession = originalGetSession;
+      forgetMissingColumns();
+    }
 
-    assert.strictEqual(upsertPayloads.length, 2);
-    assert.ok('unlocked_avatars' in upsertPayloads[0]);
-    assert.strictEqual('unlocked_avatars' in upsertPayloads[1], false);
+    assert.strictEqual(payloads.length, 2);
+    assert.ok('unlocked_avatars' in payloads[0]);
+    assert.strictEqual('unlocked_avatars' in payloads[1], false);
   });
 
   test('All 4 VIP Store Exclusives resolve cleanly via getAvatarConfig while remaining excluded from starter/coin ladder', () => {

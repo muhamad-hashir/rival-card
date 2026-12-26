@@ -56,7 +56,7 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
     details: [
       {
         label: 'Play it anytime',
-        description: 'Fits on any card, and you pick the new color too.',
+        description: 'Fits on any card, and you pick the new color. Shield and Mirror cannot block it.',
       },
       {
         label: 'Who do you swap with?',
@@ -67,8 +67,8 @@ export const SPECIAL_CARDS_CATALOG: readonly SpecialCardCatalogItem[] = [
         description: 'If the swap leaves you with 1 card, RIVAL! is called for you.',
       },
       {
-        label: 'Cannot be blocked',
-        description: 'Shield and Mirror do not work against a swap.',
+        label: 'Is it your last card?',
+        description: 'Then nothing is swapped. Play it and you win the match right away!',
       },
     ],
   },

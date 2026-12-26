@@ -685,10 +685,11 @@ class ShopService {
       return { success: false, error: `Not enough ${currencyLabel}!` };
     }
 
-    // Add to owned list and auto-equip
-    const updatedOwned = Array.from(new Set([...inventory.ownedItemIds, itemId]));
+    // Add to owned list and auto-equip. Read again: items from the online save may have arrived while paying.
+    const latest = await this.getInventory();
+    const updatedOwned = Array.from(new Set([...latest.ownedItemIds, itemId]));
     const updatedEquipped = {
-      ...inventory.equippedItems,
+      ...latest.equippedItems,
       [item.category]: itemId,
     };
 
@@ -762,6 +763,29 @@ class ShopService {
     await storageSet(INVENTORY_STORAGE_KEY, JSON.stringify(updated));
     this.notify();
     return updated;
+  }
+
+  /**
+   * Adds the items of the player's account and equips its choice. Items on this phone always stay.
+   */
+  public async addAccountItems(
+    ownedIds: readonly string[],
+    equipped: Partial<Record<ShopCategory, string>>
+  ): Promise<void> {
+    const current = await this.getInventory();
+    const added = ownedIds.filter((id) => this.getItemById(id) && !current.ownedItemIds.includes(id));
+    const ownedItemIds = [...current.ownedItemIds, ...added];
+    const equippedItems = { ...current.equippedItems };
+    let hasChanged = added.length > 0;
+    for (const [category, id] of Object.entries(equipped) as [ShopCategory, string][]) {
+      if (equippedItems[category] === id || !ownedItemIds.includes(id)) continue;
+      equippedItems[category] = id;
+      hasChanged = true;
+    }
+    if (!hasChanged) return;
+    this.cachedInventory = { ownedItemIds, equippedItems };
+    await storageSet(INVENTORY_STORAGE_KEY, JSON.stringify(this.cachedInventory));
+    this.notify();
   }
 
   /**

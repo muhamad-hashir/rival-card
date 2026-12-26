@@ -6,6 +6,7 @@ import {
   shuffleDeck,
   isValidMove,
   isWildCard,
+  needsColorChoice,
   isNumberCard,
   createGame,
   drawFromDeck,
@@ -318,6 +319,38 @@ describe('Action Cards Mechanics', () => {
     assert.equal(state.activeColor, 'yellow');
     assert.equal(state.players[1].isMuted, true, 'Player 1 should be muted');
     assert.equal(state.currentTurnIndex, 2, 'Player 1 turn was skipped, so turn goes to Player 2');
+  });
+
+  test('RivalSwap as the last card wins the match and swaps nothing', () => {
+    const swap = (id: string): Card => ({ id, color: 'wild', value: 'rival_swap', scoreValue: 50 });
+    const plays: [Card[], (state: GameState) => GameState][] = [
+      [[swap('rs1')], (state) => playCard(state, 'p0', 'rs1')],
+      [[swap('rs1')], (state) => playCard(state, 'p0', 'rs1', { chosenColor: 'blue' })],
+      [[swap('rs1'), swap('rs2')], (state) => playPairCards(state, 'p0', 'rs1', 'rs2')],
+    ];
+    for (const [hand, play] of plays) {
+      const before = makeMockGame(3);
+      before.players[0].hand = hand;
+      const rivalHands = before.players.slice(1).map((p) => p.hand.map((c) => c.id));
+
+      const after = play(before);
+      assert.equal(after.isGameOver, true);
+      assert.equal(after.winner?.id, 'p0');
+      assert.equal(after.players[0].hand.length, 0, 'the winner takes no cards');
+      assert.equal(after.pendingColorChoice, false, 'no color is asked');
+      assert.deepEqual(after.players.slice(1).map((p) => p.hand.map((c) => c.id)), rivalHands);
+      assert.ok(!after.logs.some((log) => log.actionType === 'SWAP_HANDS'));
+    }
+  });
+
+  test('a color is asked for a wild card, but not when it empties the hand', () => {
+    const swap: Card = { id: 'rs', color: 'wild', value: 'rival_swap', scoreValue: 50 };
+    const red5: Card = { id: 'r5', color: 'red', value: '5', scoreValue: 5 };
+    assert.equal(needsColorChoice(swap, 2), true);
+    assert.equal(needsColorChoice(swap, 1), false);
+    assert.equal(needsColorChoice(swap, 3, 2), true, 'a pair that leaves one card');
+    assert.equal(needsColorChoice(swap, 2, 2), false, 'a pair that is the whole hand');
+    assert.equal(needsColorChoice(red5, 4), false);
   });
 
   test('RivalSwap card swaps hand with opponent with fewest cards', () => {

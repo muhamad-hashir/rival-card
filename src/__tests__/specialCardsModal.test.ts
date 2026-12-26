@@ -45,6 +45,8 @@ describe('Special Cards 4-Portion Catalogue Modal', () => {
     const swap = SPECIAL_CARDS_CATALOG.find((c) => c.key === 'swap')!;
     assert.ok(swap.details.some((d) => d.description.includes('fewest cards')));
     assert.ok(swap.details.some((d) => d.description.includes('RIVAL!')));
+    assert.ok(swap.details.some((d) => /last card/.test(d.label) && /you win/.test(d.description)));
+    assert.ok(swap.details.some((d) => /Shield and Mirror cannot block/.test(d.description)));
 
     const mute = SPECIAL_CARDS_CATALOG.find((c) => c.key === 'mute')!;
     assert.ok(mute.details.some((d) => d.description.includes('skip')));

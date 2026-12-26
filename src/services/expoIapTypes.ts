@@ -23,6 +23,9 @@ export interface ExpoIapPurchaseLike {
   purchaseState: ExpoIapPurchaseState;
   isAcknowledgedAndroid?: boolean | null;
   transactionDate?: number;
+  /** The receipt exactly as Google Play signed it, and that signature. */
+  dataAndroid?: string | null;
+  signatureAndroid?: string | null;
 }
 
 export interface ExpoIapErrorLike {
