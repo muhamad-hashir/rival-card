@@ -69,7 +69,7 @@ function getAppVersion(): string {
   } catch {
     // Fallback if expo-constants is unavailable in test runner
   }
-  return '1.3.0';
+  return '1.3.1';
 }
 
 export interface SettingsModalProps {

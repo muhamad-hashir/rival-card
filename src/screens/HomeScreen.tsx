@@ -46,6 +46,7 @@ import {
   clearActiveMatchSession,
   ActiveMatchSession,
 } from '../services/multiplayerService';
+import { waitForRunningMatch } from '../utils/rejoinMatch';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { networkService } from '../services/networkService';
@@ -264,31 +265,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         return;
       }
 
-      // Every player at the table answers: only the first answer opens the match
-      let snapshotReceived = false;
-      const openMatch = (state: GameState) => {
-        if (snapshotReceived) return;
-        snapshotReceived = true;
-        clearTimeout(timeoutTimer);
-        setIsRejoiningSession(false);
-        setPendingResumeSession(null);
-        onStartOnlineGame(reclaimHumanControl(state, playerId), playerId, roomId, !state.seriesState);
-      };
-      const timeoutTimer = setTimeout(async () => {
-        if (!snapshotReceived) {
+      waitForRunningMatch(
+        multiplayerService,
+        playerId,
+        (state) => {
           setIsRejoiningSession(false);
+          setPendingResumeSession(null);
+          onStartOnlineGame(reclaimHumanControl(state, playerId), playerId, roomId, !state.seriesState);
+        },
+        async (reason) => {
+          // The others may still be playing: they must not be told that this player has left
+          await multiplayerService.leaveRoom({ isComingBack: true });
+          setIsRejoiningSession(false);
+          if (reason === 'unreachable') {
+            Alert.alert('Slow Connection', 'Could not reach your match. Check your internet and tap Rejoin Match again.');
+            return;
+          }
           await clearActiveMatchSession();
           setPendingResumeSession(null);
-          await multiplayerService.leaveRoom();
           Alert.alert('Notice', 'This match has already ended.');
         }
-      }, 8000);
-
-      multiplayerService.setCallbacks({
-        onGameStarted: openMatch,
-        onGameStateUpdate: openMatch,
-        onStateSnapshotReceived: openMatch,
-      });
+      );
     } catch (err: any) {
       setIsRejoiningSession(false);
       await clearActiveMatchSession();

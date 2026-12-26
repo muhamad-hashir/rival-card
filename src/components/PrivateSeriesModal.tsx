@@ -1,5 +1,5 @@
 // src/components/PrivateSeriesModal.tsx - Game-themed Between-Round & Final 5-Match Series Scorecard Modals
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   ScrollView,
@@ -18,6 +18,8 @@ import { getAvatarConfig } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
 import { getActiveSeriesPlayers, getSeriesStandings } from '../utils/seriesEngine';
 import { ModalConfettiBurst } from './ModalConfettiBurst';
+import { ShareWinButton, ShareWinOverlay } from './ShareWin';
+import { getSeriesWinPicture } from '../utils/winPicture';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import {
@@ -64,9 +66,17 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
   const isLandscape = screenWidth > screenHeight;
   const dialogWidth = isLandscape ? Math.min(screenWidth - 36, 700) : 410;
 
+  const [isSharingWin, setIsSharingWin] = useState(false);
+  useEffect(() => {
+    if (!visible) setIsSharingWin(false);
+  }, [visible]);
+
   if (!visible || !seriesState || !seriesState.isPrivateSeries) {
     return null;
   }
+
+  // Only for the winner of the match, and at the end for the champion
+  const winPicture = getSeriesWinPicture(seriesState, roundWinner, localPlayerId);
 
   const standings = getSeriesStandings(seriesState);
   const activePlayers = getActiveSeriesPlayers(seriesState);
@@ -442,10 +452,14 @@ export const PrivateSeriesModal: React.FC<PrivateSeriesModalProps> = ({
                     );
                   })}
                 </View>
+                {winPicture && <ShareWinButton label="Share Leaderboard" onPress={() => setIsSharingWin(true)} />}
               </View>
             </View>
           </ScrollView>
         </PopInView>
+        {isSharingWin && winPicture && (
+          <ShareWinOverlay content={winPicture} onClose={() => setIsSharingWin(false)} />
+        )}
       </View>
     </Modal>
   );

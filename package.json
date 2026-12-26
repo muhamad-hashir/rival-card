@@ -21,6 +21,7 @@
     "expo-iap": "^6.7.1",
     "expo-navigation-bar": "~58.0.4",
     "expo-screen-orientation": "~58.0.4",
+    "expo-sharing": "~58.0.25",
     "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
     "expo-store-review": "~58.0.3",
@@ -33,6 +34,7 @@
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-svg": "15.16.0",
+    "react-native-view-shot": "6.1.1",
     "react-native-web": "^0.21.4",
     "react-native-worklets": "0.13.3",
     "typescript": "~6.0.3"

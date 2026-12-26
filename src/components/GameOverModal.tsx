@@ -24,6 +24,8 @@ import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles
 import { getAvatarConfig, AwardRewardsResult } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
 import { ModalConfettiBurst } from './ModalConfettiBurst';
+import { ShareWinButton, ShareWinOverlay } from './ShareWin';
+import { getMatchWinPicture } from '../utils/winPicture';
 import {
   CountUpText,
   LevelBarFill,
@@ -123,6 +125,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   // Step 1: "Victory & Standings" | Step 2: "Rewards & Level Up"
   const [step, setStep] = useState<1 | 2>(1);
   const [scorecardHoldRemainingMs, setScorecardHoldRemainingMs] = useState<number>(0);
+  const [isSharingWin, setIsSharingWin] = useState(false);
+  useEffect(() => {
+    if (!visible) setIsSharingWin(false);
+  }, [visible]);
   const [isWatchingAd, setIsWatchingAd] = useState(false);
   const [adRewardClaimed, setAdRewardClaimed] = useState(false);
   const [claimedBonus, setClaimedBonus] = useState<{
@@ -209,6 +215,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     if (b.id === winner.id) return 1;
     return a.hand.length - b.hand.length;
   });
+
+  // Only for the winner. In Pass & Play everybody holds the same phone
+  const winPicture = mode === 'pass_and_play' ? null : getMatchWinPicture(winner, sortedPlayers, localPlayerId);
 
   const winnerCardLabel = winner.hand.length === 1 ? 'card' : 'cards';
   const step1Subtitle = endedByTimeout
@@ -416,6 +425,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   <Text style={[styles.subtitle, isLandscape && { marginBottom: 4 }]}>
                     {step1Subtitle}
                   </Text>
+                  {winPicture && <ShareWinButton label="Share Win" onPress={() => setIsSharingWin(true)} />}
                 </View>
 
                 <View style={isLandscape ? styles.landscapeRightPane : styles.stepBodyPane}>
@@ -871,6 +881,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </PopInView>
         {isHumanWinner && (
           <ModalConfettiBurst active={visible && isHumanWinner && step === 1} />
+        )}
+        {isSharingWin && winPicture && (
+          <ShareWinOverlay content={winPicture} onClose={() => setIsSharingWin(false)} />
         )}
       </View>
     </Modal>

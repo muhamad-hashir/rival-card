@@ -719,6 +719,23 @@ export function getTrayLayout(room = Infinity) {
   return { cell, width, height: Math.max(cell + frame, Math.min(width, room)) };
 }
 
+/** How far the tray can scroll, and where a tap on one of its arrows goes: to the next rows that were hidden. */
+export function getTrayScroll(itemCount: number, height: number) {
+  const { cell, gap, padding, border, perSide } = THROW_TRAY;
+  const row = cell + gap;
+  const shown = height - (padding + border) * 2;
+  const end = Math.max(0, Math.ceil(itemCount / perSide) * row - gap - shown);
+  const page = Math.max(1, Math.floor((shown + gap) / row)) * row;
+  return {
+    end,
+    /** `from` is where the tray is, or where an earlier tap is still taking it. */
+    next: (from: number, direction: 'up' | 'down') =>
+      direction === 'down'
+        ? Math.min(end, Math.floor(from / row + 0.01) * row + page)
+        : Math.max(0, Math.ceil(from / row - 0.01) * row - page),
+  };
+}
+
 /** Right and bottom edge of something in the top left corner of the screen. */
 export interface HeaderEdge {
   right: number;

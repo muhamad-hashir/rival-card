@@ -3,6 +3,7 @@
 //   node scripts/store-screenshots.mjs                 all pictures, into ~/Downloads/rival-card-store-screenshots
 //   node scripts/store-screenshots.mjs --web <folder>  uses a finished `npx expo export -p web` folder
 //   node scripts/store-screenshots.mjs --out <folder>  saves somewhere else
+//   node scripts/store-screenshots.mjs --set captioned draws only this set (plain or captioned)
 //
 // The app itself knows nothing about this file. It is built for the web, opened in Chrome, and the demo names, cards
 // and coins below are put in from outside. The live server is blocked, so a demo player never meets real players.
@@ -20,32 +21,35 @@ const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'rival-card-shots-'));
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
-const BAR_HEIGHT = 120;
-/** Phones that exist: 16:9 for the plain pictures, 2:1 under the caption bar. Both 2.5 pixels per dp. */
-const TABLE_SCALE = 2.5;
+const BAR_HEIGHT = 190;
+/** A phone 704 dp wide: small enough for big cards, wide enough for a long name beside the match clock. */
+const TABLE_WIDTH = 704;
+/** For the first picture, where the big cards need room between the top seat and the hand. */
+const WIDE_TABLE_WIDTH = 800;
 const UPRIGHT = { width: 400, height: 720 };
 
+/** `*word*` is written in yellow. */
 const SHOTS = [
-  { file: '1-home', caption: 'Welcome to Rival Card' },
-  { file: '2-choose', caption: 'Play online or against bots' },
-  { file: '3-lobby', caption: 'Find a table for four' },
-  { file: '4-your-turn', caption: 'Your turn!' },
-  { file: '5-plus-four', caption: 'Hit them with a +4' },
-  { file: '6-throw', caption: 'Throw a tomato at your rival' },
-  { file: '7-win', caption: 'Win, level up, earn coins' },
-  { file: '8-table', caption: 'Call RIVAL! before your last card' },
+  { file: '1-special-cards', caption: 'SWAP • MUTE • SHIELD • MIRROR', line: 'cards that change the game' },
+  { file: '2-mirror', caption: '*MIRROR* sends the +4 back!' },
+  { file: '3-table', caption: '4 players. Call *RIVAL!*' },
+  { file: '4-shield', caption: '*SHIELD* blocks the +4!' },
+  { file: '5-mute', caption: '*MUTE* a rival, skip their turn!' },
+  { file: '6-throw', caption: 'Throw *tomatoes* at your rivals!' },
+  { file: '7-win', caption: 'Win. *Level up.* Earn coins.' },
+  { file: '8-modes', caption: 'Play *online*, with friends or bots' },
 ];
 
 // ===========================================================================
 // Demo data
 // ===========================================================================
 
-const ME = { nickname: 'Zain', avatarId: 'tiger', level: 11, currentXp: 1040, xpToNextLevel: 1100, coins: 1850, gems: 45 };
+const ME = { nickname: 'Hashir', avatarId: 'cyber_samurai', level: 11, currentXp: 1040, xpToNextLevel: 1100, coins: 1850, gems: 45 };
 /** Left, top and right seat. */
 const RIVALS = [
-  { id: 'qm_bot_ali', name: 'Ali', avatarId: 'fox', level: 5 },
-  { id: 'qm_bot_sara', name: 'Sara', avatarId: 'panda', level: 4 },
-  { id: 'qm_bot_ahmed', name: 'Ahmed', avatarId: 'shield', level: 9 },
+  { id: 'qm_bot_meerab', name: 'Meerab', avatarId: 'fox', level: 5 },
+  { id: 'qm_bot_muneeba', name: 'Muneeba', avatarId: 'panda', level: 4 },
+  { id: 'qm_bot_zarrar', name: 'Zarrar', avatarId: 'shield', level: 9 },
 ];
 const STORAGE = {
   '@rivalcard:onboarding_completed': 'true',
@@ -63,7 +67,7 @@ const STORAGE = {
   '@rivalcard:player_profile': JSON.stringify({
     ...ME,
     id: '3f2a3352-e5d7-4c11-9a52-0c8f7d1e2b34',
-    unlockedAvatars: ['fox', 'bot', 'panda', 'shield', 'tiger'],
+    unlockedAvatars: ['fox', 'bot', 'panda', 'shield', 'tiger', 'cyber_samurai'],
     stats: { gamesPlayed: 48, wins: 27, losses: 21, winStreak: 2, bestStreak: 6, rivalCalls: 31 },
     isGuest: true,
   }),
@@ -130,6 +134,11 @@ function installClock() {
   const settle = () => new Promise((resolve) => real.setTimeout(resolve, 0));
   window.demoClock = {
     stop: () => void (isRunning = false),
+    /** Bots send emotes by chance. High numbers keep them quiet, so both sets show the same ones. */
+    calm: () => {
+      const { random } = Math;
+      Math.random = () => 0.97 + random() * 0.029;
+    },
     tick: async (ms, step = 1000 / 60) => {
       for (let left = ms; left > 0.01; left -= step) {
         advance(Math.min(step, left));
@@ -189,15 +198,17 @@ function installReach() {
       if (!Array.isArray(value)) throw new Error('GameScreen has changed: the emotes are somewhere else now');
       set(emotes);
     },
-    /** A throw of somebody else in an online match, as if it came from the server. */
-    receiveThrow: (from, to, item) => {
-      const { states, index } = find((value) => value?.store?.receive && value.avatars);
-      states[index].value.store.receive({ v: 1, id: 'demo_throw_1', item, from, to, ts: Date.now() });
-    },
-    setFoundPlayers: (players) => {
-      const { states, index } = find((value) => Array.isArray(value) && value.length === 1 && value[0]?.name === players[0].name);
-      states[index].set((found) => [found[0], ...players.slice(1)]);
-    },
+  };
+
+  /**
+   * The corner icons of the cards have a shadow but no background. Phones draw no shadow then, but Chrome draws one
+   * around the empty box, which looks like a square behind the icon.
+   */
+  window.hideCornerBoxes = () => {
+    for (const node of document.querySelectorAll('#root *')) {
+      const { boxShadow, backgroundColor } = getComputedStyle(node);
+      if (backgroundColor === 'rgba(0, 0, 0, 0)' && boxShadow.endsWith(' 0.5px 1px 1.5px 0px')) node.style.setProperty('box-shadow', 'none', 'important');
+    }
   };
 
   /** What a tap on a card in my hand does, for example "wild_draw4" or "red 7". */
@@ -218,8 +229,11 @@ function installReach() {
       players: state.players.map((player) => ({ ...player, isBot: false })),
     }));
 
-  /** Lays the table with cards of this very deck. `hands`: mine, left, top, right. A card is "red 7" or "wild_draw4". */
-  window.layTable = ({ hands, pile, activeColor, rivals, me, deckSize }) =>
+  /**
+   * Lays the table with cards of this very deck. `hands`: mine, left, top, right. A card is "red 7" or "wild_draw4".
+   * `turn`, `caller`: the seat that plays, and the one that has called RIVAL!. `attack`: a +4 that is coming at me.
+   */
+  window.layTable = ({ hands, pile, activeColor, rivals, me, deckSize, turn = 0, attack = null, caller }) =>
     window.demo.setMatch((state) => {
       const all = [...state.deck, ...state.discardPile, ...state.players.flatMap(({ hand }) => hand)];
       const take = (name) => {
@@ -246,17 +260,26 @@ function installReach() {
             isBot: state.gameMode === 'vs_bot',
             countsTowardCareerStats: true,
             hand: others[index],
+            hasDeclaredRival: index + 1 === caller,
           })),
         ],
         deck: all.slice(0, deckSize ?? all.length),
         discardPile: [...all.slice(deckSize ?? all.length), ...discardPile],
         activeColor: activeColor ?? top.color,
-        currentTurnIndex: 0,
+        currentTurnIndex: turn,
         direction: 1,
         hasDrawnThisTurn: false,
         drawnCard: null,
         pendingDrawCount: 0,
-        pendingDefense: null,
+        pendingDefense: attack && {
+          ...attack,
+          targetIndex: 0,
+          originalTargetIndex: 0,
+          mirrorBounceCount: 0,
+          pairCount: 1,
+          expiresAt: Date.now() + 6000,
+          defenseEventId: `demo-${Date.now()}`,
+        },
         pendingColorChoice: false,
         pendingWildCard: null,
         lastDefenseBanner: null,
@@ -289,7 +312,7 @@ const chromes = [];
 
 /** One Chrome for every page, because Chrome slows down pages in the background. */
 async function startChrome() {
-  const profile = path.join(WORK, `chrome-${chromes.length}`);
+  const profile = fs.mkdtempSync(path.join(WORK, 'chrome-'));
   const chrome = spawn(
     process.env.CHROME ?? 'google-chrome',
     [
@@ -352,7 +375,9 @@ async function openPage({ width, height, scale }) {
 
   await send('Page.enable');
   await send('Runtime.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+  const resize = (size) =>
+    send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: false });
+  await resize({ width, height, scale });
 
   const find = (target) =>
     run(`(() => {
@@ -370,6 +395,7 @@ async function openPage({ width, height, scale }) {
     call,
     tick,
     find,
+    resize,
     async open(url, storage = {}) {
       const setUp = `(${installClock})(); (${installReach})();
         for (const [key, value] of Object.entries(${JSON.stringify(storage)})) if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
@@ -397,9 +423,11 @@ async function openPage({ width, height, scale }) {
       await press('mouseReleased');
       await tick(50);
     },
-    async shoot(file) {
+    /** `clip`: only this part of the screen, drawn larger instead of blown up. */
+    async shoot(file, clip) {
+      await run('window.hideCornerBoxes?.()');
       await run(`Promise.all([...document.images].map((image) => image.decode().catch(() => {}))).then(() => document.fonts.ready).then(() => true)`);
-      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      const { data } = await send('Page.captureScreenshot', { format: 'png', ...(clip && { clip }) });
       fs.writeFileSync(file, Buffer.from(data, 'base64'));
     },
     show: (html) => send('Page.getFrameTree').then(({ frameTree }) => send('Page.setDocumentContent', { frameId: frameTree.frame.id, html })),
@@ -421,7 +449,7 @@ async function openHome(url, size) {
   return page;
 }
 
-/** Pictures 1 and 2: the home screen, which phones always show upright, and the page behind it for the sides. */
+/** Picture 8: the home screen, which phones always show upright, with both of its windows, and the page behind it. */
 async function shootHome(url, height, folder) {
   const upright = await openHome(url, { ...UPRIGHT, scale: height / UPRIGHT.height });
   await upright.shoot(path.join(folder, 'home.png'));
@@ -437,7 +465,7 @@ async function shootHome(url, height, folder) {
   await upright.shoot(path.join(folder, 'bots.png'));
 
   // Only the comic page, without anything that stands on it
-  const wide = await openHome(url, { width: WIDTH / TABLE_SCALE, height: height / TABLE_SCALE, scale: TABLE_SCALE });
+  const wide = await openHome(url, { width: WIDTH / 2.5, height: Math.ceil(height / 2.5), scale: 2.5 });
   await wide.run(`(() => {
     const page = [...document.images].find(({ src }) => src.includes('bg-suits'));
     let node = page;
@@ -449,12 +477,17 @@ async function shootHome(url, height, folder) {
   return [...upright.errors, ...wide.errors];
 }
 
-/** Pictures 3 to 8, in one match from the first deal to the win. */
+/** Pictures 1 to 7, in one match from the first deal to the win. */
 async function shootMatch(url, height, folder) {
-  const size = { width: WIDTH / TABLE_SCALE, height: height / TABLE_SCALE, scale: TABLE_SCALE };
-  const page = await openHome(url, size);
-  const shoot = (name) => page.shoot(path.join(folder, `${name}.png`));
+  const phone = (width, dpHeight = (height * width) / WIDTH) => ({ width, height: Math.ceil(dpHeight), scale: WIDTH / width });
+  const page = await openHome(url, phone(WIDE_TABLE_WIDTH));
+  const shoot = (name, clip) => page.shoot(path.join(folder, `${name}.png`), clip);
+  /** A part of the screen in the shape of the picture. */
+  const part = (x, y, width) => ({ x, y, width, height: (height * width) / WIDTH, scale: TABLE_WIDTH / width });
   const layTable = (table) => page.call('layTable', { rivals: RIVALS, me: ME.nickname, ...table });
+  const showEmote = ({ id, name, avatarId }, emoji) =>
+    page.call('demo.showEmotes', [{ id: `demo-${id}`, emoji, senderId: id, senderName: name, senderAvatarId: avatarId, timestamp: 0 }]);
+  const attack = { attackerIndex: 3, attackType: 'wild_draw4', drawPenalty: 4 };
 
   // Quick Match: nobody else is there, so after 6 seconds the match starts with bots, as in the real app
   await page.tap('[aria-label="Play Online"]');
@@ -462,54 +495,71 @@ async function shootMatch(url, height, folder) {
   await page.tap('[data-testid="find-match-btn"]');
   await page.tick(6500, 50);
   await page.tick(1200);
+  await page.run('demoClock.calm()');
 
-  await layTable({
-    hands: [['blue 5', 'yellow 9', 'red 7', 'red skip', 'green 4', 'wild_draw4', 'red reverse'], 7, 7, 7],
-    pile: ['red 4'],
-  });
-  await page.tick(5500);
-  await shoot('4-your-turn');
+  await layTable({ hands: [['rival_swap', 'mute', 'shield', 'mirror'], 5, 4, 6], pile: ['blue 2', 'red 9'], deckSize: 60 });
+  await page.tick(5500, 30);
+  await shoot('1-special-cards');
+  await page.resize(phone(TABLE_WIDTH));
 
-  // A tap on the +4, then a colour
-  await page.call('playCard', 'wild_draw4');
+  // Zarrar attacks with a +4, and I tap the real buttons: first Mirror, later Shield
+  await layTable({ hands: [['green 7', 'green skip', 'shield', 'mirror', 'green 2'], 5, 4, 3], pile: ['red 9', 'wild_draw4'], activeColor: 'green', deckSize: 50, turn: 3, attack });
   await page.tick(500);
-  await page.tap('[data-testid="color-picker-btn-green"]');
-  await page.tick(420);
-  await shoot('5-plus-four');
+  await page.tap('[aria-label="Use Mirror"]');
+  await page.tick(350);
+  await shoot('2-mirror');
+  await page.tick(4000, 30);
 
-  // An online match: Sara hits Ali with a tomato while I choose what to throw at him
-  await layTable({
-    hands: [['yellow 1', 'green 6', 'green 3', 'green skip', 'wild'], 5, 4, 6],
-    pile: ['red 2', 'red 9', 'blue 9', 'green 9'],
-    deckSize: 58,
-  });
-  await page.call('playOnline', 62);
-  await page.tick(1500);
-  await page.tap('text:Ali');
+  await layTable({ hands: [['blue 8', 'blue reverse', 'mirror', 'shield', 'blue 4'], 6, 5, 3], pile: ['yellow 6', 'wild_draw4'], activeColor: 'blue', deckSize: 46, turn: 3, attack });
+  await page.tick(500);
+  await page.tap('[aria-label="Use Shield"]');
+  await page.tick(350);
+  await shoot('4-shield');
+  await page.tick(4000, 30);
+
+  // I play Mute: the next one in line loses the turn. Drawn on a higher phone, because only the left part is shown
+  await page.resize(phone(TABLE_WIDTH, 480));
+  await layTable({ hands: [['green 7', 'green skip', 'mute', 'green 2', 'green 5'], 5, 3, 6], pile: ['blue 3', 'green 9'], deckSize: 42 });
+  await page.tick(1200, 30);
+  await page.call('playCard', 'mute');
+  await page.tick(500);
+  await page.tap('[data-testid="color-picker-btn-red"]');
+  await page.tick(420);
+  await shoot('5-mute', part(0, 112, 460));
+  await page.tick(600);
+  await page.resize(phone(TABLE_WIDTH));
+
+  // My own tomato on its way to Meerab
+  await layTable({ hands: [['green 7', 'green skip', 'shield', 'green 2'], 5, 4, 6], pile: ['blue 3', 'green 9'], deckSize: 38 });
+  await page.tick(1200, 30);
+  await showEmote(RIVALS[0], '\u{1F631}');
+  await page.tick(600);
+  await page.tap(`text:${RIVALS[0].name}`);
   await page.tick(300);
   await page.tap('[data-testid="throw-plus-button"]');
-  await page.tick(300);
-  await page.call('demo.receiveThrow', RIVALS[1].id, RIVALS[0].id, 'tomato');
-  await page.tick(900);
+  await page.tick(400);
+  await page.tap('[data-testid="throw-item-tomato"]');
+  await page.tick(260);
   await shoot('6-throw');
+  await page.call('demo.showEmotes', []);
   await page.tick(9000, 50);
 
-  // The full table, two cards left
-  await layTable({
-    hands: [['red 7', 'wild_draw4'], 5, 3, 6],
-    pile: ['green 9', 'green 2', 'red 2', 'red skip'],
-    deckSize: 41,
-  });
-  await page.call('playOnline', 95);
-  await page.tick(2500);
-  await page.call('demo.showEmotes', [
-    { id: 'demo', emoji: '\u{1F602}', senderId: RIVALS[1].id, senderName: RIVALS[1].name, senderAvatarId: RIVALS[1].avatarId, timestamp: 0 },
-  ]);
-  await page.tick(600);
-  await shoot('8-table');
+  // Zarrar played Swap: Muneeba's last card for all of Zarrar's, and the app calls RIVAL! for whoever gets one card
+  const mine = ['red 7', 'rival_swap'];
+  await layTable({ hands: [mine, 5, 1, 7], pile: ['green 2', 'blue 2'], deckSize: 34 });
+  await page.tick(2500, 30);
+  await showEmote(RIVALS[1], '\u{1F602}');
+  await page.tick(500);
+  await layTable({ hands: [mine, 5, 6, 1], pile: ['green 2', 'blue 2', 'rival_swap'], activeColor: 'red', deckSize: 34, caller: 3 });
+  await page.tick(420);
+  await shoot('3-table');
   await page.call('demo.showEmotes', []);
+  await page.tick(3000, 50);
 
   // The last card wins, and the app itself works out the rewards
+  // Under the caption only the window itself is shown, without half a name below it
+  const winHeight = height < HEIGHT ? 440 : (HEIGHT * TABLE_WIDTH) / WIDTH;
+  await page.resize(phone(TABLE_WIDTH, winHeight));
   await layTable({ hands: [['red 7'], 3, 2, 4], pile: ['red 2', 'red 5'], deckSize: 30 });
   await page.call('playOnline', 131);
   await page.tick(1500);
@@ -517,15 +567,7 @@ async function shootMatch(url, height, folder) {
   await page.tick(4500, 50);
   await page.tap('text:Continue');
   await page.tick(620);
-  await shoot('7-win');
-
-  // After an online match "Play Again" looks for a new table, and here the lobby is wide
-  await page.tick(2000, 50);
-  await page.tap('text:Play Again');
-  await page.tick(3000, 50);
-  await page.call('demo.setFoundPlayers', [{ name: ME.nickname }, RIVALS[1], RIVALS[0]]);
-  await page.tick(1200);
-  await shoot('3-lobby');
+  await shoot('7-win', part(0, (winHeight - (height * TABLE_WIDTH) / WIDTH) / 2, TABLE_WIDTH));
   return page.errors;
 }
 
@@ -533,29 +575,59 @@ async function shootMatch(url, height, folder) {
 
 const toUrl = (file, type) => `data:${type};base64,${fs.readFileSync(file).toString('base64')}`;
 
-/** Puts the parts of one set together: two upright screens on the comic page, and the caption bar. */
+/** The window's picture of Swap has blue squares in its corners. These are the white arrows it has in a match. */
+const SWAP_CORNERS = '<i>&#984289;</i><i>&#984289;</i>';
+
+/** Puts the parts of one set together: the big cards, the three upright screens on the comic page, and the caption. */
 async function assemble(folder, out, hasCaptions) {
   const page = await openPage({ width: WIDTH, height: HEIGHT, scale: 1 });
   const image = (name) => toUrl(path.join(folder, `${name}.png`), 'image/png');
-  const uprightScreens = { '1-home': ['home'], '2-choose': ['online', 'bots'] };
+  // The pictures of the app's own Special Cards window
+  const cards = ['swap', 'mute', 'shield', 'mirror'].map((name) => toUrl(path.join(PROJECT, 'card-previews', `card-${name}.png`), 'image/png'));
+  const extras = {
+    '1-special-cards': `<div class="fan">${cards.map((card, index) => `<div class="card"><img src="${card}">${index === 0 ? SWAP_CORNERS : ''}</div>`).join('')}</div>`,
+    '8-modes': ['home', 'online', 'bots'].map((name) => `<img class="upright" src="${image(name)}">`).join(''),
+  };
+  const icons = toUrl(
+    path.join(PROJECT, 'node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialCommunityIcons.ttf'),
+    'font/ttf'
+  );
   const font = toUrl(path.join(PROJECT, 'node_modules/@expo-google-fonts/lilita-one/400Regular/LilitaOne_400Regular.ttf'), 'font/ttf');
   fs.mkdirSync(out, { recursive: true });
-  for (const { file, caption } of SHOTS) {
-    const screens = uprightScreens[file];
+  for (const name of fs.readdirSync(out)) if (/^\d-[a-z0-9-]+\.png$/.test(name)) fs.rmSync(path.join(out, name));
+  for (const { file, caption, line } of SHOTS) {
     await page.show(`<!doctype html><style>
       @font-face { font-family: Lilita; src: url(${font}); }
+      @font-face { font-family: Icons; src: url(${icons}); }
       * { margin: 0; box-sizing: border-box; }
       body { width: ${WIDTH}px; height: ${HEIGHT}px; display: flex; flex-direction: column; overflow: hidden; }
-      .bar { height: ${BAR_HEIGHT}px; flex: none; background: #14234B; border-bottom: 8px solid #FFC629; color: #FFF8ED;
-        font: 64px/112px Lilita; text-align: center; letter-spacing: 1px; }
-      .app { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 120px; background-size: 100% 100%; }
-      .upright { height: 100%; box-shadow: 0 0 44px rgba(20, 35, 75, .45); }
+      .bar { position: relative; z-index: 1; height: ${BAR_HEIGHT}px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse 46% 130% at 50% 50%, rgba(255, 255, 255, .28), transparent), linear-gradient(100deg, #5B21B6, #C026D3 48%, #F97316);
+        border-bottom: 9px solid #FFC629; box-shadow: 0 0 46px 6px rgba(255, 198, 41, .75); }
+      .bar span { white-space: nowrap; font-family: Lilita; color: #fff; -webkit-text-stroke: 18px #1B1140; paint-order: stroke fill; letter-spacing: 2px; }
+      .bar .big { font-size: ${line ? 104 : 122}px; line-height: ${line ? 100 : 130}px; }
+      .bar .small { font-size: 62px; line-height: 64px; -webkit-text-stroke-width: 12px; color: #FFE45C; }
+      .bar b { font-weight: 400; color: #FFE45C; }
+      .app { position: relative; flex: 1; min-height: 0; display: flex; justify-content: space-evenly; background-size: 100% auto; }
+      .upright { height: 100%; box-shadow: 0 0 44px rgba(20, 35, 75, .5); }
+      .fan { position: absolute; left: 0; right: 0; top: ${hasCaptions ? 208 : 286}px; display: flex; justify-content: center; }
+      .fan::before { content: ''; position: absolute; inset: -60px 260px; background: radial-gradient(closest-side, rgba(255, 214, 92, .95), rgba(255, 140, 50, .5) 55%, transparent); }
+      .card { --dot: ${(hasCaptions ? 440 : 490) / 580}px; position: relative; height: calc(580 * var(--dot)); margin: 0 ${hasCaptions ? -4 : -10}px; filter: drop-shadow(0 12px 16px rgba(20, 15, 50, .6)); }
+      .card img { display: block; height: 100%; }
+      .card i { position: absolute; width: calc(65 * var(--dot)); height: calc(65 * var(--dot)); background: #1E293B; color: #fff;
+        font: normal calc(58 * var(--dot))/calc(65 * var(--dot)) Icons; text-align: center; }
+      .card i:nth-of-type(1) { left: calc(63 * var(--dot)); top: calc(55 * var(--dot)); }
+      .card i:nth-of-type(2) { left: calc(292 * var(--dot)); top: calc(460 * var(--dot)); transform: rotate(180deg); }
+      .card:nth-child(1) { transform: rotate(-7deg) translateY(14px); }
+      .card:nth-child(2) { transform: rotate(-2deg) translateY(-4px); }
+      .card:nth-child(3) { transform: rotate(2deg) translateY(-4px); }
+      .card:nth-child(4) { transform: rotate(7deg) translateY(14px); }
     </style>
-    ${hasCaptions ? `<div class="bar">${caption}</div>` : ''}
-    <div class="app" style="background-image: url(${image(screens ? 'page' : file)})">
-      ${(screens ?? []).map((name) => `<img class="upright" src="${image(name)}">`).join('')}
-    </div>`);
-    await wait(150);
+    ${hasCaptions ? `<div class="bar"><span class="big">${caption.replace(/\*(.+?)\*/g, '<b>$1</b>')}</span>${line ? `<span class="small">${line}</span>` : ''}</div>` : ''}
+    <div class="app" style="background-image: url(${image(file === '8-modes' ? 'page' : file)})">${extras[file] ?? ''}</div>`);
+    await wait(200);
+    const widest = await page.run(`document.fonts.ready.then(() => Math.max(0, ...[...document.querySelectorAll('.bar span')].map((text) => text.getBoundingClientRect().width)))`);
+    if (widest > WIDTH - 80) throw new Error(`The caption of ${file} is too long: ${Math.round(widest)} pixels`);
     await page.shoot(path.join(out, `${file}.png`));
   }
 }
@@ -570,7 +642,7 @@ async function main() {
   const server = await startServer(path.resolve(web));
   const url = `http://127.0.0.1:${server.address().port}/`;
   try {
-    for (const set of ['plain', 'captioned']) {
+    for (const set of option('--set')?.split(',') ?? ['plain', 'captioned']) {
       const hasCaptions = set === 'captioned';
       const parts = path.join(WORK, set);
       fs.mkdirSync(parts, { recursive: true });
@@ -578,7 +650,7 @@ async function main() {
       const errors = (await Promise.all([shootHome(url, height, parts), shootMatch(url, height, parts)])).flat();
       if (errors.length > 0) throw new Error(`The app reported errors:\n${errors.join('\n')}`);
       await assemble(parts, path.join(OUT, set), hasCaptions);
-      chromes.forEach((chrome) => chrome.kill());
+      chromes.splice(0).forEach((chrome) => chrome.kill());
       console.log(`${set}: ${SHOTS.length} pictures in ${path.join(OUT, set)}`);
     }
   } finally {

@@ -18,6 +18,7 @@ import {
   getThrowGroup,
   getTopTrayBox,
   getTrayLayout,
+  getTrayScroll,
   NO_TRAY_ROOM,
   TrayTapGuard,
   type SeatPlace,
@@ -30,6 +31,9 @@ import { THROWABLE_ART } from './throwableArt';
 import { ArcadePressable } from './ui/ArcadePressable';
 
 const INK_NAVY = '#0F1142';
+/** Larger than the arrow you see, but every slot keeps more than half of itself for throwing. */
+const ARROW_TAP_WIDTH = 52;
+const ARROW_TAP_HEIGHT = 24;
 
 function useCanThrowAt(store: ThrowStore, playerId: string): boolean {
   const getSnapshot = useCallback(() => store.canThrowAt(playerId), [store, playerId]);
@@ -113,7 +117,12 @@ export const ThrowSeatPressable: React.FC<{
   );
 };
 
-/** A square of 2 by 2 slots. Arrows show where there is more to scroll to. */
+/**
+ * A square of 2 by 2 slots. Arrows show where there is more: scroll there, or tap the arrow.
+ *
+ * What you see of an arrow stays in place and takes no touches. Its tap area lies in the scrolling part, because
+ * a finger that starts there may also want to scroll. It covers the slots below, so a tap on an arrow never throws.
+ */
 const ItemTray: React.FC<{
   store: ThrowStore;
   playerId: string;
@@ -126,6 +135,39 @@ const ItemTray: React.FC<{
   const [isAtStart, setIsAtStart] = useState(true);
   const [isAtEnd, setIsAtEnd] = useState(false);
   const canScroll = THROW_ITEMS.length > THROW_TRAY.perSide ** 2 || height < width;
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const offsetRef = useRef(0);
+  /** Where a tap on an arrow is taking the tray. A second quick tap goes on from there. */
+  const targetRef = useRef<number | null>(null);
+  const [row, setRow] = useState(0);
+  const [pressedArrow, setPressedArrow] = useState<'up' | 'down' | null>(null);
+  const scroll = getTrayScroll(THROW_ITEMS.length, height);
+  // The tray stops at whole rows, or at its end
+  const restingAt = Math.min(row * (cell + THROW_TRAY.gap), scroll.end);
+  const shownHeight = height - (THROW_TRAY.padding + THROW_TRAY.border) * 2;
+  // In a low tray both arrows lie on the same row
+  const arrowHeight = Math.min(ARROW_TAP_HEIGHT, shownHeight * 0.4);
+
+  const renderArrowTapArea = (direction: 'up' | 'down') => (
+    <Pressable
+      onPressIn={() => setPressedArrow(direction)}
+      onPressOut={() => setPressedArrow(null)}
+      onPress={() => {
+        void hapticsService.cardSelection();
+        store.keepMenuOpen();
+        const y = scroll.next(targetRef.current ?? offsetRef.current, direction);
+        targetRef.current = y;
+        scrollRef.current?.scrollTo({ y, animated: true });
+      }}
+      style={[
+        styles.arrowTapArea,
+        { height: arrowHeight, top: direction === 'up' ? restingAt : restingAt + shownHeight - arrowHeight },
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={direction === 'up' ? 'Show the items before' : 'Show more items'}
+      testID={`throw-scroll-${direction}`}
+    />
+  );
   return (
     <View
       style={[styles.tray, { width, height }]}
@@ -137,6 +179,7 @@ const ItemTray: React.FC<{
       }}
     >
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.trayItems}
         showsVerticalScrollIndicator={false}
         scrollEnabled={canScroll}
@@ -145,12 +188,22 @@ const ItemTray: React.FC<{
         onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
           guard.scrolled(Date.now());
           store.keepMenuOpen();
+          offsetRef.current = contentOffset.y;
+          setRow(Math.round(contentOffset.y / (cell + THROW_TRAY.gap)));
           setIsAtStart(contentOffset.y < cell / 2);
           setIsAtEnd(contentOffset.y + layoutMeasurement.height >= contentSize.height - cell / 2);
         }}
         scrollEventThrottle={50}
+        // A finger takes over from an arrow
+        onScrollBeginDrag={() => {
+          targetRef.current = null;
+        }}
         // The very end of a glide, which the throttle may swallow
-        onMomentumScrollEnd={() => guard.scrolled(Date.now())}
+        onMomentumScrollEnd={({ nativeEvent: { contentOffset } }) => {
+          guard.scrolled(Date.now());
+          targetRef.current = null;
+          offsetRef.current = contentOffset.y;
+        }}
       >
         {THROW_ITEMS.map(({ id, name }) => {
           const isLeft = store.hasItemLeft(id, playerId);
@@ -183,15 +236,23 @@ const ItemTray: React.FC<{
             </ArcadePressable>
           );
         })}
+        {canScroll && !isAtStart && renderArrowTapArea('up')}
+        {canScroll && !isAtEnd && renderArrowTapArea('down')}
       </ScrollView>
       {canScroll && !isAtStart && (
-        <View pointerEvents="none" style={[styles.scrollHint, styles.scrollHintTop]} testID="throw-scroll-up">
-          <Ionicons name="chevron-up" size={12} color="#FACC15" />
+        <View
+          pointerEvents="none"
+          style={[styles.scrollHint, styles.scrollHintTop, pressedArrow === 'up' && styles.scrollHintPressed]}
+        >
+          <Ionicons name="chevron-up" size={14} color={pressedArrow === 'up' ? INK_NAVY : '#FACC15'} />
         </View>
       )}
       {canScroll && !isAtEnd && (
-        <View pointerEvents="none" style={[styles.scrollHint, styles.scrollHintBottom]} testID="throw-scroll-down">
-          <Ionicons name="chevron-down" size={12} color="#FACC15" />
+        <View
+          pointerEvents="none"
+          style={[styles.scrollHint, styles.scrollHintBottom, pressedArrow === 'down' && styles.scrollHintPressed]}
+        >
+          <Ionicons name="chevron-down" size={14} color={pressedArrow === 'down' ? INK_NAVY : '#FACC15'} />
         </View>
       )}
     </View>
@@ -366,12 +427,20 @@ const styles = StyleSheet.create({
   scrollHint: {
     position: 'absolute',
     alignSelf: 'center',
-    width: 24,
-    height: 14,
-    borderRadius: 7,
+    width: 30,
+    height: 15,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: INK_NAVY,
+  },
+  scrollHintPressed: {
+    backgroundColor: '#FACC15',
+  },
+  arrowTapArea: {
+    position: 'absolute',
+    left: (THROW_TRAY.cell * THROW_TRAY.perSide + THROW_TRAY.gap - ARROW_TAP_WIDTH) / 2,
+    width: ARROW_TAP_WIDTH,
   },
   scrollHintTop: {
     top: 1,

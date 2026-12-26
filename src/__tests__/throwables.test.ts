@@ -41,6 +41,7 @@ import {
   getThrowItem,
   getTopTrayBox,
   getTrayLayout,
+  getTrayScroll,
   parseThrowMessage,
   pickBotReply,
   ThrowStore,
@@ -770,6 +771,38 @@ describe('Table throwables', () => {
     assert.match(tray, /if \(guard\.mayThrow\(Date\.now\(\)\)\) store\.throwAt/);
     assert.equal(tray.match(/store\.throwAt\(/g)?.length, 1, 'no way around it');
     assert.match(tray, /canScroll && !isAtStart &&[\s\S]*?chevron-up[\s\S]*?canScroll && !isAtEnd &&[\s\S]*?chevron-down/);
+  });
+
+  test('a tap on an arrow shows the next items, and every item can be reached that way', () => {
+    const full = getTrayScroll(8, 97);
+    assert.equal(full.end, 92);
+    assert.equal(full.next(0, 'down'), 92, 'two new rows');
+    assert.equal(full.next(92, 'up'), 0);
+    // A quick second tap goes on from where the first one is heading
+    const long = getTrayScroll(12, 97);
+    assert.equal(long.next(long.next(0, 'down'), 'down'), 184);
+
+    for (const count of [5, 6, THROW_ITEMS.length, 13]) {
+      for (const height of [51, 60, 75, 97]) {
+        const { end, next } = getTrayScroll(count, height);
+        const rows = Math.ceil(count / 2);
+        const seen = new Set<number>();
+        let y = 0;
+        for (let taps = 0; taps <= rows; taps++) {
+          for (let row = 0; row < rows; row++) {
+            if (row * 46 >= y - 0.5 && row * 46 + 44 <= y + height - 7 + 0.5) seen.add(row);
+          }
+          y = next(y, 'down');
+        }
+        assert.equal(y, end, 'ends at the last row');
+        assert.equal(seen.size, rows, `${count} items, ${height} high`);
+        for (let taps = 0; taps <= rows; taps++) y = next(y, 'up');
+        assert.equal(y, 0);
+      }
+    }
+    const tray = read('src/components/AvatarThrowTarget.tsx');
+    // Inside the scrolling part, so that a finger that starts on an arrow can still scroll
+    assert.match(tray, /renderArrowTapArea\('up'\)\}[\s\S]*?renderArrowTapArea\('down'\)\}\s+<\/ScrollView>/);
   });
 
   test('tray slots are always 44 large; with too little height the tray gets lower and scrolls', () => {

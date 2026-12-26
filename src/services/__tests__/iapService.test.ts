@@ -615,7 +615,7 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
       (appJson.expo?.android?.permissions || []).includes('com.android.vending.BILLING'),
       'com.android.vending.BILLING must remain in app.json android permissions'
     );
-    assert.strictEqual(appJson.expo?.android?.versionCode, 9);
+    assert.strictEqual(appJson.expo?.android?.versionCode, 10);
 
     const envExample = fs.readFileSync(path.resolve(process.cwd(), '.env.example'), 'utf8');
     assert.strictEqual(envExample.includes(legacyKey), false);

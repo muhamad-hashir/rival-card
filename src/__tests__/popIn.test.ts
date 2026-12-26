@@ -46,7 +46,9 @@ describe('Popups open with a small bounce', () => {
     for (const name of names) {
       const modal = read(`src/components/${name}.tsx`);
       assert.equal(modal.split('<PopInView').length - 1, 1, name);
-      assert.match(modal, /<\/PopInView>\s*<\/View>\s*<\/Modal>/, name);
+      // The share window of the winner lies over the card, so it is the only thing that may follow it
+      const card = modal.replace(/\{isSharingWin && winPicture && \(\s*<ShareWinOverlay [^\n]*\/>\s*\)\}/, '');
+      assert.match(card, /<\/PopInView>\s*<\/View>\s*<\/Modal>/, name);
       assert.ok(modal.includes('animationType="fade"'), name);
       assert.ok(!modal.includes('animationType="slide"'), name);
     }

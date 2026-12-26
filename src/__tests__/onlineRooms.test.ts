@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { MultiplayerService, toLocalClock } from '../services/multiplayerService';
+import { getActiveMatchSession, MultiplayerService, toLocalClock } from '../services/multiplayerService';
 import type { MultiplayerCallbacks } from '../services/multiplayerService';
 import { createGame } from '../gameEngine';
 import type { GameState } from '../types';
@@ -12,6 +12,7 @@ import {
   STAND_IN_STEP_MS,
   getStandInRank,
 } from '../utils/onlineDisconnectEngine';
+import { waitForRunningMatch } from '../utils/rejoinMatch';
 import { FakeRealtime } from './helpers/fakeRealtime';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -139,6 +140,67 @@ describe('Private room', () => {
   });
 });
 
+describe('A match that starts just after a lost connection', () => {
+  const dropLine = async (phone: Phone) => {
+    (phone.service as any).channel.close();
+    // One second until the next try
+    await wait(1100);
+    assert.equal(phone.service.getConnectionStatus(), 'connected');
+    assert.equal(phone.service.getIsReconnecting(), true, 'still asking for the table');
+  };
+  const playBothWays = async (all: Phone[]) => {
+    for (let turn = 1; turn <= 6; turn++) {
+      await all[turn % all.length].play(turn);
+      await wait(15);
+      all.forEach((phone) => assert.equal(phone.table!.turnCount, turn, `${phone.id}, turn ${turn}`));
+    }
+    all.forEach((phone) => {
+      assert.equal(phone.service.getIsReconnecting(), false);
+      assert.equal(phone.service.hasUnconfirmedMove(), false);
+    });
+  };
+
+  test('the host was in another app to share the code, and starts as soon as the friend is there', async () => {
+    const [host] = await openRoom(['h']);
+    await dropLine(host);
+    const guest = new Phone('b');
+    await guest.service.joinRoom('1234', info('b'));
+    await wait(25);
+    assert.deepEqual(host.seats, ['h', 'b']);
+    host.table = deal(['h', 'b']);
+    assert.equal(await host.service.startGame(host.table), true);
+    await wait(20);
+    await playBothWays([host, guest]);
+  });
+
+  for (const who of [['b'], ['h', 'b'], ['b', 'c', 'd']]) {
+    test(`the line of ${who.join(', ')} was lost in the room`, async () => {
+      const all = await openRoom(who.length === 3 ? ['h', 'b', 'c', 'd'] : ['h', 'b']);
+      await Promise.all(all.filter(({ id }) => who.includes(id)).map(dropLine));
+      all[0].table = deal(all.map(({ id }) => id));
+      assert.equal(await all[0].service.startGame(all[0].table), true);
+      await wait(20);
+      await playBothWays(all);
+    });
+  }
+
+  test('a failed try to connect again is followed by the next one', async () => {
+    const [host] = await openRoom(['h']);
+    const { service } = host as any;
+    const { setupChannel } = service;
+    let tries = 0;
+    service.setupChannel = (...args: unknown[]) => {
+      tries += 1;
+      if (tries === 1) throw new Error('no line');
+      return setupChannel.apply(service, args);
+    };
+    service.channel.close();
+    await wait(3200);
+    assert.equal(tries, 2);
+    assert.equal(service.getConnectionStatus(), 'connected');
+  });
+});
+
 describe('Moves of an online match', () => {
   test('two moves at the same moment end with the same table on all phones', async () => {
     const all = await startMatch(['h', 'b', 'c', 'd']);
@@ -226,6 +288,81 @@ describe('Moves of an online match', () => {
     assert.equal(b.table!.turnCount, 1);
     assert.deepEqual(b.left, []);
     assert.deepEqual(b.seats, ['b']);
+  });
+});
+
+describe('Rejoining after the app was closed', () => {
+  const times = { askAgainMs: 40, nobodyThereMs: 150, giveUpMs: 400 };
+  const closeApp = async (phone: Phone) => {
+    const { channel } = phone.service as any;
+    live.channels = live.channels.filter((x) => x !== channel);
+    channel.leave();
+    await wait(20);
+  };
+  const rejoin = async (id: string) => {
+    const phone = new Phone(id);
+    assert.equal(await phone.service.joinRoom('1234', info(id), { isMatchRunning: true }), true);
+    const result = new Promise<GameState | string>((resolve) =>
+      waitForRunningMatch(phone.service, id, resolve, resolve, times)
+    );
+    return { phone, result };
+  };
+
+  test('the table is asked for again when the first question gets no answer', async () => {
+    const [host, guest] = await startMatch(['h', 'b']);
+    await host.play(2);
+    await closeApp(guest);
+    (host.service as any).isReconnecting = true;
+    const { result } = await rejoin('b');
+    await wait(100);
+    (host.service as any).isReconnecting = false;
+    assert.equal(((await result) as GameState).turnCount, 2);
+  });
+
+  test('a try that fails does not end the match of the others, and can be repeated', async () => {
+    const [host, guest] = await startMatch(['h', 'b']);
+    await host.play(2);
+    await closeApp(guest);
+    (host.service as any).isReconnecting = true;
+    const first = await rejoin('b');
+    assert.equal(await first.result, 'unreachable');
+    await first.phone.service.leaveRoom({ isComingBack: true });
+    await wait(20);
+    assert.deepEqual(host.left, [], 'nobody is told that the player left');
+    assert.equal((await getActiveMatchSession())?.roomId, '1234', 'Rejoin Match is still offered');
+
+    (host.service as any).isReconnecting = false;
+    const second = await rejoin('b');
+    assert.equal(((await second.result) as GameState).turnCount, 2);
+  });
+
+  test('without any connection the match is not called ended', async () => {
+    live.isOffline = true;
+    assert.equal(await (await rejoin('b')).result, 'unreachable');
+  });
+
+  test('the next match of the series starts while a player is coming back', async () => {
+    const [host, guest] = await startMatch(['h', 'b']);
+    await host.play(2, { isGameOver: true });
+    await closeApp(guest);
+    (host.service as any).isReconnecting = true;
+    const { result } = await rejoin('b');
+    await wait(20);
+    (host.service as any).isReconnecting = false;
+    await host.service.broadcastSeriesNextMatch({ ...host.table!, turnCount: 1, isGameOver: false }, false);
+    assert.equal(((await result) as GameState).isGameOver, false);
+  });
+
+  test('the room is remembered between two matches of a series, and forgotten when the series is over', () => {
+    const screen = fs.readFileSync('src/screens/GameScreen.tsx', 'utf8');
+    const start = screen.indexOf('const hasRecordedResultRef');
+    const effect = screen.slice(start, screen.indexOf('// 3-second Final Card Reveal', start));
+    assert.match(effect, /isOnlineRoom && !matchAdContext\.isSeriesComplete && onlineRoomCode\) \{\s+saveActiveMatchSession/);
+    assert.equal(effect.split('clearActiveMatchSession()').length - 1, 2, 'after the last match, and when it ends early');
+  });
+
+  test('a match that nobody plays any more has ended', async () => {
+    assert.equal(await (await rejoin('b')).result, 'ended');
   });
 });
 

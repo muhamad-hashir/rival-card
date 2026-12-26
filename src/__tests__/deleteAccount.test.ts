@@ -222,8 +222,8 @@ describe('Delete account', () => {
 
   test('the version shown in Settings has the same fallback as app.json', () => {
     const { version, android } = JSON.parse(fs.readFileSync('app.json', 'utf8')).expo;
-    assert.strictEqual(version, '1.3.0');
-    assert.strictEqual(android.versionCode, 9);
+    assert.strictEqual(version, '1.3.1');
+    assert.strictEqual(android.versionCode, 10);
     assert.ok(fs.readFileSync('src/components/SettingsModal.tsx', 'utf8').includes(`return '${version}';`));
   });
 });

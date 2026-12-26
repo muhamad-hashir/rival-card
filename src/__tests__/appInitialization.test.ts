@@ -163,6 +163,12 @@ describe('App Initialization & Crash Protections', () => {
     assert.ok(fs.existsSync(path.join(process.cwd(), image)), image);
     assert.equal(imageWidth, 288);
     assert.equal(android ?? dark, undefined, 'the same on every phone');
+    // Each in its final size. Expo makes edges rough when it has to resize a picture
+    const sizes = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+    for (const [name, multiplier] of Object.entries(sizes)) {
+      const png = fs.readFileSync(path.join(process.cwd(), plugins[splashIndex][1][name]));
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [imageWidth * multiplier, imageWidth * multiplier], name);
+    }
     assert.ok(read('src/components/ComicBackdrop.tsx').includes(`CREAM_BG = '${backgroundColor}'`));
 
     // Listed first, so that it changes the theme last

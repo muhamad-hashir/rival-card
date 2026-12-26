@@ -94,6 +94,9 @@ const IS_HEADLESS_TEST_ENV =
     Boolean(process.execArgv?.some((arg) => arg.includes('test'))) ||
     Boolean(process.argv?.some((arg) => arg.includes('--test'))));
 
+/** A phone that lost its connection notices it after two of these at the latest. A turn takes 15 seconds. */
+const HEARTBEAT_MS = 10_000;
+
 let supabaseClient: SupabaseClient;
 try {
   supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -104,6 +107,7 @@ try {
       detectSessionInUrl: false,
     },
     realtime: {
+      heartbeatIntervalMs: HEARTBEAT_MS,
       params: {
         eventsPerSecond: 10,
       },

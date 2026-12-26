@@ -632,6 +632,9 @@ export class MultiplayerService {
 
   private resetMatch(): void {
     this.stopSync();
+    // A match can start while this phone still asks for the table, for example just after the host was in another
+    // app to share the code. Nothing would end the reconnecting then, and no move would ever be sent.
+    this.isReconnecting = false;
     this.matchCount += 1;
     this.confirmedRevision = 0;
     this.keepsSeatUntil = 0;
@@ -839,7 +842,8 @@ export class MultiplayerService {
     // 3. Game Started by Host
     this.channel.on('broadcast', { event: 'game_start' }, ({ payload }) => {
       const initialState = payload?.initialState as GameState;
-      if (initialState) {
+      // On a connection that is being replaced: the new one asks for the table
+      if (initialState && this.channel === channel) {
         this.resetMatch();
         this.callbacks.onGameStarted?.(this.takeState(initialState, payload));
       }
@@ -1079,7 +1083,7 @@ export class MultiplayerService {
       this.setupChannel(this.currentRoomCode, this.myPlayer.isHost);
     } catch (err) {
       console.warn('Reconnection attempt failed:', err);
-      this.triggerReconnect();
+      this.triggerReconnect(true);
     }
   }
 
@@ -1315,8 +1319,9 @@ export class MultiplayerService {
 
   /**
    * Leave the current room, clear cached session, and unsubscribe channel.
+   * `isComingBack`: a try to rejoin did not work. The others play on, and the player can try again.
    */
-  public async leaveRoom(): Promise<void> {
+  public async leaveRoom({ isComingBack = false }: { isComingBack?: boolean } = {}): Promise<void> {
     this.isExplicitlyLeaving = true;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -1341,14 +1346,14 @@ export class MultiplayerService {
     this.myPlayer = null;
     this.roomPlayers = [];
 
-    clearActiveMatchSession().catch(() => {});
+    if (!isComingBack) clearActiveMatchSession().catch(() => {});
 
-    if (leavingRoomCode && (remainingCountAfterLeave === 0 || departingPlayer?.isHost)) {
+    if (!isComingBack && leavingRoomCode && (remainingCountAfterLeave === 0 || departingPlayer?.isHost)) {
       deleteRoomRecord(leavingRoomCode).catch(() => {});
     }
 
     if (activeChannel) {
-      if (departingPlayer) {
+      if (departingPlayer && !isComingBack) {
         try {
           await activeChannel.send(
             {

@@ -888,7 +888,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         return;
       }
 
-      clearActiveMatchSession().catch(() => {});
+      // Between two matches of a room series a player whose app closes can still come back
+      if (matchAdContext.isOnlineRoom && !matchAdContext.isSeriesComplete && onlineRoomCode) {
+        saveActiveMatchSession(onlineRoomCode, myPlayer.id).catch(() => {});
+      } else {
+        clearActiveMatchSession().catch(() => {});
+      }
       // Online Rooms use series-end interstitials only (no 3-match counter, no recovery bot triggers,
       // no 3-loss suppression guard); Solo & Quick Match use existing pacing & loss-streak rules.
       if (matchAdContext.isOnlineRoom) {
@@ -962,6 +967,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       matchAdContext.isSeriesComplete &&
       !hasRecordedSeriesCompletionRef.current
     ) {
+      clearActiveMatchSession().catch(() => {});
       // Queue series-end interstitial if an Online Room series ended early after a round modal opened
       hasRecordedSeriesCompletionRef.current = true;
       const isWinner = gameState.winner ? gameState.winner.id === myPlayer.id : false;
@@ -992,6 +998,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     gameState.forfeitedByPlayerId,
     myPlayer.id,
     isOnlineMode,
+    onlineRoomCode,
     activeIsQuickMatch,
     isTutorial,
     gameState.gameMode,
