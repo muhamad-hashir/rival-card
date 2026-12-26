@@ -113,7 +113,8 @@ Dual-channel audio engine powered by `expo-audio` (`audioService` & `soundServic
 rival-card/
 ├── assets/                          # Cartoon icons, backgrounds, fonts & audio
 │   ├── home/                        # Redesigned Home hub artwork & icons
-│   ├── icons/                       # Card action icons
+│   ├── icons/                       # Card action icons (originals)
+│   │   └── card/                    # 256 px copies, the ones the game draws on cards
 │   ├── sounds/                      # Menu/match BGM & game-sounds SFX
 │   ├── card_back.png                # Card back graphic
 │   ├── icon.png                     # App icon (iOS, web, older Android)
@@ -202,6 +203,8 @@ npx expo export --no-bytecode
 ---
 
 ## 📦 Building for Android & Google Play (EAS Build)
+
+> **Before a production build:** paste the app's Google Play license key into `src/constants/playLicenseKey.ts` (Play Console → *Monetize with Play* → *Monetization setup* → *Licensing*). The game uses it to check that every purchase receipt was signed by Google Play. Without it the store stays closed and the production build stops with an error.
 
 `eas.json` defines both internal APK testing and Play Store `.aab` release profiles:
 

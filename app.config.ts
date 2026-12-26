@@ -1,9 +1,27 @@
+import { createPublicKey } from 'crypto';
+import { readFileSync } from 'fs';
+import path from 'path';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 const DEFAULT_ADMOB_ANDROID_TEST_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
 const DEFAULT_ADMOB_IOS_TEST_APP_ID = 'ca-app-pub-3940256099942544~1458002511';
 
-export default ({ config }: ConfigContext): ExpoConfig => {
+/** A store version without the Google Play key could not check purchases, so it must never be built. */
+function assertPlayLicenseKey(projectRoot: string): void {
+  const file = 'src/constants/playLicenseKey.ts';
+  const key = /PLAY_LICENSE_KEY: string = '([^']*)'/.exec(readFileSync(path.join(projectRoot, file), 'utf8'))?.[1];
+  try {
+    createPublicKey({ key: Buffer.from(key ?? '', 'base64'), format: 'der', type: 'spki' });
+  } catch {
+    throw new Error(
+      `The Google Play license key in ${file} is missing or wrong. Copy it from Play Console > Monetize with Play > Monetization setup > Licensing.`
+    );
+  }
+}
+
+export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
+  if (process.env.EAS_BUILD_PROFILE === 'production') assertPlayLicenseKey(projectRoot);
+
   const androidAppId =
     process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID?.trim() || DEFAULT_ADMOB_ANDROID_TEST_APP_ID;
   const iosAppId =

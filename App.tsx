@@ -17,7 +17,7 @@ import * as Font from 'expo-font';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { HomeScreen, SetupPreset } from './src/screens/HomeScreen';
 import { GameScreen } from './src/screens/GameScreen';
-import { LoadingScreen } from './src/screens/LoadingScreen';
+import { FULL_HAND_TIME, LoadingScreen } from './src/screens/LoadingScreen';
 import { FONT_ASSETS } from './src/styles/typography';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { supabase } from './src/services/supabase';
@@ -28,6 +28,7 @@ import { audioService } from './src/services/audioService';
 import { soundService } from './src/services/soundService';
 import { adService } from './src/services/adService';
 import { iapService } from './src/services/iapService';
+import { showCloudSaveNotices } from './src/services/cloudSaveNotice';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 let ExpoAudio: typeof import('expo-audio') | null = null;
@@ -54,6 +55,8 @@ try {
 
 function MainAppContent() {
   const [isReady, setIsReady] = useState(false);
+  const [hasShownLoadingScreen, setHasShownLoadingScreen] = useState(false);
+  const isLoading = !isReady || !hasShownLoadingScreen;
   const [loadProgress, setLoadProgress] = useState(15);
   const [statusText, setStatusText] = useState('Checking cards...');
 
@@ -123,11 +126,33 @@ function MainAppContent() {
     };
   }, []);
 
+  // 1c. Online save: the login is only refreshed while the app is open, and leaving the app is a good moment to save
+  useEffect(() => {
+    const cloudAppStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        supabase.auth.startAutoRefresh().catch(() => {});
+        playerProfileService.refreshFromCloudIfAuthenticated().catch(() => {});
+      } else if (nextState === 'background') {
+        supabase.auth.stopAutoRefresh().catch(() => {});
+        playerProfileService.flushCloudSave().catch(() => {});
+      }
+    });
+    return () => {
+      cloudAppStateSub.remove();
+    };
+  }, []);
+
+  // 1d. Tells the player when progress is not saved online, but never during a match
+  useEffect(() => {
+    if (isLoading || currentScreen !== 'home') return;
+    return showCloudSaveNotices();
+  }, [isLoading, currentScreen]);
+
   // Re-assert immersive navigation bar after SplashScreen dismissal and Portrait <-> Landscape screen switches
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     return scheduleImmersiveNavigationBar([0, 200, 600]);
-  }, [isReady, currentScreen]);
+  }, [isLoading, currentScreen]);
 
   // 2. Cold Start & In-App Deep Link Listener (Auth Callback / Magic Link)
   useEffect(() => {
@@ -183,26 +208,27 @@ function MainAppContent() {
 
   // 2. Supabase Auth State Change listener to sync profile and set isGuest: false
   useEffect(() => {
-    const { data: authListener } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') && session?.user) {
-          try {
-            await playerProfileService.migrateAndLinkGuestAccount(session.user);
-            await playerProfileService.getProfile(true);
-            iapService.syncUser(session.user.id).catch(() => {});
-          } catch (e) {
-            console.warn('[App] onAuthStateChange migrate error:', e);
-          }
+    const handleAuthChange = async (event: string, user?: { id: string; email?: string }) => {
+      try {
+        if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') && user) {
+          // The player may have signed out since then
+          const { data } = await supabase.auth.getSession();
+          if (data.session?.user.id !== user.id) return;
+          await playerProfileService.migrateAndLinkGuestAccount(user);
+          iapService.syncUser(user.id).catch(() => {});
         } else if (event === 'SIGNED_OUT') {
-          try {
-            await playerProfileService.getProfile(true);
-            iapService.syncUser(null).catch(() => {});
-          } catch (e) {
-            console.warn('[App] onAuthStateChange sign out error:', e);
-          }
+          // Also comes when the login has expired: this finds out, and the player is asked to sign in again
+          await playerProfileService.flushCloudSave();
+          iapService.syncUser(null).catch(() => {});
         }
+      } catch (e) {
+        console.warn('[App] onAuthStateChange error:', e);
       }
-    );
+    };
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      // Later and not awaited: the login library waits for this function, and saving waits for the login library
+      setTimeout(() => void handleAuthChange(event, session?.user), 0);
+    });
 
     return () => {
       authListener?.subscription?.unsubscribe?.();
@@ -285,15 +311,14 @@ function MainAppContent() {
               require('./assets/store/card_backs/in_match/crimson_flame.png'),
               require('./assets/store/card_backs/in_match/golden_rim.png'),
               require('./assets/store/card_backs/in_match/cyber_neon.png'),
-              require('./assets/icons/icon_skip.png'),
-              require('./assets/icons/icon_reverse.png'),
-              require('./assets/icons/icon_draw2.png'),
-              require('./assets/icons/icon_wild_color_change.png'),
-              require('./assets/icons/icon_wild_4.png'),
-              require('./assets/icons/icon_mute.png'),
-              require('./assets/icons/icon_swap.png'),
-              require('./assets/icons/icon_shield.png'),
-              require('./assets/icons/icon_mirror.png'),
+              require('./assets/icons/card/icon_skip.png'),
+              require('./assets/icons/card/icon_draw2.png'),
+              require('./assets/icons/card/icon_wild_color_change.png'),
+              require('./assets/icons/card/icon_wild_4.png'),
+              require('./assets/icons/card/icon_mute.png'),
+              require('./assets/icons/card/icon_swap.png'),
+              require('./assets/icons/card/icon_shield.png'),
+              require('./assets/icons/card/icon_mirror.png'),
               require('./assets/sounds/background.mp3'),
               require('./assets/sounds/match-background.mp3'),
               ...AVATAR_ASSET_LIST,
@@ -346,6 +371,9 @@ function MainAppContent() {
           console.warn('[RivalCard Boot] Audio engine initialization warning:', audioErr);
         }
 
+        // Save what is still waiting from the last time, also when the login has ended in the meantime
+        playerProfileService.startCloudSync().catch(() => {});
+
         // Preload Google AdMob SDK & initialize Google Play Billing (expo-iap) silently in background
         adService.initialize().catch(() => {});
         // then give back any paid avatar this profile is missing
@@ -362,13 +390,9 @@ function MainAppContent() {
       } catch (bootErr) {
         console.warn('[RivalCard Boot] Unhandled resource loading warning:', bootErr);
       } finally {
+        // The splash screen goes when the loading screen is complete, see handleLoadingScreenReady
         if (isMounted) {
           setIsReady(true);
-          try {
-            await SplashScreen.hideAsync().catch(() => {});
-          } catch {
-            // Gracefully ignore
-          }
         }
       }
     }
@@ -410,12 +434,15 @@ function MainAppContent() {
     setCurrentScreen('home');
   }, []);
 
+  // Every picture of the loading screen is drawn. It stays until all cards have been shown, so a fast start does
+  // not cut it off halfway. The game keeps loading in that time, so a slower start does not take longer.
   const handleLoadingScreenReady = useCallback(() => {
     SplashScreen.hideAsync().catch(() => {});
+    setTimeout(() => setHasShownLoadingScreen(true), FULL_HAND_TIME);
   }, []);
 
   // Guard condition: Show LoadingScreen with animated progress and status until ready
-  if (!isReady) {
+  if (isLoading) {
     return (
       <GestureHandlerRootView style={styles.root}>
         <StatusBar hidden={true} />
