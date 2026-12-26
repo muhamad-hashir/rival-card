@@ -107,7 +107,10 @@ import {
 } from '../services/playerProfileService';
 import {
   getQuickMatchBotThinkingDelayMs,
-  selectNextQuickMatchBot,
+  QUICK_MATCH_BOT_FILL,
+  QUICK_MATCH_PLAYERS,
+  pickQuickMatchBots,
+  toQuickMatchSeat,
 } from '../constants/quickMatchBots';
 import { getInMatchCardBackSource, shopService, ShopItem } from '../services/shopService';
 import { settingsService, UserSettings, DEFAULT_SETTINGS } from '../services/settingsService';
@@ -138,14 +141,16 @@ import {
   recordSeriesRoundResult,
 } from '../utils/seriesEngine';
 import {
-  ONLINE_BOT_TAKEOVER_DELAY_MS,
   activateBotTakeover,
   executeSafeBotFallbackTurn,
+  playOnlineBotTurn,
   handleOnlineTurnTimeout,
   isTwoPlayerOnlineMatch,
   reclaimHumanControl,
   resetMissedTurnsOnManualMove,
-  shouldClientDriveBotTakeoverTurn,
+  STAND_IN_STEP_MS,
+  getStandInRank,
+  getStandInTurnDelayMs,
 } from '../utils/onlineDisconnectEngine';
 import {
   BotEmoteEvent,
@@ -191,6 +196,21 @@ const CARD_BACK_IMAGE = require('../../assets/store/card_backs/classic_back.png'
 export type SetupPreset = 'vs_bot_2p' | 'vs_bot_3p' | 'vs_bot_4p' | 'pass_play_2p' | 'pass_play_3p';
 
 export { TURN_DURATION };
+
+/** After the countdown between two matches of a room, guests give the host this much time before they start it. */
+const SERIES_BACKUP_STEP_MS = 4_000;
+
+/**
+ * Plays for somebody else after a while, but not while the last move of this phone is still on its way: without a
+ * connection this phone would play on alone. Returns the clean-up.
+ */
+function startWhenConfirmed(play: () => void, delayMs: number): () => void {
+  let timer = setTimeout(function attempt() {
+    if (multiplayerService.hasUnconfirmedMove()) timer = setTimeout(attempt, 250);
+    else play();
+  }, delayMs);
+  return () => clearTimeout(timer);
+}
 
 const PRESETS: Record<
   SetupPreset,
@@ -330,6 +350,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   }, []);
   const [seriesNextCountdown, setSeriesNextCountdown] = useState<number | null>(null);
   const seriesNextTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const seriesBackupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isGameOverRef = useRef(gameState.isGameOver);
   isGameOverRef.current = gameState.isGameOver;
   const [isGameOverOverlayReady, setIsGameOverOverlayReady] = useState<boolean>(
@@ -379,6 +400,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   // Multiplayer Online & Modes states
   const [isLobbyModalOpen, setIsLobbyModalOpen] = useState(false);
+  const [isSearchingAgain, setIsSearchingAgain] = useState(false);
   const [isModesModalOpen, setIsModesModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
@@ -735,6 +757,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     ? gameState.players[(myPlayerIndex + 2) % 3]
     : null;
 
+  const hostId = gameState.seriesState?.hostPlayerId ?? (isOnlineMode ? multiplayerService.getHostId() : null);
   const isMyTurn = isOnlineMode
     ? isOnlineLocalPlayerTurn(gameState, resolvedOnlineUserId)
     : currentPlayer.id === myPlayer.id;
@@ -914,7 +937,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       // Rewards Balance according to game mode:
       // - Pass & Play & Custom Private Rooms: Completely disabled (0 XP, 0 Coins)
       // - Solo Bot Match (Play vs CPU): Standard bot rewards
-      // - Quick Match (against real players, undercover bots, or 3 signature bots): 100% online_ranked rewards
+      // - Quick Match (against real players or the bots on free seats): 100% online_ranked rewards
       const matchType = resolveMatchRewardType({
         gameMode: gameState.gameMode,
         isQuickMatch: activeIsQuickMatch,
@@ -1501,6 +1524,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [turnTimeRemaining, setTurnTimeRemaining] = useState<number>(TURN_DURATION);
   const turnTimerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const hasExecutedTimeoutRef = useRef<boolean>(false);
+  /** The seconds shown are still those of the player before: they must not end this turn. */
+  const isTurnTimeOldRef = useRef<boolean>(false);
   const defenseOpenedRef = useRef<{ eventId: string; startedAt: number } | null>(null);
   const defenseCarryoverSecondsRef = useRef<number | null>(null);
 
@@ -1536,7 +1561,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     hasExecutedTimeoutRef.current = false;
     const carryover = defenseCarryoverSecondsRef.current;
     defenseCarryoverSecondsRef.current = null;
-    setTurnTimeRemaining(carryover ?? TURN_DURATION);
+    const seconds = carryover ?? TURN_DURATION;
+    isTurnTimeOldRef.current = seconds > 0;
+    setTurnTimeRemaining(seconds);
   }, [gameState.currentTurnIndex, gameState.turnCount, gameState.gameMode, isDealing]);
 
   // Turn Countdown Interval (ticks every 1s when unpaused)
@@ -1583,20 +1610,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     if (!timedOutPlayer) return;
 
     if (isOnlineMode) {
-      const isLocalTimedOut = Boolean(resolvedOnlineUserId && timedOutPlayer.id === resolvedOnlineUserId);
-      const isHostClient = Boolean(multiplayerService.getMyPlayer()?.isHost);
-      const fallbackDriver =
-        gameState.players.find((p) => !p.isBot && !p.isBotControlled && !p.isDisconnected) ??
-        gameState.players.find((p) => !p.isBot && !p.isBotControlled);
-      const isElectedRemoteDriver =
-        isTwoPlayerOnlineMatch(gameState) ||
-        isHostClient ||
-        fallbackDriver?.id === resolvedOnlineUserId;
-
-      if (!isLocalTimedOut && !isElectedRemoteDriver) {
-        return;
-      }
-
       const result = handleOnlineTurnTimeout(gameState, timedOutPlayer.id);
       if (result.outcome === 'noop') return;
 
@@ -1665,7 +1678,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   // Watch for Turn Timeout trigger at 0s (immediate for local turn; 850ms grace for remote online turns)
   useEffect(() => {
+    if (turnTimeRemaining !== 0) isTurnTimeOldRef.current = false;
     if (
+      isTurnTimeOldRef.current ||
       turnTimeRemaining !== 0 ||
       hasExecutedTimeoutRef.current ||
       isTimerPaused ||
@@ -1679,13 +1694,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       isOnlineMode && Boolean(activeTurnPlayer && activeTurnPlayer.id !== resolvedOnlineUserId);
 
     if (isRemoteOnlineTurn) {
-      const remoteGraceTimer = setTimeout(() => {
+      const rank = getStandInRank(gameState, resolvedOnlineUserId, hostId, activeTurnPlayer.id);
+      if (rank < 0) return;
+      return startWhenConfirmed(() => {
         if (!hasExecutedTimeoutRef.current && !isTimerPaused) {
           hasExecutedTimeoutRef.current = true;
           handleTimeoutFallback();
         }
-      }, 850);
-      return () => clearTimeout(remoteGraceTimer);
+      }, 850 + rank * STAND_IN_STEP_MS);
     }
 
     hasExecutedTimeoutRef.current = true;
@@ -1693,13 +1709,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   }, [
     turnTimeRemaining,
     isTimerPaused,
-    gameState.pendingDefense,
+    gameState,
     isOnlineMode,
-    gameState.players,
-    gameState.currentTurnIndex,
+    hostId,
     resolvedOnlineUserId,
     handleTimeoutFallback,
   ]);
+
+  // The turn clock stands still while a wild card waits for its color. If that player is gone, the others go on.
+  useEffect(() => {
+    if (!isOnlineMode || !gameState.pendingColorChoice || gameState.isGameOver || isDealing || isReconnecting) return;
+    const chooser = gameState.players[gameState.currentTurnIndex];
+    const rank = getStandInRank(gameState, resolvedOnlineUserId, hostId, chooser?.id);
+    // The driver below plays for somebody who is known to be away
+    if (!chooser || chooser.isBotControlled || (rank < 0 && chooser.id !== resolvedOnlineUserId)) return;
+    return startWhenConfirmed(
+      handleTimeoutFallback,
+      TURN_DURATION * 1000 + (rank < 0 ? 0 : 850 + rank * STAND_IN_STEP_MS)
+    );
+  }, [gameState, isOnlineMode, isDealing, isReconnecting, hostId, resolvedOnlineUserId, handleTimeoutFallback]);
 
   // Browser testing hooks for turn timer and AFK verification
   useEffect(() => {
@@ -1861,6 +1889,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     if (!isTutorial && gameState.isGameOver) {
       await adService.showPendingPostMatchInterstitialIfDue().catch(() => {});
     }
+    if (activeIsQuickMatch && (isOnlineMode || !QUICK_MATCH_BOT_FILL)) {
+      // The others may be gone already, so this looks for a new table
+      await waitAtMost(multiplayerService.leaveRoom(), LEAVE_ROOM_WAIT_MS);
+      setIsSearchingAgain(true);
+      setIsLobbyModalOpen(true);
+      return;
+    }
     clearPostMatchPacingTimers();
     soundService.playCardDraw();
     if (rivalTimerRef.current) {
@@ -1907,10 +1942,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       botEmoteCountRef.current = {};
       botLastEmojiRef.current = {};
       const isRecoveryRematch = await adService.shouldTriggerRecoveryBotMatch().catch(() => false);
-      const nextBot = await selectNextQuickMatchBot({
-        excludeBotId: gameState.players.find((p) => p.isBot)?.id,
-        forceUndercover: isRecoveryRematch,
-      });
       const cached = playerProfile || playerProfileService.getCachedProfile();
       const humanPlayer = gameState.players.find((p) => !p.isBot) || myPlayer;
       const rematchPlayers = [
@@ -1920,15 +1951,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           isBot: false,
           avatarId: cached?.avatarId || humanPlayer.avatarId || 'fox',
         },
-        {
-          id: nextBot.id,
-          name: nextBot.name,
-          isBot: true,
-          avatarId: nextBot.avatarId,
-          level: nextBot.level,
-          countsTowardCareerStats: nextBot.countsTowardCareerStats,
-          ...(isRecoveryRematch ? { botDifficulty: 'soft' as const } : {}),
-        },
+        ...pickQuickMatchBots(QUICK_MATCH_PLAYERS - 1, {
+          excludeIds: gameState.players.map((p) => p.id),
+          excludeNames: [cached?.nickname || humanPlayer.name],
+        }).map((bot) => toQuickMatchSeat(bot, isRecoveryRematch)),
       ];
       const freshState = createGame(rematchPlayers, 'vs_bot', { allowStacking: true });
       if (isRecoveryRematch) {
@@ -2014,6 +2040,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const series = gameState.seriesState;
     const isBetweenRounds =
       isPrivateSeriesRoom &&
+      !isReconnecting &&
       gameState.isGameOver &&
       isGameOverOverlayReady &&
       Boolean(series) &&
@@ -2038,11 +2065,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             clearInterval(seriesNextTimerRef.current);
             seriesNextTimerRef.current = null;
           }
-          if (series.hostPlayerId === myPlayer.id) {
-            setTimeout(() => {
+          // If the host is gone, the next phone in line starts the match
+          const rank = getStandInRank(gameStateRef.current, myPlayer.id, series.hostPlayerId);
+          const isHost = series.hostPlayerId === myPlayer.id;
+          seriesBackupTimerRef.current = setTimeout(
+            () => {
               handleAdvanceNextSeriesMatch(false);
-            }, 0);
-          }
+            },
+            isHost ? 0 : SERIES_BACKUP_STEP_MS * Math.max(1, rank)
+          );
           return null;
         }
         return prev - 1;
@@ -2054,9 +2085,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         clearInterval(seriesNextTimerRef.current);
         seriesNextTimerRef.current = null;
       }
+      if (seriesBackupTimerRef.current) clearTimeout(seriesBackupTimerRef.current);
     };
   }, [
     isPrivateSeriesRoom,
+    isReconnecting,
     gameState.isGameOver,
     isGameOverOverlayReady,
     gameState.seriesState?.currentMatchNumber,
@@ -2455,7 +2488,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         if (isPrivateSeriesRoom) {
           setGameState((prev) => applySeriesPlayerDeparture(prev, departedId));
         } else if (!isGameOverRef.current) {
-          Alert.alert('Player Disconnected', `${name} has left the match.`);
+          // A bot plays on for them
+          setGameState((prev) => activateBotTakeover(prev, departedId));
+          errorToastService.showWarning(`${name} has left the match.`);
         }
       },
       onError: (errMsg) => {
@@ -2480,18 +2515,26 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     resetMatchTrackingIds,
   ]);
 
+  // A closed match screen gets no more messages of the room
+  useEffect(() => () => multiplayerService.clearMatchCallbacks(), []);
+
+  // A bot plays for us after a missed turn: any touch gives the seat back
+  const isMySeatPlayedByBot =
+    isOnlineMode && Boolean(myPlayer.isBotControlled) && !gameState.isGameOver && !isDealing;
+  const takeSeatBack = () => {
+    if (isMySeatPlayedByBot && resolvedOnlineUserId) {
+      setGameState((prev) => reclaimHumanControl(prev, resolvedOnlineUserId));
+      multiplayerService.broadcastReclaimControl(resolvedOnlineUserId).catch(() => {});
+    }
+  };
+
   // AppState online reconnection listener (global audio lifecycle is managed in App.tsx)
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'active') {
         if (isOnlineMode) {
-          const status = multiplayerService.getConnectionStatus();
-          if (status !== 'connected') {
-            setIsReconnecting(true);
-            multiplayerService.reconnect();
-          } else {
-            multiplayerService.requestStateSnapshot();
-          }
+          // Other phones have played on: nothing happens here until their table has come
+          setIsReconnecting(multiplayerService.resume());
         }
       }
     });
@@ -2581,25 +2624,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   // 3-Second Reactive Shield & Mirror Defense Timer / Bot Decision Driver
   useEffect(() => {
     const defense = gameState.pendingDefense;
-    if (!defense || gameState.isGameOver || isDealing) return;
+    if (!defense || gameState.isGameOver || isDealing || (isOnlineMode && isReconnecting)) return;
 
     const defenseTarget = gameState.players[defense.targetIndex];
     const defenseAttacker = gameState.players[defense.attackerIndex];
     if (!defenseTarget) return;
 
     // Offline Bot Defense OR Online AI Takeover Defense: resolve cleanly after a natural 650ms reaction beat
+    // The phones stand in line for the bots of an online table and the seats of those who left
+    const rank = isOnlineMode ? getStandInRank(gameState, resolvedOnlineUserId, hostId, defenseTarget.id) : -1;
     const isOnlineTakeoverTarget =
-      isOnlineMode &&
-      Boolean(defenseTarget.isBotControlled) &&
-      !isTwoPlayerOnlineMatch(gameState) &&
-      (Boolean(multiplayerService.getMyPlayer()?.isHost) ||
-        gameState.players.find((p) => !p.isBot && !p.isBotControlled && !p.isDisconnected)?.id ===
-          resolvedOnlineUserId);
+      rank >= 0 && !isTwoPlayerOnlineMatch(gameState) && Boolean(defenseTarget.isBotControlled);
 
     if ((!isOnlineMode && defenseTarget.isBot) || isOnlineTakeoverTarget) {
-      const botDefenseTimer = setTimeout(() => {
+      return startWhenConfirmed(() => {
         try {
-          const nextState = isTutorial
+          // Somebody who left the match takes the hit: only a real bot decides about a Shield
+          const nextState = isTutorial || !defenseTarget.isBot
             ? resolveDefenseTakeHit(gameState, defenseTarget.id)
             : resolveBotPendingDefense(gameState);
           commitGameState(nextState, `${defenseTarget.name} reacted to ${defense.attackType}`, {
@@ -2608,8 +2649,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         } catch (err) {
           console.error('Error during bot defense reaction:', err);
         }
-      }, settings.fastBots ? 750 : 1300);
-      return () => clearTimeout(botDefenseTimer);
+      }, (settings.fastBots ? 750 : 1300) + Math.max(0, rank) * STAND_IN_STEP_MS);
     }
 
     const isLocalTarget = !isOnlineMode || defenseTarget.id === myPlayer.id;
@@ -2627,10 +2667,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       return () => clearTimeout(expiryTimer);
     }
 
-    // Online remote target fallback: if target client disconnects mid-3s, attacker resolves after +1500ms grace
-    if (isOnlineMode && defenseAttacker?.id === myPlayer.id) {
-      const graceDelayMs = Math.max(1500, defense.expiresAt - Date.now() + 1500);
-      const fallbackTimer = setTimeout(() => {
+    // Online remote target fallback: if target client disconnects mid-3s, attacker resolves after +1500ms grace.
+    // The attacker may be gone too, or be a bot of a phone that is gone: then the next one in line does it.
+    if (rank >= 0) {
+      const isMyAttack = defenseAttacker?.id === myPlayer.id;
+      const place = isMyAttack ? 0 : defenseAttacker?.isBotControlled ? rank : rank + 1;
+      const graceDelayMs = Math.max(1500, defense.expiresAt - Date.now() + 1500) + place * STAND_IN_STEP_MS;
+      return startWhenConfirmed(() => {
         try {
           const nextState = resolveDefenseTakeHit(gameState, defenseTarget.id);
           commitGameState(nextState, `${defenseTarget.name} defense timed out`);
@@ -2638,11 +2681,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           console.error('Error in remote defense fallback:', err);
         }
       }, graceDelayMs);
-      return () => clearTimeout(fallbackTimer);
     }
   }, [
     gameState,
     isOnlineMode,
+    isReconnecting,
+    hostId,
+    resolvedOnlineUserId,
     isDealing,
     myPlayer.id,
     settings.fastBots,
@@ -2689,37 +2734,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   };
 
-  // Online 3-4P / 2v2 Seamless AI Bot Takeover Driver (host / elected connected client avoids race conditions)
+  // Online 3-4P / 2v2 bots and absent players: the host plays them, or the next phone in line if the host is silent
   useEffect(() => {
     if (
       !isOnlineMode ||
       gameState.isGameOver ||
       isDealing ||
       isBotProcessing ||
-      Boolean(gameState.pendingDefense) ||
-      !currentPlayer?.isBotControlled
+      isReconnecting ||
+      Boolean(gameState.pendingDefense)
     ) {
       return;
     }
 
-    const canDriveTakeover = shouldClientDriveBotTakeoverTurn(
-      gameState,
-      resolvedOnlineUserId,
-      Boolean(multiplayerService.getMyPlayer()?.isHost)
-    );
-    if (!canDriveTakeover) {
-      return;
-    }
+    const delayMs = getStandInTurnDelayMs(gameState, resolvedOnlineUserId, hostId, getQuickMatchBotThinkingDelayMs());
+    if (delayMs < 0) return;
 
-    const takeoverTimer = setTimeout(() => {
+    return startWhenConfirmed(() => {
       setIsBotProcessing(true);
       try {
-        const { nextState, actionDescription, cardPlayed } = executeSafeBotFallbackTurn(
-          gameState,
-          currentPlayer.id
-        );
+        const { nextState, actionDescription, cardPlayed } = currentPlayer.isBot
+          ? playOnlineBotTurn(gameState)
+          : executeSafeBotFallbackTurn(gameState, currentPlayer.id);
         const preservedPlayers = nextState.players.map((p) =>
-          p.id === currentPlayer.id
+          p.id === currentPlayer.id && !p.isBot
             ? { ...p, isBotControlled: true, isDisconnected: true }
             : p
         );
@@ -2738,11 +2776,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       } finally {
         setIsBotProcessing(false);
       }
-    }, ONLINE_BOT_TAKEOVER_DELAY_MS);
-
-    return () => clearTimeout(takeoverTimer);
+    }, delayMs);
   }, [
     isOnlineMode,
+    isReconnecting,
+    hostId,
     gameState,
     isDealing,
     isBotProcessing,
@@ -3708,7 +3746,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             <Text style={styles.sideOpponentName} numberOfLines={1}>
               {opp.name}
             </Text>
-            {opp.isBotControlled && (
+            {opp.isBotControlled && !opp.isBot && (
               <View style={styles.botTakeoverBadge}>
                 <Text style={styles.botTakeoverText}>BOT</Text>
               </View>
@@ -3812,7 +3850,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           <Text style={styles.opponentName} numberOfLines={1}>
             {opp.name}
           </Text>
-          {opp.isBotControlled && (
+          {opp.isBotControlled && !opp.isBot && (
             <View style={styles.botTakeoverBadge}>
               <Text style={styles.botTakeoverText}>BOT</Text>
             </View>
@@ -3902,6 +3940,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           style={styles.scenicOverlay}
           onStartShouldSetResponderCapture={() => {
             // Only listens, so a tap anywhere closes the throw menu and still does its own job
+            takeSeatBack();
             throwables.store.handleTouch();
             return false;
           }}
@@ -3913,6 +3952,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             paused={gameState.isGameOver}
           />
           <SnowfallOverlay scene="game" paused={gameState.isGameOver} />
+          {isMySeatPlayedByBot && (
+            <View style={styles.seatTakenNotice} pointerEvents="none" accessibilityLiveRegion="polite">
+              <Text style={styles.seatTakenText}>A bot is playing for you. Tap anywhere to play again.</Text>
+            </View>
+          )}
           <View style={styles.container}>
             {/* ================================================================= */}
             {/* 1. TOP HEADER & STATUS BAR */}
@@ -3954,7 +3998,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     {isOnlineMode && onlineRoomCode && (
                       <View style={styles.onlineRoomBadge}>
                         <View style={styles.liveDot} />
-                        <Text style={styles.onlineRoomText}>#{onlineRoomCode}</Text>
+                        <Text style={styles.onlineRoomText}>{activeIsQuickMatch ? 'Online' : `#${onlineRoomCode}`}</Text>
                       </View>
                     )}
 
@@ -4522,7 +4566,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         {/* Multiplayer Lobby Modal */}
         <MultiplayerLobbyModal
           visible={isLobbyModalOpen}
-          onClose={() => setIsLobbyModalOpen(false)}
+          startsSearching={isSearchingAgain}
+          onClose={() => {
+            setIsLobbyModalOpen(false);
+            setIsSearchingAgain(false);
+          }}
           onGameStart={(initialState, playerId, roomCode, isQuick) => {
             clearPostMatchPacingTimers();
             resetMatchTrackingIds(roomCode);
@@ -4531,6 +4579,29 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             setOnlineRoomCode(roomCode);
             setActiveIsQuickMatch(Boolean(isQuick));
             setIsLobbyModalOpen(false);
+            setIsSearchingAgain(false);
+            // What was left open in the match before
+            setSelectedWildCard(null);
+            setIsColorPickerOpen(false);
+            setPendingPairPlay(null);
+            setPendingWildPair(null);
+            setPendingPenaltyCount({});
+            setIsBotProcessing(false);
+            setIsHumanDrawing(false);
+            setRivalCountdown(null);
+            setIsReconnecting(false);
+            lastHandledRivalCallRef.current = null;
+            lastHandledDefenseBannerIdRef.current = null;
+            lastTopDiscardIdRef.current =
+              initialState.discardPile[initialState.discardPile.length - 1]?.id ?? null;
+            lastPendingColorChoiceRef.current = Boolean(initialState.pendingColorChoice);
+            botEmoteCountRef.current = {};
+            botLastEmojiRef.current = {};
+            resetMatchCountdown(
+              initialState.matchStartedAt
+                ? computeRemainingMsFromStart(initialState.matchStartedAt, Date.now(), MATCH_DURATION_MS)
+                : MATCH_DURATION_MS
+            );
             runDealingAnimation(initialState.players);
           }}
         />
@@ -4546,7 +4617,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         {/* Game Over Victory Screen (Solo / Pass & Play / Quick Match / Non-Series Room) */}
         <GameOverModal
-          visible={gameState.isGameOver && isGameOverOverlayReady && !isPrivateSeriesRoom && !isTutorial}
+          visible={
+            gameState.isGameOver &&
+            isGameOverOverlayReady &&
+            !isPrivateSeriesRoom &&
+            !isTutorial &&
+            !isLobbyModalOpen
+          }
           winner={gameState.winner}
           turnCount={gameState.turnCount}
           players={gameState.players}
@@ -5118,6 +5195,24 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 12,
     letterSpacing: 0.8,
+  },
+  seatTakenNotice: {
+    position: 'absolute',
+    top: '66%',
+    alignSelf: 'center',
+    zIndex: 70,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#FBBF24',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  seatTakenText: {
+    ...FONT_LABEL_HEAVY,
+    fontSize: 13,
+    lineHeight: 17,
+    color: '#FFFFFF',
   },
   opponentsSection: {
     position: 'absolute',

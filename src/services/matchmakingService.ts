@@ -1,14 +1,17 @@
-// src/services/matchmakingService.ts - Quick Match 1v1 Auto-Matchmaking Service using Supabase Rooms + Realtime
-import { supabase, generateRoomCode, multiplayerService } from './supabase';
+// src/services/matchmakingService.ts - Quick Match: finds up to four players and fills the empty seats
+//
+// Everyone who searches is in one live channel. When four are there, or when somebody's search time is over, that
+// player hosts a table: the host invites, the others answer, and the host sends the same dealt cards to everybody
+// who answered. If two players host at the same time, the one with the smaller id goes on and the other one joins.
+// Empty seats are played by bots, if QUICK_MATCH_BOT_FILL is on. Older app versions search in another channel, for two players.
+import { supabase, multiplayerService } from './supabase';
+import { compactGameStateForBroadcast, generateQuickMatchCode, stampOnlineMatchTimer, toLocalClock } from './multiplayerService';
 import {
-  cleanupStaleRooms,
-  compactGameStateForBroadcast,
-  deleteRoomRecord,
-  stampOnlineMatchTimer,
-} from './multiplayerService';
-import {
+  QUICK_MATCH_BOT_FILL,
+  QUICK_MATCH_PLAYERS,
   QUICK_MATCH_SEARCH_TIMEOUT_SECONDS,
-  selectNextQuickMatchBot,
+  pickQuickMatchBots,
+  toQuickMatchSeat,
 } from '../constants/quickMatchBots';
 import { adService } from './adService';
 import { createGame } from '../gameEngine';
@@ -24,12 +27,9 @@ export interface MatchFoundResult {
   initialState: GameState;
   myPlayerId: string;
   roomCode: string;
+  /** Nobody else was searching: the match runs on this phone only. */
   isBotMatch: boolean;
-  isRecoveryMatch?: boolean;
-  opponentName: string;
-  opponentAvatarId: string;
-  opponentLevel?: number;
-  countsTowardCareerStats: boolean;
+  isRecoveryMatch: boolean;
 }
 
 export type MatchmakingStatus = 'idle' | 'searching' | 'matched';
@@ -37,46 +37,77 @@ export type MatchmakingStatus = 'idle' | 'searching' | 'matched';
 export interface MatchmakingCallbacks {
   onStatusChange?: (status: MatchmakingStatus) => void;
   onTick?: (seconds: number) => void;
+  /** Everyone who would sit at the table now, the player included. */
+  onPlayersChange?: (players: QueuedPlayer[]) => void;
   onMatchFound?: (result: MatchFoundResult) => void;
+  /** The time is over, nobody else is there, and bots are switched off. */
+  onNobodyFound?: () => void;
   onError?: (errorMessage: string) => void;
 }
 
-const QUICK_MATCH_ROOM_MAX_AGE_MS = 90_000;
-const QUICK_MATCH_DB_TIMEOUT_MS = 1_100;
-const QUICK_MATCH_POLL_INTERVAL_MS = 1_800;
+export const MATCHMAKING_CHANNEL = 'matchmaking:4p';
+/** How long the host waits for the answers to an invitation. */
+const INVITE_WAIT_MS = 1_300;
+/** How long a player who said yes waits for the cards. */
+const START_WAIT_MS = 3_500;
 
-async function runRoomQueryWithTimeout<T>(
-  promise: PromiseLike<T>,
-  timeoutMs: number = QUICK_MATCH_DB_TIMEOUT_MS
-): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      Promise.resolve(promise),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), timeoutMs);
-      }),
-    ]);
-  } catch {
-    return null;
-  } finally {
-    if (timer) clearTimeout(timer);
+type RoomConnection = Pick<typeof multiplayerService, 'createRoom' | 'joinRoom'>;
+type Channel = ReturnType<typeof supabase.channel>;
+
+/** The table this player invites others to. */
+interface HostedTable {
+  tableId: string;
+  invited: QueuedPlayer[];
+  accepted: Map<string, QueuedPlayer>;
+}
+
+/** The table of somebody else this player said yes to. */
+interface JoinedTable {
+  tableId: string;
+  hostId: string;
+}
+
+function toQueuedPlayer(raw: any): QueuedPlayer | null {
+  if (!raw || typeof raw.id !== 'string' || !raw.id) return null;
+  return {
+    id: raw.id,
+    name: typeof raw.name === 'string' && raw.name ? raw.name : 'Rival',
+    avatarId: typeof raw.avatarId === 'string' && raw.avatarId ? raw.avatarId : 'fox',
+  };
+}
+
+function shuffle<T>(items: T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
   }
+  return result;
 }
 
 export class MatchmakingService {
   private status: MatchmakingStatus = 'idle';
-  private channel: ReturnType<typeof supabase.channel> | null = null;
-  private timer: NodeJS.Timeout | null = null;
-  private intervalTimer: NodeJS.Timeout | null = null;
-  private roomPollTimer: NodeJS.Timeout | null = null;
-  private waitingRoomCode: string | null = null;
-  private lastBotId: string | null = null;
-  private elapsedSeconds: number = 0;
+  private channel: Channel | null = null;
+  private isConnected = false;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private tableTimer: ReturnType<typeof setTimeout> | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private elapsedSeconds = 0;
   private callbacks: MatchmakingCallbacks = {};
   private activePlayer: QueuedPlayer | null = null;
-  private isProcessingMatch: boolean = false;
-  private searchEpoch: number = 0;
+  /** Goes up with every search and cancel, so an answer that comes too late does nothing. */
+  private searchEpoch = 0;
+  private isTimeOver = false;
+  /** Everyone else who searches, longest waiting first. */
+  private queue: QueuedPlayer[] = [];
+  private hosted: HostedTable | null = null;
+  private joined: JoinedTable | null = null;
+  private lastBotIds: string[] = [];
+
+  constructor(
+    private readonly rooms: RoomConnection = multiplayerService,
+    private readonly isBotFillOn: boolean = QUICK_MATCH_BOT_FILL
+  ) {}
 
   public getStatus(): MatchmakingStatus {
     return this.status;
@@ -90,652 +121,327 @@ export class MatchmakingService {
     return this.activePlayer;
   }
 
-  public getActiveWaitingRoomCode(): string | null {
-    return this.waitingRoomCode;
-  }
-
-  /**
-   * Starts searching Supabase `rooms` and Realtime queue for a live human 1v1 opponent.
-   * Auto-deletes any empty waiting room and seamlessly starts a Quick Match bot game
-   * if no human joins within `timeoutSeconds` (default: 6 seconds).
-   */
   public async startMatchmaking(
     player: QueuedPlayer,
     callbacks: MatchmakingCallbacks,
     timeoutSeconds: number = QUICK_MATCH_SEARCH_TIMEOUT_SECONDS
   ): Promise<void> {
-    // Advance epoch and silently clean up any prior search state/channel/timers/waiting room
-    const myEpoch = ++this.searchEpoch;
+    const epoch = ++this.searchEpoch;
     this.callbacks = {};
-    this.isProcessingMatch = false;
-    this.elapsedSeconds = 0;
-    await this.cleanupChannel();
-    await this.cleanupWaitingRoom();
-
-    // If cancelMatchmaking() ran while cleanup was awaiting, abort immediately
-    if (this.searchEpoch !== myEpoch) {
-      return;
-    }
+    await this.stopSearching();
+    if (this.searchEpoch !== epoch) return;
 
     this.activePlayer = player;
     this.callbacks = callbacks;
     this.status = 'searching';
     this.elapsedSeconds = 0;
-    this.isProcessingMatch = false;
+    this.isTimeOver = false;
+    callbacks.onStatusChange?.('searching');
+    callbacks.onTick?.(0);
+    callbacks.onPlayersChange?.([player]);
 
-    this.callbacks.onStatusChange?.('searching');
-    this.callbacks.onTick?.(0);
-
-    // 1. Ticker interval (1s)
-    this.intervalTimer = setInterval(() => {
-      if (this.searchEpoch !== myEpoch || this.status !== 'searching') return;
+    this.tickTimer = setInterval(() => {
       this.elapsedSeconds += 1;
       this.callbacks.onTick?.(this.elapsedSeconds);
     }, 1000);
-
-    // 2. Check if player is on a 2+ consecutive loss streak -> silently route to a
-    //    natural-paced soft human-named undercover bot so they regain momentum & win.
-    const shouldForceRecoveryBot = await adService.shouldTriggerRecoveryBotMatch().catch(() => false);
-    if (this.searchEpoch !== myEpoch || this.status !== 'searching') {
-      return;
-    }
-
-    if (shouldForceRecoveryBot) {
-      const recoveryDelaySeconds = Math.min(Math.max(0.05, timeoutSeconds), 2.2);
-      this.timer = setTimeout(() => {
-        if (this.searchEpoch !== myEpoch || this.status !== 'searching') return;
-        void this.handleBotFallback(myEpoch, { forceRecoverySoftBot: true });
-      }, recoveryDelaySeconds * 1000);
-      return;
-    }
-
-    // 3. 5-7s (default 6s) Zero-Empty-Lobby Fallback Timer
-    this.timer = setTimeout(() => {
-      if (this.searchEpoch !== myEpoch || this.status !== 'searching') return;
-      void this.handleBotFallback(myEpoch);
+    this.searchTimer = setTimeout(() => {
+      this.isTimeOver = true;
+      this.hostTable();
     }, Math.max(0.05, timeoutSeconds) * 1000);
 
-    // 4. Connect to Supabase Realtime Presence channel
     try {
-      this.setupChannel(player, myEpoch);
+      this.connect(player, epoch);
     } catch (err: any) {
+      // Without a connection the search ends with bots
       console.warn('Matchmaking channel setup warning:', err?.message || err);
     }
-
-    // 5. Search Supabase `rooms` for a waiting human opponent (or publish a clean waiting row)
-    void this.tryJoinOrPublishWaitingRoom(player, myEpoch);
   }
 
-  private async cleanupWaitingRoom(): Promise<void> {
-    const code = this.waitingRoomCode;
-    this.waitingRoomCode = null;
-    if (this.roomPollTimer) {
-      clearInterval(this.roomPollTimer);
-      this.roomPollTimer = null;
-    }
-    if (code) {
-      await deleteRoomRecord(code).catch(() => {});
-    }
-  }
-
-  /**
-   * Queries Supabase `rooms` for a live open waiting room (`status = 'waiting'`) first;
-   * if none exists, creates a temporary waiting room row and cleans it up if no human joins.
-   */
-  private async tryJoinOrPublishWaitingRoom(player: QueuedPlayer, epoch: number): Promise<void> {
-    if (this.searchEpoch !== epoch || this.status !== 'searching' || this.isProcessingMatch) {
-      return;
-    }
-
-    cleanupStaleRooms().catch(() => {});
-
-    const recentCutoffIso = new Date(Date.now() - QUICK_MATCH_ROOM_MAX_AGE_MS).toISOString();
-    const listRes: any = await runRoomQueryWithTimeout(
-      supabase
-        .from('rooms')
-        .select('code, host_id, status, player_count, players, created_at')
-        .eq('status', 'waiting')
-        .lt('player_count', 2)
-        .neq('host_id', player.id)
-        .gte('created_at', recentCutoffIso)
-        .order('created_at', { ascending: false })
-        .limit(5)
-    );
-
-    if (this.searchEpoch !== epoch || this.status !== 'searching' || this.isProcessingMatch) {
-      return;
-    }
-
-    const openRooms = Array.isArray(listRes?.data) ? listRes.data : [];
-    for (const candidate of openRooms) {
-      const code = typeof candidate?.code === 'string' ? candidate.code.trim() : '';
-      const hostId = typeof candidate?.host_id === 'string' ? candidate.host_id : '';
-      if (!code || !hostId || hostId === player.id) continue;
-
-      const existingPlayers: Array<{ id: string; name?: string; avatarId?: string }> =
-        Array.isArray(candidate.players) ? candidate.players : [];
-      if (existingPlayers.length >= 2) continue;
-
-      const hostEntry = existingPlayers[0] || { id: hostId, name: 'Rival', avatarId: 'fox' };
-      const claimedPlayers = [
-        hostEntry,
-        { id: player.id, name: player.name, avatarId: player.avatarId },
-      ];
-
-      const claimRes: any = await runRoomQueryWithTimeout(
-        supabase
-          .from('rooms')
-          .update({
-            status: 'playing',
-            player_count: 2,
-            players: claimedPlayers,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('code', code)
-          .eq('status', 'waiting')
-          .select('code')
-      );
-
-      if (this.searchEpoch !== epoch || this.status !== 'searching' || this.isProcessingMatch) {
-        return;
-      }
-
-      if (Array.isArray(claimRes?.data) && claimRes.data.length > 0) {
-        this.isProcessingMatch = true;
-        this.status = 'matched';
-        const activeCallbacks = this.callbacks;
-        activeCallbacks.onStatusChange?.('matched');
-
-        const initialState = stampOnlineMatchTimer(
-          createGame(
-            [
-              {
-                id: hostEntry.id,
-                name: hostEntry.name || 'Rival',
-                avatarId: hostEntry.avatarId || 'fox',
-                isBot: false,
-                countsTowardCareerStats: true,
-              },
-              {
-                id: player.id,
-                name: player.name,
-                avatarId: player.avatarId,
-                isBot: false,
-                countsTowardCareerStats: true,
-              },
-            ],
-            'multiplayer'
-          )
-        );
-
-        await this.cleanupChannel();
-        await this.cleanupWaitingRoom();
-        if (this.searchEpoch !== epoch) return;
-
-        try {
-          await multiplayerService.joinRoom(code, {
-            id: player.id,
-            name: player.name,
-            avatarId: player.avatarId,
-          });
-        } catch {
-          // Join room fallback
-        }
-
-        if (this.searchEpoch !== epoch) return;
-
-        activeCallbacks.onMatchFound?.({
-          initialState,
-          myPlayerId: player.id,
-          roomCode: code,
-          isBotMatch: false,
-          opponentName: hostEntry.name || 'Rival',
-          opponentAvatarId: hostEntry.avatarId || 'fox',
-          countsTowardCareerStats: true,
-        });
-        return;
-      }
-    }
-
-    // No open waiting room found — publish our temporary waiting room for live peers
-    const waitingCode = generateRoomCode();
-    if (this.searchEpoch !== epoch || this.status !== 'searching' || this.isProcessingMatch) {
-      return;
-    }
-
-    this.waitingRoomCode = waitingCode;
-    await runRoomQueryWithTimeout(
-      supabase.from('rooms').insert({
-        code: waitingCode,
-        host_id: player.id,
-        status: 'waiting',
-        player_count: 1,
-        players: [{ id: player.id, name: player.name, avatarId: player.avatarId }],
-      })
-    );
-
-    // If timeout or cancel occurred while the insert was in flight, delete immediately
-    if (this.searchEpoch !== epoch || this.status !== 'searching' || this.isProcessingMatch) {
-      if (this.waitingRoomCode === waitingCode) {
-        this.waitingRoomCode = null;
-      }
-      deleteRoomRecord(waitingCode).catch(() => {});
-      return;
-    }
-
-    // Lightweight check in case a human claims this waiting room row before the 6s fallback
-    this.roomPollTimer = setInterval(async () => {
-      if (
-        this.searchEpoch !== epoch ||
-        this.status !== 'searching' ||
-        this.isProcessingMatch ||
-        this.waitingRoomCode !== waitingCode
-      ) {
-        return;
-      }
-
-      const rowRes: any = await runRoomQueryWithTimeout(
-        supabase
-          .from('rooms')
-          .select('code, status, player_count, players')
-          .eq('code', waitingCode)
-          .single(),
-        900
-      );
-
-      if (
-        this.searchEpoch !== epoch ||
-        this.status !== 'searching' ||
-        this.isProcessingMatch
-      ) {
-        return;
-      }
-
-      const row = rowRes?.data;
-      const roomPlayers = Array.isArray(row?.players) ? row.players : [];
-      const joinedPeer = roomPlayers.find((p: any) => p?.id && p.id !== player.id);
-
-      if (row?.status === 'playing' && joinedPeer) {
-        this.isProcessingMatch = true;
-        this.status = 'matched';
-        const activeCallbacks = this.callbacks;
-        activeCallbacks.onStatusChange?.('matched');
-
-        const initialState = stampOnlineMatchTimer(
-          createGame(
-            [
-              {
-                id: player.id,
-                name: player.name,
-                avatarId: player.avatarId,
-                isBot: false,
-                countsTowardCareerStats: true,
-              },
-              {
-                id: joinedPeer.id,
-                name: joinedPeer.name || 'Rival',
-                avatarId: joinedPeer.avatarId || 'fox',
-                isBot: false,
-                countsTowardCareerStats: true,
-              },
-            ],
-            'multiplayer'
-          )
-        );
-
-        this.waitingRoomCode = null;
-        await this.cleanupChannel();
-        if (this.searchEpoch !== epoch) return;
-
-        try {
-          await multiplayerService.createRoom(
-            { id: player.id, name: player.name, avatarId: player.avatarId },
-            waitingCode
-          );
-          await multiplayerService.startGame(initialState);
-        } catch {
-          // Non-fatal
-        }
-
-        if (this.searchEpoch !== epoch) return;
-
-        activeCallbacks.onMatchFound?.({
-          initialState,
-          myPlayerId: player.id,
-          roomCode: waitingCode,
-          isBotMatch: false,
-          opponentName: joinedPeer.name || 'Rival',
-          opponentAvatarId: joinedPeer.avatarId || 'fox',
-          countsTowardCareerStats: true,
-        });
-      }
-    }, QUICK_MATCH_POLL_INTERVAL_MS);
-  }
-
-  /**
-   * Subscribes to the matchmaking channel and listens for queue peers & match broadcasts.
-   */
-  private setupChannel(player: QueuedPlayer, epoch: number): void {
-    const channelName = 'matchmaking:1v1';
-    const chan = supabase.channel(channelName, {
-      config: {
-        presence: { key: player.id },
-        broadcast: { self: false },
-      },
-    });
-    this.channel = chan;
-
-    // Handle broadcast match_created
-    chan.on('broadcast', { event: 'match_created' }, async ({ payload }) => {
-      if (this.searchEpoch !== epoch || this.isProcessingMatch || this.status !== 'searching') return;
-
-      if (payload?.targetId === player.id) {
-        this.isProcessingMatch = true;
-        this.status = 'matched';
-        const activeCallbacks = this.callbacks;
-        activeCallbacks.onStatusChange?.('matched');
-
-        const roomCode = payload.roomCode as string;
-        const initialState = payload.initialState as GameState;
-        const coordinator = payload.coordinator as QueuedPlayer;
-
-        await this.cleanupChannel();
-        await this.cleanupWaitingRoom();
-        if (this.searchEpoch !== epoch) return;
-
-        try {
-          await multiplayerService.joinRoom(roomCode, {
-            id: player.id,
-            name: player.name,
-            avatarId: player.avatarId,
-          });
-        } catch {
-          // Join room fallback
-        }
-
-        if (this.searchEpoch !== epoch) return;
-
-        activeCallbacks.onMatchFound?.({
-          initialState,
-          myPlayerId: player.id,
-          roomCode,
-          isBotMatch: false,
-          opponentName: coordinator?.name || 'Rival',
-          opponentAvatarId: coordinator?.avatarId || 'fox',
-          countsTowardCareerStats: true,
-        });
-      }
-    });
-
-    // Handle Presence sync
-    chan.on('presence', { event: 'sync' }, () => {
-      if (this.searchEpoch !== epoch) return;
-      this.evaluatePresence(player, epoch);
-    });
-
-    chan.subscribe(async (status) => {
-      if (this.searchEpoch !== epoch || this.channel !== chan) return;
-      if (status === 'SUBSCRIBED') {
-        try {
-          await chan.track({
-            id: player.id,
-            name: player.name,
-            avatarId: player.avatarId,
-            queuedAt: Date.now(),
-          });
-        } catch {
-          // Ignore track errors in test or restricted networks
-        }
-      }
-    });
-  }
-
-  /**
-   * Inspects Presence state and pairs with candidate opponent if found.
-   */
-  private async evaluatePresence(player: QueuedPlayer, epoch: number): Promise<void> {
-    if (
-      this.searchEpoch !== epoch ||
-      this.isProcessingMatch ||
-      this.status !== 'searching' ||
-      !this.channel
-    ) {
-      return;
-    }
-
-    const presenceState = this.channel.presenceState();
-    const candidateOpponents: QueuedPlayer[] = [];
-
-    for (const key of Object.keys(presenceState)) {
-      if (key !== player.id) {
-        const presences = presenceState[key] as any[];
-        if (Array.isArray(presences) && presences.length > 0) {
-          const opp = presences[0];
-          if (opp && opp.id && opp.id !== player.id) {
-            candidateOpponents.push({
-              id: opp.id,
-              name: opp.name || 'Rival',
-              avatarId: opp.avatarId || 'fox',
-            });
-          }
-        }
-      }
-    }
-
-    if (candidateOpponents.length === 0) return;
-
-    // Pick first candidate opponent
-    const opponent = candidateOpponents[0];
-
-    // Deterministic Coordinator: player with alphabetically smaller ID coordinates the room
-    const isCoordinator = player.id < opponent.id;
-
-    if (isCoordinator) {
-      this.isProcessingMatch = true;
-      this.status = 'matched';
-      const activeCallbacks = this.callbacks;
-      activeCallbacks.onStatusChange?.('matched');
-
-      const roomCode = generateRoomCode();
-      const initialState = stampOnlineMatchTimer(
-        createGame(
-          [
-            {
-              id: player.id,
-              name: player.name,
-              avatarId: player.avatarId,
-              isBot: false,
-              countsTowardCareerStats: true,
-            },
-            {
-              id: opponent.id,
-              name: opponent.name,
-              avatarId: opponent.avatarId,
-              isBot: false,
-              countsTowardCareerStats: true,
-            },
-          ],
-          'multiplayer'
-        )
-      );
-      const compactInitialState = compactGameStateForBroadcast(initialState);
-
-      try {
-        await this.channel.send({
-          type: 'broadcast',
-          event: 'match_created',
-          payload: {
-            coordinator: player,
-            targetId: opponent.id,
-            roomCode,
-            initialState: compactInitialState,
-          },
-        });
-      } catch (err: any) {
-        console.warn('Failed to broadcast match_created:', err?.message || err);
-      }
-
-      await this.cleanupChannel();
-      await this.cleanupWaitingRoom();
-      if (this.searchEpoch !== epoch) return;
-
-      try {
-        await multiplayerService.createRoom(
-          { id: player.id, name: player.name, avatarId: player.avatarId },
-          roomCode
-        );
-      } catch {
-        // Room creation fallback
-      }
-
-      if (this.searchEpoch !== epoch) return;
-
-      activeCallbacks.onMatchFound?.({
-        initialState,
-        myPlayerId: player.id,
-        roomCode,
-        isBotMatch: false,
-        opponentName: opponent.name,
-        opponentAvatarId: opponent.avatarId,
-        countsTowardCareerStats: true,
-      });
-    }
-  }
-
-  /**
-   * 6-Second Zero-Empty-Lobby Fallback: deletes any empty waiting room in Supabase
-   * and launches a Quick Match seeded from the smart undercover / signature bot rotation.
-   */
-  public async handleBotFallback(
-    expectedEpoch?: number,
-    options?: { forceRecoverySoftBot?: boolean }
-  ): Promise<void> {
-    const epoch = expectedEpoch ?? this.searchEpoch;
-    if (
-      this.searchEpoch !== epoch ||
-      this.isProcessingMatch ||
-      this.status !== 'searching' ||
-      !this.activePlayer
-    ) {
-      return;
-    }
-
-    this.isProcessingMatch = true;
-    this.status = 'matched';
-    const player = this.activePlayer;
-    const activeCallbacks = this.callbacks;
-
-    // Clean up channel & empty Supabase waiting room asynchronously without blocking launch
-    this.cleanupChannel().catch(() => {});
-    this.cleanupWaitingRoom().catch(() => {});
-
-    const isRecoveryMatch =
-      options?.forceRecoverySoftBot ??
-      (await adService.shouldTriggerRecoveryBotMatch().catch(() => false));
-
-    const botProfile = await selectNextQuickMatchBot({
-      excludeBotId: this.lastBotId ?? undefined,
-      forceUndercover: isRecoveryMatch,
-    });
-    if (this.searchEpoch !== epoch) return;
-
-    this.lastBotId = botProfile.id;
-    activeCallbacks.onStatusChange?.('matched');
-
-    const botOpponent = {
-      id: botProfile.id,
-      name: botProfile.name,
-      isBot: true,
-      avatarId: botProfile.avatarId,
-      level: botProfile.level,
-      countsTowardCareerStats: botProfile.countsTowardCareerStats,
-      ...(isRecoveryMatch ? { botDifficulty: 'soft' as const } : {}),
-    };
-
-    const initialState = createGame(
-      [
-        { id: player.id, name: player.name, avatarId: player.avatarId, isBot: false },
-        botOpponent,
-      ],
-      'vs_bot'
-    );
-    if (isRecoveryMatch) {
-      initialState.isRecoveryMatch = true;
-    }
-
-    activeCallbacks.onMatchFound?.({
-      initialState,
-      myPlayerId: player.id,
-      roomCode: 'BOT_MATCH',
-      isBotMatch: true,
-      isRecoveryMatch,
-      opponentName: botOpponent.name,
-      opponentAvatarId: botOpponent.avatarId,
-      opponentLevel: botProfile.level,
-      countsTowardCareerStats: botProfile.countsTowardCareerStats,
-    });
-  }
-
-  /**
-   * Cancels matchmaking queue, deletes any temporary waiting room, clears timers, and untracks presence.
-   */
   public async cancelMatchmaking(): Promise<void> {
     this.searchEpoch += 1;
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
-    if (this.intervalTimer) {
-      clearInterval(this.intervalTimer);
-      this.intervalTimer = null;
-    }
-    if (this.roomPollTimer) {
-      clearInterval(this.roomPollTimer);
-      this.roomPollTimer = null;
-    }
-
-    const prevCallbacks = this.callbacks;
+    const { callbacks } = this;
     this.callbacks = {};
     this.status = 'idle';
     this.activePlayer = null;
-    this.isProcessingMatch = false;
     this.elapsedSeconds = 0;
-
-    await Promise.all([this.cleanupChannel(), this.cleanupWaitingRoom()]);
-
-    prevCallbacks.onStatusChange?.('idle');
+    await this.stopSearching();
+    callbacks.onStatusChange?.('idle');
   }
 
-  private async cleanupChannel(): Promise<void> {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
-    if (this.intervalTimer) {
-      clearInterval(this.intervalTimer);
-      this.intervalTimer = null;
-    }
-    if (this.roomPollTimer) {
-      clearInterval(this.roomPollTimer);
-      this.roomPollTimer = null;
-    }
+  private isSearching(epoch: number = this.searchEpoch): boolean {
+    return this.searchEpoch === epoch && this.status === 'searching' && this.activePlayer !== null;
+  }
 
-    const chan = this.channel;
-    this.channel = null;
+  // ===========================================================================
+  // The channel of everyone who searches
+  // ===========================================================================
 
-    if (chan) {
-      try {
-        await Promise.race([
-          Promise.allSettled([
-            Promise.resolve().then(() => chan.untrack()),
-            Promise.resolve().then(() => supabase.removeChannel(chan)),
-          ]),
-          new Promise<void>((resolve) => setTimeout(resolve, 400)),
-        ]);
-      } catch {
-        // ignore channel teardown errors
+  private connect(player: QueuedPlayer, epoch: number): void {
+    const channel = supabase.channel(MATCHMAKING_CHANNEL, {
+      config: { presence: { key: player.id }, broadcast: { self: false } },
+    });
+    this.channel = channel;
+
+    const listen = (event: string, handler: (payload: any) => void) => {
+      channel.on('broadcast', { event }, ({ payload }: any) => {
+        if (this.isSearching(epoch) && payload) handler(payload);
+      });
+    };
+    listen('table_invite', (payload) => this.handleInvite(payload));
+    listen('table_accept', (payload) => this.handleAccept(payload));
+    listen('table_leave', (payload) => this.handleLeave(payload));
+    listen('table_cancel', (payload) => this.handleCancel(payload));
+    listen('table_start', (payload) => void this.handleStart(payload, epoch));
+
+    channel.on('presence', { event: 'sync' }, () => {
+      if (this.isSearching(epoch)) this.updateQueue();
+    });
+
+    channel.subscribe((status) => {
+      if (this.channel !== channel) return;
+      this.isConnected = status === 'SUBSCRIBED';
+      if (!this.isConnected) return;
+      Promise.resolve(channel.track({ ...player, queuedAt: Date.now() })).catch(() => {});
+    });
+  }
+
+  private send(event: string, payload: Record<string, unknown>): Promise<unknown> {
+    if (!this.channel || !this.isConnected) return Promise.resolve();
+    return Promise.resolve(this.channel.send({ type: 'broadcast', event, payload })).catch(() => {});
+  }
+
+  private updateQueue(): void {
+    const me = this.activePlayer!;
+    const waiting: Array<{ player: QueuedPlayer; queuedAt: number }> = [];
+    for (const entries of Object.values(this.channel?.presenceState() ?? {}) as any[][]) {
+      const player = toQueuedPlayer(entries?.[0]);
+      if (player && player.id !== me.id) {
+        waiting.push({ player, queuedAt: Number(entries[0].queuedAt) || 0 });
       }
     }
+    waiting.sort((a, b) => a.queuedAt - b.queuedAt || (a.player.id < b.player.id ? -1 : 1));
+    this.queue = waiting.map(({ player }) => player);
+    this.callbacks.onPlayersChange?.([me, ...this.queue.slice(0, QUICK_MATCH_PLAYERS - 1)]);
+
+    // A full table does not have to wait. Only one of them invites.
+    const isTableFull = this.queue.length >= QUICK_MATCH_PLAYERS - 1;
+    if (isTableFull && this.queue.every(({ id }) => me.id < id)) this.hostTable();
+  }
+
+  // ===========================================================================
+  // Hosting a table
+  // ===========================================================================
+
+  private hostTable(): void {
+    if (!this.isSearching() || this.hosted || this.joined) return;
+    const invited = this.isConnected ? this.queue.slice(0, QUICK_MATCH_PLAYERS - 1) : [];
+    if (invited.length === 0) {
+      if (this.isTimeOver) void this.endSearchAlone();
+      return;
+    }
+    const me = this.activePlayer!;
+    this.hosted = { tableId: `${me.id}_${Date.now()}`, invited, accepted: new Map() };
+    void this.send('table_invite', {
+      tableId: this.hosted.tableId,
+      hostId: me.id,
+      invitedIds: invited.map(({ id }) => id),
+    });
+    this.startTableTimer(() => void this.closeTable(), INVITE_WAIT_MS);
+  }
+
+  private handleAccept(payload: any): void {
+    const table = this.hosted;
+    const player = toQueuedPlayer(payload.player);
+    if (!table || payload.tableId !== table.tableId || !player) return;
+    if (!table.invited.some(({ id }) => id === player.id)) return;
+    table.accepted.set(player.id, player);
+    if (table.accepted.size === table.invited.length) void this.closeTable();
+  }
+
+  private handleLeave(payload: any): void {
+    if (this.hosted?.tableId === payload.tableId) this.hosted?.accepted.delete(payload.playerId);
+  }
+
+  /** Everyone has answered, or the time for it is over. */
+  private async closeTable(): Promise<void> {
+    const table = this.hosted;
+    if (!this.isSearching() || !table) return;
+    this.stopTableTimer();
+    this.hosted = null;
+    if (table.accepted.size === 0) {
+      if (this.isTimeOver) await this.endSearchAlone();
+      return;
+    }
+
+    const epoch = this.searchEpoch;
+    const me = this.activePlayer!;
+    const { onStatusChange, onMatchFound } = this.callbacks;
+    this.status = 'matched';
+    onStatusChange?.('matched');
+
+    const humans = [me, ...table.accepted.values()];
+    const bots = this.pickBots(QUICK_MATCH_PLAYERS - humans.length, humans);
+    const roomCode = generateQuickMatchCode();
+    const dealt = createGame(
+      shuffle([
+        ...humans.map((human) => ({ ...human, isBot: false, countsTowardCareerStats: true })),
+        ...bots.map((bot) => toQuickMatchSeat(bot)),
+      ]),
+      'multiplayer',
+      { allowStacking: true }
+    );
+    // The bots of an online table are played by the phone of the host, see GameScreen
+    dealt.players = dealt.players.map((seat) => (seat.isBot ? { ...seat, isBotControlled: true } : seat));
+    const initialState = stampOnlineMatchTimer(dealt);
+
+    await this.send('table_start', {
+      tableId: table.tableId,
+      roomCode,
+      sentAt: Date.now(),
+      initialState: compactGameStateForBroadcast(initialState),
+    });
+    await this.stopSearching();
+    await this.rooms.createRoom(me, roomCode).catch(() => {});
+    if (this.searchEpoch !== epoch) return;
+    onMatchFound?.({ initialState, myPlayerId: me.id, roomCode, isBotMatch: false, isRecoveryMatch: false });
+  }
+
+  // ===========================================================================
+  // Joining the table of somebody else
+  // ===========================================================================
+
+  private handleInvite(payload: any): void {
+    const me = this.activePlayer!;
+    const { tableId, hostId, invitedIds } = payload;
+    if (typeof tableId !== 'string' || typeof hostId !== 'string') return;
+    if (!Array.isArray(invitedIds) || !invitedIds.includes(me.id)) return;
+
+    // Two hosts at the same time: the smaller id goes on
+    const currentHostId = this.joined?.hostId ?? (this.hosted ? me.id : null);
+    if (currentHostId !== null && currentHostId < hostId) return;
+    if (this.hosted) void this.send('table_cancel', { tableId: this.hosted.tableId });
+    if (this.joined) void this.send('table_leave', { tableId: this.joined.tableId, playerId: me.id });
+    this.hosted = null;
+    this.joined = { tableId, hostId };
+    void this.send('table_accept', { tableId, player: me });
+    this.startTableTimer(() => this.leaveTable(), START_WAIT_MS);
+  }
+
+  private handleCancel(payload: any): void {
+    if (this.joined?.tableId === payload.tableId) this.leaveTable();
+  }
+
+  /** The table did not come about: search on, or host one if the time is over. */
+  private leaveTable(): void {
+    this.stopTableTimer();
+    this.joined = null;
+    if (this.isTimeOver) this.hostTable();
+  }
+
+  private async handleStart(payload: any, epoch: number): Promise<void> {
+    const me = this.activePlayer!;
+    const { tableId, roomCode, initialState, sentAt } = payload;
+    if (!this.joined || this.joined.tableId !== tableId || typeof roomCode !== 'string') return;
+    if (!initialState?.players?.some((seat: any) => seat?.id === me.id)) {
+      this.leaveTable();
+      return;
+    }
+    const { hostId } = this.joined;
+    const { onStatusChange, onMatchFound } = this.callbacks;
+    this.status = 'matched';
+    onStatusChange?.('matched');
+    await this.stopSearching();
+    await this.rooms.joinRoom(roomCode, me, { isMatchRunning: true, hostId }).catch(() => {});
+    if (this.searchEpoch !== epoch) return;
+    onMatchFound?.({
+      initialState: toLocalClock(initialState as GameState, sentAt),
+      myPlayerId: me.id,
+      roomCode,
+      isBotMatch: false,
+      isRecoveryMatch: false,
+    });
+  }
+
+  // ===========================================================================
+  // Bots
+  // ===========================================================================
+
+  private pickBots(count: number, humans: QueuedPlayer[]) {
+    if (!this.isBotFillOn) return [];
+    const bots = pickQuickMatchBots(count, {
+      excludeIds: this.lastBotIds,
+      excludeNames: humans.map(({ name }) => name),
+    });
+    this.lastBotIds = bots.map(({ id }) => id);
+    return bots;
+  }
+
+  private async endSearchAlone(): Promise<void> {
+    if (this.isBotFillOn) return this.startBotMatch();
+    const { onNobodyFound } = this.callbacks;
+    await this.cancelMatchmaking();
+    onNobodyFound?.();
+  }
+
+  /** Nobody else is searching. After two lost matches in a row the bots play gently. */
+  private async startBotMatch(): Promise<void> {
+    const epoch = this.searchEpoch;
+    const me = this.activePlayer!;
+    const { onStatusChange, onMatchFound } = this.callbacks;
+    this.status = 'matched';
+    onStatusChange?.('matched');
+    void this.stopSearching();
+
+    const isRecoveryMatch = await adService.shouldTriggerRecoveryBotMatch().catch(() => false);
+    if (this.searchEpoch !== epoch) return;
+    const initialState = createGame(
+      [
+        { ...me, isBot: false },
+        ...this.pickBots(QUICK_MATCH_PLAYERS - 1, [me]).map((bot) => toQuickMatchSeat(bot, isRecoveryMatch)),
+      ],
+      'vs_bot',
+      { allowStacking: true }
+    );
+    if (isRecoveryMatch) initialState.isRecoveryMatch = true;
+    onMatchFound?.({ initialState, myPlayerId: me.id, roomCode: 'BOT_MATCH', isBotMatch: true, isRecoveryMatch });
+  }
+
+  // ===========================================================================
+  // Clean-up
+  // ===========================================================================
+
+  private startTableTimer(onEnd: () => void, ms: number): void {
+    this.stopTableTimer();
+    this.tableTimer = setTimeout(onEnd, ms);
+  }
+
+  private stopTableTimer(): void {
+    if (this.tableTimer) clearTimeout(this.tableTimer);
+    this.tableTimer = null;
+  }
+
+  private async stopSearching(): Promise<void> {
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    this.searchTimer = null;
+    this.tickTimer = null;
+    this.stopTableTimer();
+    this.queue = [];
+    this.hosted = null;
+    this.joined = null;
+    this.isConnected = false;
+
+    const { channel } = this;
+    this.channel = null;
+    if (!channel) return;
+    // A slow connection must not hold up the match
+    await Promise.race([
+      Promise.allSettled([
+        Promise.resolve().then(() => channel.untrack()),
+        Promise.resolve().then(() => supabase.removeChannel(channel)),
+      ]),
+      new Promise<void>((resolve) => setTimeout(resolve, 400)),
+    ]);
   }
 }
 

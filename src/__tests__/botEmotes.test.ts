@@ -18,9 +18,14 @@ import {
   pickBotEmoteForEvent,
 } from '../utils/botEmotes';
 import {
-  SIGNATURE_QUICK_MATCH_BOTS,
   UNDERCOVER_QUICK_MATCH_BOTS,
 } from '../constants/quickMatchBots';
+
+const OFFLINE_BOTS = [
+  { id: 'bot1', name: 'CyberBot', countsTowardCareerStats: false },
+  { id: 'bot2', name: 'NovaBot', countsTowardCareerStats: false },
+  { id: 'bot3', name: 'EchoBot', countsTowardCareerStats: false },
+];
 
 describe('Bot Situational Emoji Reactions Engine', () => {
   test('maps action cards (+2, +4, Skip, Reverse) and excludes normal number cards', () => {
@@ -208,7 +213,7 @@ describe('Bot Situational Emoji Reactions Engine', () => {
     );
   });
 
-  test('allows ONLY the 20 undercover Quick Match bots and blocks all 3 signature bots and Solo bots', () => {
+  test('allows ONLY the Quick Match bots and blocks the bots of the offline modes', () => {
     for (const uBot of UNDERCOVER_QUICK_MATCH_BOTS) {
       assert.strictEqual(
         isUndercoverEmoteEligible({
@@ -222,7 +227,7 @@ describe('Bot Situational Emoji Reactions Engine', () => {
       );
     }
 
-    for (const sBot of SIGNATURE_QUICK_MATCH_BOTS) {
+    for (const sBot of OFFLINE_BOTS) {
       assert.strictEqual(
         isUndercoverEmoteEligible({
           id: sBot.id,

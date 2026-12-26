@@ -136,7 +136,7 @@ describe('Buttons answer at once', () => {
     await waitAtMost(Promise.resolve(), 60_000);
     await assert.rejects(waitAtMost(Promise.reject(new Error('no')), 60));
     const screen = read('src/screens/GameScreen.tsx');
-    assert.equal(screen.split('waitAtMost(multiplayerService.leaveRoom(), LEAVE_ROOM_WAIT_MS)').length - 1, 2);
+    assert.equal(screen.split('waitAtMost(multiplayerService.leaveRoom(), LEAVE_ROOM_WAIT_MS)').length - 1, 3);
   });
 
   test('Play Online opens before the internet check', () => {

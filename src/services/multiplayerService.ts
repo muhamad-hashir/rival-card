@@ -7,6 +7,7 @@ import {
   computeMatchDealDurationMs,
 } from '../gameEngine';
 import type { GameState, Player } from '../types';
+import { reclaimHumanControl } from '../utils/onlineDisconnectEngine';
 import type { ThrowMessage } from '../utils/throwables';
 
 /**
@@ -83,6 +84,37 @@ export function compactGameStateForBroadcast(
   };
 }
 
+/** Clocks of two phones this close together are treated as the same. */
+const CLOCK_TOLERANCE_MS = 2_000;
+
+/**
+ * Times in a message are from the clock of the phone that sent it. If that clock is clearly different, a match would
+ * end too early or a Shield could not be used. `knownStart` is when this match started on this phone.
+ */
+export function toLocalClock(
+  state: GameState,
+  sentAt: unknown,
+  knownStart: number | null = null,
+  nowMs: number = Date.now()
+): GameState {
+  if (typeof sentAt !== 'number' || !Number.isFinite(sentAt)) return state;
+  const difference = nowMs - sentAt;
+  if (Math.abs(difference) < CLOCK_TOLERANCE_MS) return state;
+  let { matchStartedAt } = state;
+  if (matchStartedAt) {
+    matchStartedAt += difference;
+    // Always the same start, otherwise it would move a little with every message
+    if (knownStart !== null && Math.abs(matchStartedAt - knownStart) < 5_000) matchStartedAt = knownStart;
+  }
+  return {
+    ...state,
+    matchStartedAt,
+    ...(state.pendingDefense
+      ? { pendingDefense: { ...state.pendingDefense, expiresAt: state.pendingDefense.expiresAt + difference } }
+      : {}),
+  };
+}
+
 async function runWithRoomTimeout<T>(promise: PromiseLike<T>, timeoutMs: number = 1500): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -105,7 +137,8 @@ async function runWithRoomTimeout<T>(promise: PromiseLike<T>, timeoutMs: number 
  */
 export async function deleteRoomRecord(roomCode: string): Promise<void> {
   const cleanCode = roomCode?.trim();
-  if (!cleanCode) return;
+  // A Quick Match never has a row
+  if (!cleanCode || isQuickMatchCode(cleanCode)) return;
   await runWithRoomTimeout(supabase.from('rooms').delete().eq('code', cleanCode));
 }
 
@@ -281,11 +314,65 @@ export interface MultiplayerCallbacks {
   onStateSnapshotReceived?: (state: GameState) => void;
 }
 
+/** What only a running match listens to. */
+const MATCH_CALLBACKS = [
+  'onGameStateUpdate',
+  'onTauntReceived',
+  'onRivalCalled',
+  'onSeriesNextMatch',
+  'onPlayerLeft',
+  'onPeerDisconnected',
+  'onPeerReconnected',
+  'onControlReclaimed',
+  'onReconnecting',
+  'onReconnected',
+  'onStateSnapshotRequested',
+  'onStateSnapshotReceived',
+] as const satisfies ReadonlyArray<keyof MultiplayerCallbacks>;
+
+/** A host answers a new guest at once. Asked this often while nobody else is there, there is no such room. */
+const JOIN_TRIES = 3;
+const JOIN_RETRY_MS = 2_000;
+
 /**
  * Generate a random 4-digit room code between 1000 and 9999.
  */
 export function generateRoomCode(): string {
   return Math.floor(1000 + Math.random() * 9000).toString();
+}
+
+const QUICK_MATCH_CODE_LENGTH = 24;
+const QUICK_MATCH_CODE = new RegExp(`^qm[a-z0-9]{${QUICK_MATCH_CODE_LENGTH}}$`);
+
+/** Nobody types the code of a Quick Match, so it is long enough that two matches never get the same one. */
+export function generateQuickMatchCode(): string {
+  let code = 'qm';
+  for (let i = 0; i < QUICK_MATCH_CODE_LENGTH; i++) code += Math.floor(Math.random() * 36).toString(36);
+  return code;
+}
+
+export function isQuickMatchCode(code: string): boolean {
+  return QUICK_MATCH_CODE.test(code);
+}
+
+/** The server confirms every message. Without a receipt after this time, this phone is cut off. */
+const RECEIPT_WAIT_MS = 4_000;
+/** How long a phone that was cut off waits for the table of the others. */
+const ANSWER_WAIT_MS = 3_000;
+/** A move sent just before a player came back still says that the player is away. For this long, that is ignored. */
+const SEAT_KEEP_MS = 3_000;
+/** Leaving and reconnecting do not wait longer than this for a dead connection. */
+const CLOSE_WAIT_MS = 800;
+
+function waitAtMostMs(promise: PromiseLike<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const end = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    Promise.resolve(promise).then(end, end);
+  });
 }
 
 /**
@@ -308,6 +395,29 @@ export class MultiplayerService {
   private onlinePresenceIds: Set<string> = new Set();
   private throwListeners: Set<(payload: unknown) => void> = new Set();
 
+  // Every move has a number, and every phone keeps the highest one. If two players act at the same moment, both
+  // moves have the same number and the larger player id counts, so all phones show the same table.
+  private revision: number = 0;
+  private revisionAuthor: string = '';
+  private latestState: GameState | null = null;
+  private matchStart: number | null = null;
+  /** A move made without connection. It is sent when the connection is back. */
+  private unsentMove: Record<string, unknown> | null = null;
+  private isSnapshotWanted: boolean = false;
+  private joinTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // A phone without internet does not notice it at once, and could play on alone. So it counts which moves have
+  // reached the others. When it is back, it asks for their table first: what they did counts, not what it did alone.
+  private confirmedRevision: number = 0;
+  private matchCount: number = 0;
+  private isSyncing: boolean = false;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private hostId: string | null = null;
+  private receiptWaitMs = RECEIPT_WAIT_MS;
+  private answerWaitMs = ANSWER_WAIT_MS;
+  private seatKeepMs = SEAT_KEEP_MS;
+  private keepsSeatUntil = 0;
+
   public getOnlinePresenceIds(): string[] {
     return Array.from(this.onlinePresenceIds);
   }
@@ -321,6 +431,7 @@ export class MultiplayerService {
   ): Promise<{ isPlaying: boolean; reason?: 'finished' | 'missing' | 'unknown' }> {
     const cleanCode = roomCode?.trim();
     if (!cleanCode) return { isPlaying: false, reason: 'missing' };
+    if (isQuickMatchCode(cleanCode)) return { isPlaying: true, reason: 'unknown' };
 
     const res: any = await runWithRoomTimeout(
       supabase
@@ -371,6 +482,204 @@ export class MultiplayerService {
     this.callbacks = { ...this.callbacks, ...callbacks };
   }
 
+  /** The match screen has closed: nothing may reach it any more. */
+  public clearMatchCallbacks(): void {
+    for (const name of MATCH_CALLBACKS) delete this.callbacks[name];
+  }
+
+  // Moves in the right order
+
+  private isNewer(revision: number, author: string): boolean {
+    return revision > this.revision || (revision === this.revision && author > this.revisionAuthor);
+  }
+
+  /** Remembers a table from another phone and returns it with the times of this phone. */
+  private takeState(state: GameState, payload: any): GameState {
+    const localState = this.keepSeat(toLocalClock(state, payload?.sentAt, this.matchStart));
+    if (typeof payload?.revision === 'number') {
+      this.revision = payload.revision;
+      this.revisionAuthor = String(payload.revisionAuthor ?? payload.senderId ?? '');
+    }
+    this.confirmedRevision = this.revision;
+    this.latestState = localState;
+    this.matchStart = localState.matchStartedAt ?? null;
+    return localState;
+  }
+
+  /** This player is back, but the sender did not know it yet: tells everybody again. */
+  private keepSeat(state: GameState): GameState {
+    const id = this.myPlayer?.id;
+    if (!id || Date.now() >= this.keepsSeatUntil || state.isGameOver) return state;
+    if (!state.players.some((p) => p.id === id && p.isBotControlled)) return state;
+    void this.sendReclaim(id);
+    return reclaimHumanControl(state, id);
+  }
+
+  /** The same for a table this phone made. Returns what goes along with it. */
+  private stampState(state: GameState): Record<string, unknown> {
+    this.revision += 1;
+    this.revisionAuthor = this.myPlayer?.id || '';
+    this.latestState = state;
+    this.matchStart = state.matchStartedAt ?? null;
+    return { revision: this.revision, revisionAuthor: this.revisionAuthor, sentAt: Date.now() };
+  }
+
+  /** True when this phone was cut off and the others have played on: then their table replaces ours. */
+  private hasMissed(revision: unknown): boolean {
+    return this.isSyncing && typeof revision === 'number' && revision > this.confirmedRevision;
+  }
+
+  /** The last move of this phone has not reached the others yet. Until then it plays for nobody else. */
+  public hasUnconfirmedMove(): boolean {
+    return this.revision > this.confirmedRevision;
+  }
+
+  /** The player whose phone plays the bots, if known. */
+  public getHostId(): string | null {
+    return this.hostId;
+  }
+
+  private async sendMove(payload: Record<string, unknown>): Promise<void> {
+    const { channel, matchCount } = this;
+    if (!channel) return;
+    const isSent = await this.sendWithReceipt('game_state_action', payload);
+    if (isSent && this.channel === channel && this.matchCount === matchCount) {
+      this.confirmedRevision = Math.max(this.confirmedRevision, Number(payload.revision) || 0);
+    }
+  }
+
+  /** False: the message did not get through, and this phone connects again. */
+  private async sendWithReceipt(event: string, payload: Record<string, unknown>): Promise<boolean> {
+    const { channel } = this;
+    if (!channel) return false;
+    let result: unknown;
+    try {
+      result = await channel.send({ type: 'broadcast', event, payload }, { timeout: this.receiptWaitMs });
+    } catch (err: any) {
+      console.warn(`Failed to send ${event}:`, err?.message || err);
+      result = 'error';
+    }
+    if (result !== 'timed out' && result !== 'error') return true;
+    if (this.channel === channel) this.handleCutOff();
+    return false;
+  }
+
+  private handleCutOff(): void {
+    if (!this.currentRoomCode || this.isExplicitlyLeaving || this.reconnectTimer) return;
+    this.isReconnecting = true;
+    this.callbacks.onReconnecting?.(this.reconnectAttempts + 1);
+    void this.reconnect();
+  }
+
+  // Back in the match
+
+  private stopSync(): void {
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+    this.isSyncing = false;
+  }
+
+  private isAlone(): boolean {
+    const present = this.channel?.presenceState?.() ?? {};
+    return !Object.keys(present).some((id) => id && id !== this.myPlayer?.id);
+  }
+
+  /** Asks the others for their table. The match waits for it on this phone. */
+  private startSync(wasConnected: boolean = false): void {
+    this.stopSync();
+    this.isSyncing = true;
+    this.syncTimer = setTimeout(() => {
+      // Nobody there after a lost connection: alone this phone would only win against empty seats
+      if (!wasConnected && this.isAlone()) this.startSync();
+      else this.finishSync();
+    }, this.answerWaitMs);
+    void this.requestStateSnapshot();
+  }
+
+  private finishSync(): void {
+    if (!this.isSyncing) return;
+    this.stopSync();
+    this.isReconnecting = false;
+    if (this.hasUnconfirmedMove()) this.sendLatestMove();
+    this.callbacks.onReconnected?.();
+  }
+
+  /** The others have not played on, so the last move of this phone still counts. */
+  private sendLatestMove(): void {
+    if (!this.latestState) return;
+    void this.sendMove({
+      state: compactGameStateForBroadcast(this.latestState),
+      senderId: this.revisionAuthor,
+      actionDescription: 'Move sent again',
+      revision: this.revision,
+      revisionAuthor: this.revisionAuthor,
+      sentAt: Date.now(),
+    });
+  }
+
+  /**
+   * The app is in front again. Moves may be missing, so the match waits until the others have answered.
+   * False: there is no room to go back to.
+   */
+  public resume(): boolean {
+    if (!this.currentRoomCode || !this.myPlayer) return false;
+    if (this.isReconnecting) return true;
+    this.isReconnecting = true;
+    if (this.channel && this.connectionStatus === 'connected') this.startSync(true);
+    else void this.reconnect();
+    return true;
+  }
+
+  private resetMatch(): void {
+    this.stopSync();
+    this.matchCount += 1;
+    this.confirmedRevision = 0;
+    this.keepsSeatUntil = 0;
+    this.revision = 0;
+    this.revisionAuthor = '';
+    this.latestState = null;
+    this.matchStart = null;
+    this.unsentMove = null;
+    this.isSnapshotWanted = false;
+    this.stopJoinTimer();
+  }
+
+  // Joining a room
+
+  private stopJoinTimer(): void {
+    if (this.joinTimer) clearTimeout(this.joinTimer);
+    this.joinTimer = null;
+  }
+
+  /** Tells the host we are here, until the host answers with the list of players. */
+  private announceArrival(triesLeft: number = JOIN_TRIES): void {
+    this.stopJoinTimer();
+    if (!this.channel || !this.myPlayer || this.connectionStatus !== 'connected') return;
+    if (triesLeft === 0) {
+      void this.leaveRoom().then(() =>
+        this.callbacks.onError?.('Room not found. Check the code, and ask your friend to keep the room open.')
+      );
+      return;
+    }
+    Promise.resolve(
+      this.channel.send({ type: 'broadcast', event: 'player_joined', payload: { player: this.myPlayer } })
+    ).catch(() => {});
+    this.joinTimer = setTimeout(() => {
+      // Somebody is there: the host may just be in another app, sharing the code
+      const isAlone = ![...this.onlinePresenceIds].some((id) => id !== this.myPlayer?.id);
+      this.announceArrival(isAlone ? triesLeft - 1 : JOIN_TRIES);
+    }, JOIN_RETRY_MS);
+  }
+
+  /** Host only: a guest whose app was closed, and who did not come back, gives the seat free. */
+  public removeAbsentPlayer(playerId: string): void {
+    if (!this.myPlayer?.isHost || playerId === this.myPlayer.id || this.onlinePresenceIds.has(playerId)) return;
+    if (!this.roomPlayers.some((p) => p.id === playerId)) return;
+    this.roomPlayers = this.roomPlayers.filter((p) => p.id !== playerId);
+    this.callbacks.onRoomPlayersUpdate?.(this.roomPlayers);
+    this.broadcastRoomPlayers().catch(() => {});
+  }
+
   private setStatus(status: ConnectionStatus): void {
     this.connectionStatus = status;
     this.callbacks.onConnectionChange?.(status);
@@ -387,6 +696,7 @@ export class MultiplayerService {
 
     const code = preferredCode || generateRoomCode();
     this.currentRoomCode = code;
+    this.hostId = playerInfo.id;
     this.myPlayer = {
       id: playerInfo.id,
       name: playerInfo.name,
@@ -414,17 +724,19 @@ export class MultiplayerService {
    */
   public async joinRoom(
     roomCode: string,
-    playerInfo: { id: string; name: string; avatarId?: string }
+    playerInfo: { id: string; name: string; avatarId?: string },
+    { isMatchRunning = false, hostId = null }: { isMatchRunning?: boolean; hostId?: string | null } = {}
   ): Promise<boolean> {
     await this.leaveRoom();
 
     const cleanCode = roomCode.trim();
-    if (!/^\d{4}$/.test(cleanCode)) {
+    if (!/^\d{4}$/.test(cleanCode) && !isQuickMatchCode(cleanCode)) {
       this.callbacks.onError?.('Room code must be a 4-digit number.');
       return false;
     }
 
     this.currentRoomCode = cleanCode;
+    this.hostId = hostId;
     this.myPlayer = {
       id: playerInfo.id,
       name: playerInfo.name,
@@ -437,6 +749,8 @@ export class MultiplayerService {
 
     // Cache active session
     await saveActiveMatchSession(cleanCode, playerInfo.id);
+    // No waiting for the host in a running match, but moves may have been made before we were connected
+    this.isSnapshotWanted = isMatchRunning;
 
     this.setStatus('connecting');
     this.setupChannel(cleanCode, false);
@@ -449,13 +763,15 @@ export class MultiplayerService {
    */
   private setupChannel(roomCode: string, isHost: boolean): void {
     const channelName = `rival_room_${roomCode}`;
+    const isMatchRunning = this.isSnapshotWanted || this.latestState !== null;
 
-    this.channel = supabase.channel(channelName, {
+    const channel = supabase.channel(channelName, {
       config: {
         presence: { key: this.myPlayer?.id || `anon_${Date.now()}` },
-        broadcast: { self: false },
+        broadcast: { self: false, ack: true },
       },
     });
+    this.channel = channel;
 
     // 1. New Player Joined Lobby
     this.channel.on('broadcast', { event: 'player_joined' }, ({ payload }) => {
@@ -513,7 +829,9 @@ export class MultiplayerService {
     this.channel.on('broadcast', { event: 'room_players_sync' }, ({ payload }) => {
       const players = payload?.players as RoomPlayer[];
       if (Array.isArray(players)) {
+        this.stopJoinTimer();
         this.roomPlayers = players.slice(0, MAX_ROOM_PLAYERS);
+        this.hostId = players.find((p) => p?.isHost)?.id ?? this.hostId;
         this.callbacks.onRoomPlayersUpdate?.(this.roomPlayers);
       }
     });
@@ -522,7 +840,8 @@ export class MultiplayerService {
     this.channel.on('broadcast', { event: 'game_start' }, ({ payload }) => {
       const initialState = payload?.initialState as GameState;
       if (initialState) {
-        this.callbacks.onGameStarted?.(initialState);
+        this.resetMatch();
+        this.callbacks.onGameStarted?.(this.takeState(initialState, payload));
       }
     });
 
@@ -532,9 +851,16 @@ export class MultiplayerService {
       const senderId = payload?.senderId as string;
       const actionDescription = (payload?.actionDescription as string) || 'Opponent made a move';
 
-      if (state) {
-        this.callbacks.onGameStateUpdate?.(state, senderId, actionDescription);
+      if (!state) return;
+      // App versions 7 and 8 send no number: their moves always count, as before
+      const revision = payload?.revision;
+      const author = String(payload?.revisionAuthor ?? senderId);
+      if (typeof revision === 'number' && !this.isNewer(revision, author) && !this.hasMissed(revision)) {
+        // The sender has missed something
+        if (revision < this.revision) this.callbacks.onStateSnapshotRequested?.(senderId);
+        return;
       }
+      this.callbacks.onGameStateUpdate?.(this.takeState(state, payload), senderId, actionDescription);
     });
 
     // 5. State Snapshot Request (sent by reconnecting player)
@@ -548,16 +874,23 @@ export class MultiplayerService {
     // 6. Authoritative State Snapshot (received by reconnecting player)
     this.channel.on('broadcast', { event: 'state_snapshot' }, ({ payload }) => {
       const targetId = payload?.targetId as string;
-      const state = payload?.state as GameState;
+      if (!payload?.state || (targetId && targetId !== this.myPlayer?.id)) return;
+      const revision = payload?.revision;
+      const author = String(payload?.revisionAuthor ?? '');
+      const isOutdated =
+        typeof revision === 'number' &&
+        !this.isNewer(revision, author) &&
+        !this.hasMissed(revision) &&
+        !(revision === this.revision && author === this.revisionAuthor);
 
-      if (state && (!targetId || targetId === this.myPlayer?.id)) {
-        this.callbacks.onStateSnapshotReceived?.(state);
-        this.callbacks.onGameStateUpdate?.(state, 'host', 'Authoritative state recovered');
-        if (this.isReconnecting) {
-          this.isReconnecting = false;
-          this.callbacks.onReconnected?.();
-        }
+      if (typeof payload.hostId === 'string') this.hostId = payload.hostId;
+      if (!isOutdated) {
+        const state = this.takeState(payload.state as GameState, payload);
+        // Only one of the two: the second one would undo that the screen gave the seat back to this player
+        if (this.callbacks.onStateSnapshotReceived) this.callbacks.onStateSnapshotReceived(state);
+        else this.callbacks.onGameStateUpdate?.(state, 'host', 'Authoritative state recovered');
       }
+      this.finishSync();
     });
 
     // 7. Live Taunt Emote
@@ -589,7 +922,12 @@ export class MultiplayerService {
       const nextState = payload?.nextState as GameState;
       const isNewSeries = Boolean(payload?.isNewSeries);
       if (nextState) {
-        this.callbacks.onSeriesNextMatch?.(nextState, isNewSeries);
+        // Two phones may start the next match when the host is away
+        const revision = payload?.revision;
+        const author = String(payload?.revisionAuthor ?? '');
+        if (typeof revision === 'number' && !this.isNewer(revision, author)) return;
+        this.matchStart = null;
+        this.callbacks.onSeriesNextMatch?.(this.takeState(nextState, payload), isNewSeries);
       }
     });
 
@@ -616,7 +954,7 @@ export class MultiplayerService {
 
     // 8c. Realtime Presence Sync / Leave / Join monitoring for disconnected peer detection
     this.channel.on('presence', { event: 'sync' }, () => {
-      if (!this.channel || typeof this.channel.presenceState !== 'function') return;
+      if (this.channel !== channel || typeof this.channel.presenceState !== 'function') return;
       const state = this.channel.presenceState() || {};
       const nextOnline = new Set<string>(Object.keys(state).filter(Boolean));
       for (const id of nextOnline) {
@@ -627,8 +965,10 @@ export class MultiplayerService {
       this.onlinePresenceIds = nextOnline;
     });
 
-    this.channel.on('presence', { event: 'leave' }, ({ key }: any) => {
-      if (key && key !== this.myPlayer?.id && !this.isExplicitlyLeaving) {
+    this.channel.on('presence', { event: 'leave' }, ({ key, currentPresences }: any) => {
+      // The server gives up an old connection up to a minute later. The player may be back with a new one.
+      if (currentPresences?.length > 0) return;
+      if (this.channel === channel && key && key !== this.myPlayer?.id && !this.isExplicitlyLeaving) {
         this.onlinePresenceIds.delete(key);
         this.callbacks.onPeerDisconnected?.(key);
       }
@@ -636,10 +976,11 @@ export class MultiplayerService {
 
     // Subscribe to channel with connection monitoring
     this.channel.subscribe((status) => {
+      // The end of an earlier connection is no news for this one
+      if (this.channel !== channel) return;
       if (status === 'SUBSCRIBED') {
         this.setStatus('connected');
         const wasReconnecting = this.isReconnecting;
-        this.isReconnecting = false;
         this.reconnectAttempts = 0;
         if (this.reconnectTimer) {
           clearTimeout(this.reconnectTimer);
@@ -663,20 +1004,17 @@ export class MultiplayerService {
         }
 
         // If guest just joined, announce arrival to host
-        if (!isHost && this.myPlayer) {
-          this.channel?.send({
-            type: 'broadcast',
-            event: 'player_joined',
-            payload: { player: this.myPlayer },
-          });
-        }
+        if (!isHost && !isMatchRunning) this.announceArrival();
 
-        // If recovering from connection drop, announce reconnected, reclaim control, and request snapshot
+        const { unsentMove } = this;
+        this.unsentMove = null;
+        // After a lost connection the table of the others comes first
         if (wasReconnecting) {
-          this.callbacks.onReconnected?.();
-          if (this.myPlayer?.id) {
-            this.broadcastReclaimControl(this.myPlayer.id).catch(() => {});
-          }
+          this.startSync();
+          return;
+        }
+        if (unsentMove) void this.sendMove({ ...unsentMove, sentAt: Date.now() });
+        if (this.isSnapshotWanted) {
           this.requestStateSnapshot();
         }
       } else if (status === 'CLOSED') {
@@ -726,16 +1064,18 @@ export class MultiplayerService {
     if (!this.currentRoomCode || !this.myPlayer) return;
 
     try {
-      if (this.channel) {
-        try {
-          await supabase.removeChannel(this.channel);
-        } catch {
-          // ignore
-        }
-        this.channel = null;
-      }
-
+      const oldChannel = this.channel;
+      const { matchCount } = this;
+      this.channel = null;
+      this.stopSync();
+      this.isReconnecting = true;
       this.setStatus('connecting');
+      // A dead connection can look open for a long time, so this always makes a new one
+      await waitAtMostMs(supabase.realtime.disconnect(), this.receiptWaitMs);
+      if (oldChannel) await waitAtMostMs(supabase.removeChannel(oldChannel), CLOSE_WAIT_MS);
+      // Left, or connected again, in the meantime
+      if (!this.currentRoomCode || !this.myPlayer || this.channel || this.matchCount !== matchCount) return;
+
       this.setupChannel(this.currentRoomCode, this.myPlayer.isHost);
     } catch (err) {
       console.warn('Reconnection attempt failed:', err);
@@ -747,17 +1087,11 @@ export class MultiplayerService {
    * Request latest authoritative state snapshot from the room host.
    */
   public async requestStateSnapshot(): Promise<void> {
+    // Asked too early, it is sent as soon as we are connected
+    this.isSnapshotWanted = true;
     if (!this.channel || this.connectionStatus !== 'connected' || !this.myPlayer) return;
-
-    try {
-      await this.channel.send({
-        type: 'broadcast',
-        event: 'request_state_snapshot',
-        payload: { requesterId: this.myPlayer.id },
-      });
-    } catch (err: any) {
-      console.warn('Failed to send request_state_snapshot:', err?.message || err);
-    }
+    this.isSnapshotWanted = false;
+    await this.sendWithReceipt('request_state_snapshot', { requesterId: this.myPlayer.id });
   }
 
   /**
@@ -765,15 +1099,22 @@ export class MultiplayerService {
    */
   public async broadcastStateSnapshot(state: GameState, targetPlayerId?: string): Promise<void> {
     if (!this.channel || this.connectionStatus !== 'connected') return;
+    // This phone was cut off itself and does not know the current table
+    if (this.isReconnecting) return;
 
     try {
       await this.channel.send({
         type: 'broadcast',
         event: 'state_snapshot',
         payload: {
-          state: compactGameStateForBroadcast(state),
+          // The table that belongs to the number
+          state: compactGameStateForBroadcast(this.latestState ?? state),
           targetId: targetPlayerId,
           senderId: this.myPlayer?.id,
+          revision: this.revision,
+          revisionAuthor: this.revisionAuthor,
+          hostId: this.hostId,
+          sentAt: Date.now(),
         },
       });
     } catch (err: any) {
@@ -800,19 +1141,24 @@ export class MultiplayerService {
 
   /**
    * Start the multiplayer match and broadcast initial game state (Host only).
+   * False: there is no connection, so the others did not get their cards.
    */
-  public async startGame(initialState: GameState): Promise<void> {
-    if (!this.channel || this.connectionStatus !== 'connected') return;
+  public async startGame(initialState: GameState): Promise<boolean> {
+    if (!this.channel || this.connectionStatus !== 'connected') return false;
 
     const syncedState = compactGameStateForBroadcast(stampOnlineMatchTimer(initialState));
+    this.resetMatch();
+    this.latestState = syncedState;
+    this.matchStart = syncedState.matchStartedAt ?? null;
     try {
-      await this.channel.send({
-        type: 'broadcast',
-        event: 'game_start',
-        payload: { initialState: syncedState },
-      });
+      const result = await this.channel.send(
+        { type: 'broadcast', event: 'game_start', payload: { initialState: syncedState, sentAt: Date.now() } },
+        { timeout: this.receiptWaitMs }
+      );
+      return result !== 'timed out' && result !== 'error';
     } catch (err: any) {
       console.warn('Failed to broadcast game start:', err?.message || err);
+      return false;
     }
   }
 
@@ -823,25 +1169,25 @@ export class MultiplayerService {
     state: GameState,
     actionDescription: string = 'Move completed'
   ): Promise<void> {
-    if (!this.channel || this.connectionStatus !== 'connected') return;
+    if (!this.currentRoomCode) return;
+    const payload = {
+      state: compactGameStateForBroadcast(state),
+      senderId: this.myPlayer?.id || '',
+      actionDescription,
+      ...this.stampState(state),
+    };
+    // finishSync decides about it, when the table of the others is known
+    if (this.isReconnecting) return;
+    if (!this.channel || this.connectionStatus !== 'connected') {
+      this.unsentMove = payload;
+      return;
+    }
 
     if (state.isGameOver && !state.seriesState?.isPrivateSeries && this.currentRoomCode) {
       markRoomFinished(this.currentRoomCode).catch(() => {});
     }
 
-    try {
-      await this.channel.send({
-        type: 'broadcast',
-        event: 'game_state_action',
-        payload: {
-          state: compactGameStateForBroadcast(state),
-          senderId: this.myPlayer?.id || '',
-          actionDescription,
-        },
-      });
-    } catch (err: any) {
-      console.warn('Failed to broadcast game state:', err?.message || err);
-    }
+    await this.sendMove(payload);
   }
 
   /**
@@ -932,24 +1278,20 @@ export class MultiplayerService {
     if (!this.channel || this.connectionStatus !== 'connected') return;
 
     const syncedState = compactGameStateForBroadcast(stampOnlineMatchTimer(nextState));
-    try {
-      await this.channel.send({
-        type: 'broadcast',
-        event: 'series_next_match',
-        payload: {
-          nextState: syncedState,
-          isNewSeries,
-        },
-      });
-    } catch (err: any) {
-      console.warn('Failed to broadcast series_next_match:', err?.message || err);
-    }
+    const stamp = this.stampState(syncedState);
+    const isSent = await this.sendWithReceipt('series_next_match', { nextState: syncedState, isNewSeries, ...stamp });
+    if (isSent) this.confirmedRevision = Math.max(this.confirmedRevision, Number(stamp.revision));
   }
 
   /**
    * Broadcasts that a previously disconnected player has reconnected and reclaimed manual control.
    */
   public async broadcastReclaimControl(playerId: string): Promise<void> {
+    if (playerId === this.myPlayer?.id) this.keepsSeatUntil = Date.now() + this.seatKeepMs;
+    await this.sendReclaim(playerId);
+  }
+
+  private async sendReclaim(playerId: string): Promise<void> {
     if (!this.channel || this.connectionStatus !== 'connected' || !playerId) return;
 
     try {
@@ -982,6 +1324,7 @@ export class MultiplayerService {
     }
     this.reconnectAttempts = 0;
     this.isReconnecting = false;
+    this.resetMatch();
     this.onlinePresenceIds.clear();
     this.setStatus('disconnected');
 
@@ -994,6 +1337,7 @@ export class MultiplayerService {
 
     this.channel = null;
     this.currentRoomCode = null;
+    this.hostId = null;
     this.myPlayer = null;
     this.roomPlayers = [];
 
@@ -1006,24 +1350,23 @@ export class MultiplayerService {
     if (activeChannel) {
       if (departingPlayer) {
         try {
-          await activeChannel.send({
-            type: 'broadcast',
-            event: 'player_left',
-            payload: {
-              playerId: departingPlayer.id,
-              playerName: departingPlayer.name,
+          await activeChannel.send(
+            {
+              type: 'broadcast',
+              event: 'player_left',
+              payload: {
+                playerId: departingPlayer.id,
+                playerName: departingPlayer.name,
+              },
             },
-          });
+            { timeout: CLOSE_WAIT_MS }
+          );
         } catch {
           // Ignore during cleanup
         }
       }
 
-      try {
-        await supabase.removeChannel(activeChannel);
-      } catch {
-        // Ignore channel removal errors
-      }
+      await waitAtMostMs(supabase.removeChannel(activeChannel), CLOSE_WAIT_MS);
     }
 
     this.isExplicitlyLeaving = false;

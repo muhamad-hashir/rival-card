@@ -1,10 +1,12 @@
 // src/utils/onlineDisconnectEngine.ts - Pure UNO! Mobile-style disconnect, forfeit & AI takeover engine
 import {
+  chooseWildColor,
   declareRival,
   getDominantColor,
   hasIdenticalPair,
   isValidMove,
   isWildCard,
+  makeBotMove,
   playCard,
   playPairCards,
   playerDrawCard,
@@ -96,36 +98,42 @@ export function reclaimHumanControl(state: GameState, playerId: string): GameSta
   return changed ? { ...state, players, lastActionTimestamp: Date.now() } : state;
 }
 
+/** Each phone gives the one before it this much time. */
+export const STAND_IN_STEP_MS = 1_500;
+/** The slowest turn of a bot, see getQuickMatchBotThinkingDelayMs. */
+const SLOWEST_BOT_TURN_MS = 3_600;
+
 /**
- * Elects a single authoritative connected client to execute AI Bot Takeover moves
- * in multi-player / 2v2 rooms, preventing duplicate simultaneous move broadcasts.
+ * Bots, and seats nobody plays at the moment, are played by one phone: the host. It may have lost its connection
+ * without anybody knowing, so all phones stand in line: 0 plays at once, 1 only if nothing has happened by then, and
+ * so on. First the host, then the seats in order; players who are away come last. `-1` is not at the table.
  */
-export function shouldClientDriveBotTakeoverTurn(
+export function getStandInRank(
+  state: Pick<GameState, 'players'>,
+  localPlayerId: string | null | undefined,
+  hostId: string | null | undefined,
+  absentPlayerId?: string
+): number {
+  const isAway = (p: Player) => Boolean(p.isBotControlled || p.isDisconnected);
+  const line = state.players
+    .filter((p) => !p.isBot && p.id !== absentPlayerId)
+    .sort((a, b) => Number(isAway(a)) - Number(isAway(b)) || Number(b.id === hostId) - Number(a.id === hostId));
+  return line.findIndex((p) => p.id === localPlayerId);
+}
+
+/** How long this phone waits before it plays the turn of a bot or of an absent player. `-1` means never. */
+export function getStandInTurnDelayMs(
   state: Pick<GameState, 'players' | 'currentTurnIndex' | 'isGameOver' | 'is2v2'>,
   localPlayerId: string | null | undefined,
-  isHost: boolean
-): boolean {
-  if (state.isGameOver || !localPlayerId || isTwoPlayerOnlineMatch(state)) {
-    return false;
-  }
-  const activePlayer = state.players[state.currentTurnIndex];
-  if (!activePlayer || !activePlayer.isBotControlled) {
-    return false;
-  }
-
-  const localPlayer = state.players.find((p) => p.id === localPlayerId);
-  if (!localPlayer || localPlayer.isBotControlled || localPlayer.isDisconnected) {
-    return false;
-  }
-
-  if (isHost) {
-    return true;
-  }
-
-  const fallbackDriver =
-    state.players.find((p) => !p.isBot && !p.isBotControlled && !p.isDisconnected) ??
-    state.players.find((p) => !p.isBot && !p.isBotControlled);
-  return fallbackDriver?.id === localPlayerId;
+  hostId: string | null | undefined,
+  botThinkingMs: number
+): number {
+  const seat = state.players[state.currentTurnIndex];
+  if (state.isGameOver || isTwoPlayerOnlineMatch(state) || !seat?.isBotControlled) return -1;
+  const rank = getStandInRank(state, localPlayerId, hostId);
+  if (rank < 0) return -1;
+  if (!seat.isBot) return ONLINE_BOT_TAKEOVER_DELAY_MS + rank * STAND_IN_STEP_MS;
+  return rank === 0 ? botThinkingMs : SLOWEST_BOT_TURN_MS + rank * STAND_IN_STEP_MS;
 }
 
 /**
@@ -143,6 +151,15 @@ export function executeSafeBotFallbackTurn(
   const topCard = state.discardPile[state.discardPile.length - 1];
   if (!topCard) {
     return { nextState: state, actionDescription: 'No top card available' };
+  }
+
+  // 0. The player has gone after a wild card, before choosing its color
+  if (state.pendingColorChoice && state.pendingWildCard) {
+    const color = getDominantColor(actor.hand);
+    return {
+      nextState: chooseWildColor(state, actor.id, color),
+      actionDescription: `${actor.name} (Bot) picked ${color}`,
+    };
   }
 
   // 1. Resolve active draw stack (+2 / +4)
@@ -236,6 +253,21 @@ export function executeSafeBotFallbackTurn(
   return {
     nextState: passedState,
     actionDescription: `${actor.name} auto-drew & passed`,
+  };
+}
+
+/** One turn of a bot that fills a seat at an online table. */
+export function playOnlineBotTurn(
+  state: GameState
+): { nextState: GameState; actionDescription: string; cardPlayed?: Card } {
+  const bot = state.players[state.currentTurnIndex];
+  const nextState = makeBotMove(state);
+  const topCard = nextState.discardPile[nextState.discardPile.length - 1];
+  const hasPlayed = topCard && topCard.id !== state.discardPile[state.discardPile.length - 1]?.id;
+  return {
+    nextState,
+    actionDescription: hasPlayed ? `${bot.name} played ${topCard.value}` : `${bot.name} drew`,
+    cardPlayed: hasPlayed ? topCard : undefined,
   };
 }
 

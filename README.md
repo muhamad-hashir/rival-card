@@ -53,7 +53,7 @@
 | :--- | :--- | :--- |
 | 🤖 **Play with Bot** | **100% Offline** | Battle smart heuristic AI bots (`1v1`, `3-Player`, or `4-Player`) with reactive Shield/Mirror defense and configurable **Fast Bot Turns**. |
 | 📱 **Pass & Play** | **100% Offline** | Couch multiplayer on one device with an automatic between-turn **Privacy Mask** (`PrivacyMaskModal`) so no one peeks at cards. |
-| ⚡ **Quick Match** | **Online** | Instant public matchmaking queue via Supabase with 12-second fallback to RivalBot and full Career Stats recording. |
+| ⚡ **Quick Match** | **Online** | 4-player matches with whoever is searching right now. After 6 seconds, free seats are filled by bots. Counts for Career Stats. |
 | 🌐 **Custom Rooms (5-Match Series)** | **Online** | Host or join 4-digit private lobbies featuring a **5-Match Series** leaderboard (`PrivateSeriesModal`), live taunts (`TauntBar`), host migration on leave, and automatic match reconnection (`ResumeMatchModal`). |
 
 ---
@@ -144,7 +144,7 @@ rival-card/
 │   ├── services/
 │   │   ├── audioService.ts          # Dual-channel BGM & SFX engine
 │   │   ├── authService.ts           # Native Google Sign-In, Email OTP & session sync
-│   │   ├── matchmakingService.ts    # Quick Match queue + 12s bot fallback
+│   │   ├── matchmakingService.ts    # Quick Match: 4 seats, bots after 6s
 │   │   ├── multiplayerService.ts    # Supabase Realtime room & state snapshot sync
 │   │   ├── playerProfileService.ts  # Local/cloud profile merge, XP & economy payouts
 │   │   ├── rulebookService.ts       # 4-page rulebook data & helpers

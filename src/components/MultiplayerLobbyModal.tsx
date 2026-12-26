@@ -1,5 +1,5 @@
 // src/components/MultiplayerLobbyModal.tsx - Unified Multiplayer Hub (Quick Match & Private Rooms)
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -25,7 +25,8 @@ import {
   stampOnlineMatchTimer,
 } from '../services/multiplayerService';
 import { matchmakingService } from '../services/matchmakingService';
-import { QUICK_MATCH_SEARCH_TIMEOUT_SECONDS } from '../constants/quickMatchBots';
+import type { QueuedPlayer } from '../services/matchmakingService';
+import { QUICK_MATCH_PLAYERS } from '../constants/quickMatchBots';
 import { createGame } from '../gameEngine';
 import {
   createInitialSeriesState,
@@ -47,14 +48,20 @@ import type { GameState } from '../types';
 
 interface MultiplayerLobbyModalProps {
   visible: boolean;
+  /** Opens with the search running, for "Play Again". */
+  startsSearching?: boolean;
   onClose: () => void;
   onGameStart: (gameState: GameState, myPlayerId: string, roomCode: string, isQuickMatch?: boolean) => void;
 }
 
 type PrivateRoomTab = 'host' | 'join';
 
+/** A guest without connection keeps the seat this long. */
+const ABSENT_GUEST_MS = 8_000;
+
 export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   visible,
+  startsSearching = false,
   onClose,
   onGameStart,
 }) => {
@@ -75,7 +82,8 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isStartingSearch, setIsStartingSearch] = useState<boolean>(false);
   const [searchSeconds, setSearchSeconds] = useState<number>(0);
-  const [showQuickMatchInfo, setShowQuickMatchInfo] = useState<boolean>(false);
+  const [foundPlayers, setFoundPlayers] = useState<QueuedPlayer[]>([]);
+  const [isNobodyFound, setIsNobodyFound] = useState<boolean>(false);
 
   const getResolvedPlayerId = useCallback(
     (loadedProfile?: PlayerProfile | null) =>
@@ -83,14 +91,19 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
     [profile?.id, myPlayerId]
   );
 
+  const hasHostRef = useRef(false);
+  /** Goes up with every search and cancel: a search that was cancelled early must not start later. */
+  const searchIdRef = useRef(0);
+
   // Ensure matchmaking state & locks are cleaned up when modal closes or unmounts
   useEffect(() => {
     if (!visible) {
+      searchIdRef.current += 1;
+      setIsNobodyFound(false);
       setIsSearching(false);
       setIsStartingSearch(false);
       setSearchSeconds(0);
       setIsBusy(false);
-      setShowQuickMatchInfo(false);
       matchmakingService.cancelMatchmaking().catch(() => {});
     }
 
@@ -107,23 +120,39 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
       setProfile(p);
     });
 
+    const startRoomMatch = (initialState: GameState) => {
+      soundService.playCardDraw();
+      hapticsService.validPlay();
+      const code = multiplayerService.getRoomCode() || roomCode;
+      onGameStart(initialState, getResolvedPlayerId(), code, false);
+    };
+
     multiplayerService.setCallbacks({
       onConnectionChange: (status) => {
         setConnectionStatus(status);
         if (status === 'disconnected') {
+          hasHostRef.current = false;
           setRoomPlayers([]);
         }
       },
       onRoomPlayersUpdate: (players) => {
+        const me = multiplayerService.getMyPlayer();
+        const isHostGone = hasHostRef.current && !players.some((p) => p.isHost);
+        hasHostRef.current = players.some((p) => p.isHost);
         setRoomPlayers(players);
+        if (me && !me.isHost && isHostGone) {
+          void multiplayerService.leaveRoom();
+          setRoomCode('');
+          errorToastService.showWarning('The host has closed this room.');
+        }
       },
-      onGameStarted: (initialState) => {
-        soundService.playCardDraw();
-        hapticsService.validPlay();
-        const code = multiplayerService.getRoomCode() || roomCode;
-        const resolvedId = getResolvedPlayerId();
-        onGameStart(initialState, resolvedId, code, false);
+      onPeerDisconnected: (playerId) => {
+        // Back within a moment, or the seat is free again
+        setTimeout(() => multiplayerService.removeAbsentPlayer(playerId), ABSENT_GUEST_MS);
       },
+      // The match began while this phone had no connection
+      onStateSnapshotReceived: startRoomMatch,
+      onGameStarted: startRoomMatch,
       onError: (errMsg) => {
         setIsBusy(false);
         hapticsService.invalidMove();
@@ -142,18 +171,26 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   const handleFindMatch = async () => {
     if (isStartingSearch || isSearching) return;
 
+    // The search shows at once; the internet check can take seconds
+    const searchId = ++searchIdRef.current;
+    setIsStartingSearch(true);
+    setSearchSeconds(0);
+    setFoundPlayers([]);
+    setIsNobodyFound(false);
+    hapticsService.cardSelection();
+    soundService.playCardSnap();
     const canProceed = await networkService.ensureOnline('Quick Match');
-    if (!canProceed) return;
+    if (searchId !== searchIdRef.current) return;
+    if (!canProceed) {
+      setIsStartingSearch(false);
+      return;
+    }
 
     try {
-      setIsStartingSearch(true);
-      hapticsService.cardSelection();
-      soundService.playCardSnap();
-
       const userProfile = profile || (await playerProfileService.getProfile());
+      if (searchId !== searchIdRef.current) return;
       const resolvedId = getResolvedPlayerId(userProfile);
       setIsSearching(true);
-      setSearchSeconds(0);
 
       await matchmakingService.startMatchmaking(
         {
@@ -173,6 +210,8 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
           onTick: (secs) => {
             setSearchSeconds(secs);
           },
+          onPlayersChange: setFoundPlayers,
+          onNobodyFound: () => setIsNobodyFound(true),
           onMatchFound: (result) => {
             setIsSearching(false);
             setIsStartingSearch(false);
@@ -189,21 +228,30 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
             errorToastService.showError(errMsg);
             Alert.alert('Matchmaking Notice', errMsg);
           },
-        },
-        QUICK_MATCH_SEARCH_TIMEOUT_SECONDS // 6-second live queue window before bot fallback
+        }
       );
     } catch (err: any) {
       setIsSearching(false);
       Alert.alert('Matchmaking Error', err?.message || 'Could not start matchmaking');
     } finally {
-      setIsStartingSearch(false);
+      if (searchId === searchIdRef.current) setIsStartingSearch(false);
     }
   };
+
+  // "Play Again" comes here with the search already started
+  const findMatchRef = useRef(handleFindMatch);
+  useEffect(() => {
+    findMatchRef.current = handleFindMatch;
+  });
+  useEffect(() => {
+    if (visible && startsSearching) void findMatchRef.current();
+  }, [visible, startsSearching]);
 
   // Handle Quick Match "Cancel Search"
   const handleCancelSearch = async () => {
     hapticsService.cardSnap();
     soundService.playCardSnap();
+    searchIdRef.current += 1;
     setIsStartingSearch(false);
     setIsSearching(false);
     setSearchSeconds(0);
@@ -308,8 +356,12 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
       );
       const initialState = stampOnlineMatchTimer(rawState);
 
-      await multiplayerService.startGame(initialState);
+      const isStarted = await multiplayerService.startGame(initialState);
       setIsBusy(false);
+      if (!isStarted) {
+        Alert.alert('No Connection', 'The match could not start. Check your internet and try again.');
+        return;
+      }
       onGameStart(initialState, resolvedHostId, roomCode, false);
     } catch (err: any) {
       setIsBusy(false);
@@ -320,6 +372,7 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   // Close Hub Modal
   const handleClose = async () => {
     hapticsService.cardSnap();
+    searchIdRef.current += 1;
     setIsStartingSearch(false);
     setIsSearching(false);
     setSearchSeconds(0);
@@ -334,6 +387,7 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   };
 
   const avatarConfig = getAvatarConfig(profile?.avatarId);
+  const isInRoom = connectionStatus === 'connected' && roomCode !== '';
 
   return (
     <Modal
@@ -439,71 +493,42 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
 
             <View style={isLandscape ? styles.landscapeHubRow : undefined}>
               {/* ================================================================= */}
-              {/* CARD 1: QUICK MATCH (1v1 Auto-Matchmaking) */}
+              {/* CARD 1: QUICK MATCH (4 players) */}
               {/* ================================================================= */}
+              {/* Not while a room is open: it would close the room, and push "Start Match" off the screen */}
+              {!isInRoom && (
               <View style={[styles.hubCard, isLandscape && styles.hubCardLandscape]}>
               <View style={styles.cardHeaderRow}>
                 <View style={styles.cardHeaderLeft}>
-                  <View style={styles.cardTitleRow}>
-                    <Text style={styles.cardTitle}>Quick Match</Text>
-                    <TouchableOpacity
-                      onPress={() => {
-                        hapticsService.cardSelection();
-                        soundService.playCardSnap();
-                        setShowQuickMatchInfo((prev) => !prev);
-                      }}
-                      style={[
-                        styles.infoIconBtn,
-                        showQuickMatchInfo && styles.infoIconBtnActive,
-                      ]}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      activeOpacity={0.75}
-                      accessibilityRole="button"
-                      accessibilityLabel="Quick Match 1v1 and 4-player info"
-                      testID="quick-match-info-btn"
-                    >
-                      <Text
-                        style={[
-                          styles.infoIconText,
-                          showQuickMatchInfo && styles.infoIconTextActive,
-                        ]}
-                      >
-                        i
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                  <Text style={styles.cardSub}>Instant 1v1 match with an online rival</Text>
+                  <Text style={styles.cardTitle}>Quick Match</Text>
+                  <Text style={styles.cardSub}>Play against 3 online rivals</Text>
                 </View>
                 <View style={styles.cardBadgeGreen}>
-                  <Text style={styles.cardBadgeGreenText}>1V1 AUTO</Text>
+                  <Text style={styles.cardBadgeGreenText}>4 PLAYERS</Text>
                 </View>
               </View>
 
-              {showQuickMatchInfo && (
-                <View style={styles.quickMatchInfoNote} testID="quick-match-info-note">
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                    <Ionicons name="information-circle" size={16} color="#1D4ED8" />
-                    <Text style={styles.quickMatchInfoTitle}>About Quick Match</Text>
-                  </View>
-                  <Text style={styles.quickMatchInfoBody}>
-                    Quick Match is currently 1v1 while our player base grows. 4-Player Rumble
-                    will be available soon! Want a 4-player match now? Create or join a Private
-                    Room with your friends below.
-                  </Text>
-                </View>
-              )}
-
-              {isSearching ? (
+              {isSearching || isStartingSearch ? (
                 /* Searching Overlay on Card 1 */
                 <View style={styles.searchingOverlay}>
-                  <View style={styles.pulseContainer}>
-                    <ActivityIndicator size="large" color="#10B981" />
+                  <View
+                    style={styles.seats}
+                    accessible
+                    accessibilityLabel={`${foundPlayers.length} of ${QUICK_MATCH_PLAYERS} players found`}
+                  >
+                    {Array.from({ length: QUICK_MATCH_PLAYERS }, (_, seat) => {
+                      const player = foundPlayers[seat];
+                      return player ? (
+                        <AvatarIcon key={player.id} avatarId={player.avatarId} size={42} showCircle />
+                      ) : (
+                        <View key={`free-${seat}`} style={styles.freeSeat}>
+                          <ActivityIndicator size="small" color="#10B981" />
+                        </View>
+                      );
+                    })}
                   </View>
                   <Text style={styles.searchingTimerText}>
-                    Searching for opponent... 0:{searchSeconds < 10 ? `0${searchSeconds}` : searchSeconds}
-                  </Text>
-                  <Text style={styles.searchingHintText}>
-                    Searching live queue • Finding an opponent nearby...
+                    Finding players... 0:{String(searchSeconds).padStart(2, '0')}
                   </Text>
                   <TouchableOpacity
                     style={styles.cancelSearchBtn}
@@ -515,15 +540,21 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
                 </View>
               ) : (
                 /* Normal Quick Match Action */
-                <TouchableOpacity
-                  style={styles.primaryBtn}
-                  onPress={handleFindMatch}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.primaryBtnText}>Find Match</Text>
-                </TouchableOpacity>
+                <>
+                  {isNobodyFound && (
+                    <Text style={styles.searchingTimerText}>No players found. Try again in a moment.</Text>
+                  )}
+                  <TouchableOpacity
+                    style={styles.primaryBtn}
+                    onPress={handleFindMatch}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.primaryBtnText}>{isNobodyFound ? 'Try Again' : 'Find Match'}</Text>
+                  </TouchableOpacity>
+                </>
               )}
             </View>
+              )}
 
             {/* ================================================================= */}
             {/* CARD 2: PRIVATE ROOM (Play with Friends) */}
@@ -936,56 +967,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: 8,
   },
-  cardTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  infoIconBtn: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#E0F2FE',
-    borderWidth: 1.5,
-    borderColor: '#7DD3FC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  infoIconBtnActive: {
-    backgroundColor: '#0284C7',
-    borderColor: '#0369A1',
-  },
-  infoIconText: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 11,
-    color: '#0369A1',
-    lineHeight: 13,
-  },
-  infoIconTextActive: {
-    color: '#FFFFFF',
-  },
-  quickMatchInfoNote: {
-    backgroundColor: '#F0F9FF',
-    borderWidth: 1.5,
-    borderColor: '#BAE6FD',
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    marginBottom: 12,
-  },
-  quickMatchInfoTitle: {
-    ...FONT_DISPLAY,
-    fontSize: 11.5,
-    lineHeight: 14,
-    color: '#0369A1',
-    marginBottom: 3,
-  },
-  quickMatchInfoBody: {
-    ...FONT_BODY,
-    fontSize: 11.5,
-    lineHeight: 16,
-    color: '#334155',
-  },
   cardTitle: {
     ...FONT_DISPLAY,
     fontSize: 18,
@@ -1095,8 +1076,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
   },
-  pulseContainer: {
-    marginVertical: 4,
+  seats: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  freeSeat: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: '#A7D9C3',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchingTimerText: {
     ...FONT_DISPLAY,
@@ -1104,15 +1097,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: '#0F172A',
     marginTop: 8,
-    textAlign: 'center',
-  },
-  searchingHintText: {
-    ...FONT_BODY,
-    fontSize: 12,
-    lineHeight: 14.5,
-    color: '#475569',
-    marginTop: 3,
-    marginBottom: 12,
+    marginBottom: 8,
     textAlign: 'center',
   },
 

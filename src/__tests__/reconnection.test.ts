@@ -19,7 +19,7 @@ import {
   isTwoPlayerOnlineMatch,
   reclaimHumanControl,
   resetMissedTurnsOnManualMove,
-  shouldClientDriveBotTakeoverTurn,
+  getStandInTurnDelayMs,
 } from '../utils/onlineDisconnectEngine';
 import type { GameState } from '../types';
 
@@ -333,8 +333,8 @@ describe('3-4 Player & 2v2 Seamless AI Bot Takeover & Human Reclaim', () => {
 
     // Single authoritative client drives p2's turn cleanly
     const p2TurnState: GameState = { ...botControlledState, currentTurnIndex: 1 };
-    assert.equal(shouldClientDriveBotTakeoverTurn(p2TurnState, 'p1', true), true);
-    assert.equal(shouldClientDriveBotTakeoverTurn(p2TurnState, 'p2', false), false);
+    assert.equal(getStandInTurnDelayMs(p2TurnState, 'p1', 'p1', 0), ONLINE_BOT_TAKEOVER_DELAY_MS);
+    assert.equal(getStandInTurnDelayMs(p2TurnState, 'p2', 'p1', 0) > ONLINE_BOT_TAKEOVER_DELAY_MS, true);
 
     const { nextState: playedByBot } = executeSafeBotFallbackTurn(p2TurnState, 'p2');
     assert.notStrictEqual(playedByBot, p2TurnState);

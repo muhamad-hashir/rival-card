@@ -64,5 +64,10 @@ rollback;
 --   3. Start Quick Match on one phone and cancel: its row is gone after a few seconds.
 --   4. Start Quick Match on one phone and wait: a bot match starts, and the row is gone.
 --   5. Create a private room and join it with the code: the match starts.
--- APP TEST, NEW VERSION (versionCode 9, internal testing): the same 5 steps, then step 1 with one old and one new phone.
+-- APP TEST, NEW VERSION (versionCode 9, internal testing), with two phones
+--   1. Quick Match on both within 5 seconds: they meet at one table with two bots. Finish the match.
+--   2. Table Editor > rooms: Quick Match of the new version makes no row at all, also when it is cancelled.
+--   3. Create a private room on one phone and join it with the code on the other: the match starts. No row either.
+--   4. One old and one new phone: Quick Match does NOT bring them together, that is intended. The old version searches
+--      for two players and the new one for four. A private room with a code works between them.
 -- Test once as a guest and once signed in. If anything is wrong: run 02_undo.sql.

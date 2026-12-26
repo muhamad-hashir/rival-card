@@ -1,8 +1,5 @@
-// src/utils/botEmotes.ts - Pure local situational emoji reactions strictly for 20 undercover Quick Match bots
-import {
-  SIGNATURE_QUICK_MATCH_BOTS,
-  UNDERCOVER_QUICK_MATCH_BOTS,
-} from '../constants/quickMatchBots';
+// src/utils/botEmotes.ts - Pure local situational emoji reactions strictly for the Quick Match bots
+import { UNDERCOVER_QUICK_MATCH_BOTS } from '../constants/quickMatchBots';
 import type { CardValue } from '../types';
 
 export type BotEmoteEvent =
@@ -182,7 +179,6 @@ const UNDERCOVER_BOT_NAME_SET = new Set(
   UNDERCOVER_QUICK_MATCH_BOTS.map((b) => b.name.trim().toLowerCase())
 );
 const SIGNATURE_BOT_ID_SET = new Set([
-  ...SIGNATURE_QUICK_MATCH_BOTS.map((b) => b.id),
   'bot1',
   'bot2',
   'bot3',
@@ -190,14 +186,16 @@ const SIGNATURE_BOT_ID_SET = new Set([
   'tutorial_coach',
 ]);
 const SIGNATURE_BOT_NAME_SET = new Set([
-  ...SIGNATURE_QUICK_MATCH_BOTS.map((b) => b.name.trim().toLowerCase()),
+  'novabot',
+  'cyberbot',
+  'echobot',
   'rivalbot',
   'coachbot',
 ]);
 
 /**
- * Returns true ONLY for the 20 human-named undercover Quick Match bots.
- * The 3 named signature game bots (NovaBot, CyberBot, EchoBot), Solo bots, and humans return false.
+ * Returns true ONLY for the Quick Match bots.
+ * The bots of the offline modes (NovaBot, CyberBot, EchoBot) and humans return false.
  */
 export function isUndercoverEmoteEligible(player: {
   id?: string;

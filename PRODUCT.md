@@ -19,7 +19,7 @@ Combines classic matching mechanics with aggressive momentum-swinging twists: re
 Quick portrait-mode mobile gameplay on Android handhelds. Built for on-the-go sessions (commutes, waiting rooms), social single-device gatherings (Pass & Play couch multiplayer with automatic privacy veils), and quick online matchmaking breaks. Driven by touch gestures (flicking, tapping, haptics), cartoon sound effects, and screen-safe boundaries.
 
 ## Capabilities and Constraints
-- Modes: Play VS Bots (1v1, 3P, 4P offline with heuristic AI), Pass & Play (single-device couch multiplayer with turn privacy veil), Quick Match (online queue with 12s bot fallback), and Custom Rooms (private 4-digit code lobbies).
+- Modes: Play VS Bots (1v1, 3P, 4P offline with heuristic AI), Pass & Play (single-device couch multiplayer with turn privacy veil), Quick Match (4 players online, free seats filled by bots after 6s), and Custom Rooms (private 4-digit code lobbies).
 - Game Rules: 108-card deck, standard action cards (Skip, Reverse, Draw 2), Wild & Wild Draw 4, special cards (Mute, RivalSwap), +2/+4 stack escalation with voluntary draw, multi-card identical combos, and 2.5s RIVAL declaration catch window.
 - Progression & Economy: Local and online profile, XP leveling, match coin rewards (100% online/human, 10% offline bots, 0% custom rooms), high-stakes cosmetic emote shop.
 - Technical Constraints: React Native 0.88, Expo SDK 58, offline-first architecture, no unhandled network rejections, zero hard crashes (ErrorBoundary with cartoon recovery UI), and universal Android APK target.

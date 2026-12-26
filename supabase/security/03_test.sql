@@ -42,5 +42,7 @@ rollback;
 --   1. Set the longest possible name on both phones, also one with emojis.
 --   2. Quick Match on both within 5 seconds: they meet each other.
 --   3. Start Quick Match on one phone and cancel, then start again: it still works.
--- APP TEST, NEW VERSION (versionCode 9): the same steps, then step 2 with one old and one new phone.
+-- APP TEST, NEW VERSION (versionCode 9): the same steps. In step 2 they meet at one table with two bots. The new version
+-- writes no row in rooms, so this rule cannot stop it. One old and one new phone do not meet in Quick Match, that is
+-- intended; a private room with a code works between them.
 -- If anything is wrong: run 03_undo.sql.

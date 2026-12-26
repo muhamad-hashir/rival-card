@@ -92,8 +92,8 @@ export type MatchRewardType = 'online_ranked' | 'bot' | 'custom_private' | 'pass
 
 /**
  * Career Statistics (games_played, wins, win_streak) are tracked ONLY for matches against
- * real human players or the 20 human-named undercover Quick Match bots (`countsTowardCareerStats = true`).
- * Matches against the 3 named signature bots (NovaBot, CyberBot, EchoBot), Private Rooms,
+ * real human players or the Quick Match bots (`countsTowardCareerStats = true`).
+ * Private Rooms,
  * Tutorial matches, Solo AI, and Pass & Play leave Career Statistics untouched while still keeping Quick Match
  * Coins & XP rewards intact.
  */
@@ -112,7 +112,7 @@ export function isEligibleCareerStatMatch(input: CareerStatEligibilityInput): bo
 
 /**
  * Resolves the XP & Coin reward tier for a completed match.
- * All Quick Matches (human, undercover bot, and signature bot) earn full 'online_ranked' rewards.
+ * All Quick Matches (human or bot) earn full 'online_ranked' rewards.
  */
 export function resolveMatchRewardType(input: {
   gameMode: GameMode;

@@ -14,6 +14,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ComicButton, COMIC_NAVY } from '../components/ui/ComicButton';
 import { ArcadePressable } from '../components/ui/ArcadePressable';
+import { reclaimHumanControl } from '../utils/onlineDisconnectEngine';
 import { skipWhileHidden } from '../components/ui/skipWhileHidden';
 import { deferAfterPress } from '../utils/uiSchedule';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -253,7 +254,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         id: playerId,
         name: userProfile.nickname || 'Player',
         avatarId: userProfile.avatarId || 'avatar_1',
-      });
+      }, { isMatchRunning: true });
 
       if (!joined) {
         setIsRejoiningSession(false);
@@ -263,41 +264,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         return;
       }
 
+      // Every player at the table answers: only the first answer opens the match
       let snapshotReceived = false;
+      const openMatch = (state: GameState) => {
+        if (snapshotReceived) return;
+        snapshotReceived = true;
+        clearTimeout(timeoutTimer);
+        setIsRejoiningSession(false);
+        setPendingResumeSession(null);
+        onStartOnlineGame(reclaimHumanControl(state, playerId), playerId, roomId, !state.seriesState);
+      };
       const timeoutTimer = setTimeout(async () => {
         if (!snapshotReceived) {
           setIsRejoiningSession(false);
           await clearActiveMatchSession();
           setPendingResumeSession(null);
-          Alert.alert('Notice', 'Match session expired or host disconnected.');
+          await multiplayerService.leaveRoom();
+          Alert.alert('Notice', 'This match has already ended.');
         }
-      }, 4000);
+      }, 8000);
 
       multiplayerService.setCallbacks({
-        onGameStarted: (initialState) => {
-          snapshotReceived = true;
-          clearTimeout(timeoutTimer);
-          setIsRejoiningSession(false);
-          setPendingResumeSession(null);
-          onStartOnlineGame(initialState, playerId, roomId);
-        },
-        onGameStateUpdate: (state) => {
-          snapshotReceived = true;
-          clearTimeout(timeoutTimer);
-          setIsRejoiningSession(false);
-          setPendingResumeSession(null);
-          onStartOnlineGame(state, playerId, roomId);
-        },
-        onStateSnapshotReceived: (state) => {
-          snapshotReceived = true;
-          clearTimeout(timeoutTimer);
-          setIsRejoiningSession(false);
-          setPendingResumeSession(null);
-          onStartOnlineGame(state, playerId, roomId);
-        },
+        onGameStarted: openMatch,
+        onGameStateUpdate: openMatch,
+        onStateSnapshotReceived: openMatch,
       });
-
-      await multiplayerService.requestStateSnapshot();
     } catch (err: any) {
       setIsRejoiningSession(false);
       await clearActiveMatchSession();

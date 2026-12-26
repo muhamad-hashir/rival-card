@@ -1,4 +1,5 @@
 // src/components/ResumeMatchModal.tsx - Warm Cartoon Modal prompting user to resume an unexpired active online match
+import { isQuickMatchCode } from '../services/multiplayerService';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -53,7 +54,7 @@ export const ResumeMatchModal: React.FC<ResumeMatchModalProps> = ({
 
           {/* Description */}
           <Text style={styles.subtitle}>
-            You have an active online match in room #{session.roomId} from {minutesAgo}m ago.
+            You have an active online match {isQuickMatchCode(session.roomId) ? '' : `in room #${session.roomId} `}from {minutesAgo}m ago.
             Would you like to jump back in?
           </Text>
 
