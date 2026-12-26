@@ -134,6 +134,8 @@ function MainAppContent() {
       if (nextState === 'active') {
         supabase.auth.startAutoRefresh().catch(() => {});
         playerProfileService.refreshFromCloudIfAuthenticated().catch(() => {});
+        // A slow payment may have been completed while the app was in the background
+        iapService.deliverWaitingPacks().catch(() => {});
       } else if (nextState === 'background') {
         supabase.auth.stopAutoRefresh().catch(() => {});
         playerProfileService.flushCloudSave().catch(() => {});
@@ -173,7 +175,6 @@ function MainAppContent() {
         if (data?.session?.user) {
           await playerProfileService.migrateAndLinkGuestAccount(data.session.user);
           await playerProfileService.getProfile(true);
-          iapService.syncUser(data.session.user.id).catch(() => {});
         }
 
         // Re-enforce sticky fullscreen immersive mode after returning to the app from external email / browser intent
@@ -217,11 +218,9 @@ function MainAppContent() {
           const { data } = await supabase.auth.getSession();
           if (data.session?.user.id !== user.id) return;
           await playerProfileService.migrateAndLinkGuestAccount(user);
-          iapService.syncUser(user.id).catch(() => {});
         } else if (event === 'SIGNED_OUT') {
           // Also comes when the login has expired: this finds out, and the player is asked to sign in again
           await playerProfileService.flushCloudSave();
-          iapService.syncUser(null).catch(() => {});
         }
       } catch (e) {
         console.warn('[App] onAuthStateChange error:', e);
@@ -335,7 +334,6 @@ function MainAppContent() {
           setLoadProgress(70);
           setStatusText('Shuffling deck...');
         }
-        let bootUserId: string | null = null;
         try {
           const authRes = await Promise.race([
             supabase.auth.getSession().catch((authErr) => {
@@ -345,7 +343,6 @@ function MainAppContent() {
             new Promise<any>((res) => setTimeout(() => res({ data: { session: null }, error: null }), 1500)),
           ]);
           if (authRes?.data?.session?.user) {
-            bootUserId = authRes.data.session.user.id;
             await authService.syncAuthSessionToProfile(authRes.data.session.user);
           }
         } catch (supabaseErr) {
@@ -378,8 +375,11 @@ function MainAppContent() {
 
         // Preload Google AdMob SDK & initialize Google Play Billing (expo-iap) silently in background
         adService.initialize().catch(() => {});
-        // then give back any paid avatar this profile is missing
-        iapService.initialize(bootUserId).then(() => iapService.keepOwnedAvatars()).catch(() => {});
+        // then give back any paid avatar this profile is missing, and paid packs that never arrived
+        iapService.initialize()
+          .then(() => iapService.keepOwnedAvatars())
+          .then(() => iapService.deliverWaitingPacks())
+          .catch(() => {});
 
         // Step 4: Finalize & Ready Transition (Instantaneous once real resources resolve)
         if (isMounted) {

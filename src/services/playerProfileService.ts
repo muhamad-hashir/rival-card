@@ -14,12 +14,14 @@ import {
   asOnlineRow,
   findUnsaved,
   isSameSave,
+  limitPacks,
   mergeAccount,
+  readPaidKeys,
   readOnlineRow,
   timeOf,
   writeInventory,
 } from '../utils/cloudMerge';
-import type { AccountState, OnlineRow, SentSave, Unsaved } from '../utils/cloudMerge';
+import type { AccountState, OnlineRow, PaidPack, SentSave, Unsaved } from '../utils/cloudMerge';
 import type { GameMode, Player } from '../types';
 import { doesOpponentCountTowardCareerStats } from '../constants/quickMatchBots';
 import {
@@ -265,6 +267,25 @@ interface CloudBook {
   sent: SentSave[];
   start: 'guest' | 'old_version';
 }
+/** What this phone knows about coin and gem packs from Google Play. */
+interface PayBook {
+  /** Names this phone as the buyer when a guest pays, so no other phone can add the same pack. */
+  phoneId: string;
+  /** Packs this phone has added, no matter for which account. They are never added again. */
+  credited: string[];
+  /** Packs inside the current balance that are not surely online yet. */
+  packs: PaidPack[];
+}
+const MAX_CREDITED_PACKS = 500;
+/** Google Play takes at most this many characters. */
+const MAX_BUYER_ID_LENGTH = 64;
+
+/**
+ * already: this purchase was added before. other_account: it belongs to somebody else.
+ * not_saved: the phone could not store it, so nothing was added.
+ */
+export type PackCredit = 'credited' | 'already' | 'other_account' | 'not_saved';
+
 interface KeptProgress {
   state: AccountState;
   book: CloudBook;
@@ -359,16 +380,45 @@ function createBook(userId: string, start: CloudBook['start']): CloudBook {
   return { userId, phoneId: Math.random().toString(36).slice(2, 10), base: null, sent: [], start };
 }
 
-async function writeProfile(profile: PlayerProfile): Promise<void> {
-  const json = JSON.stringify(cloudBook?.userId === profile.id ? { ...profile, cloud: cloudBook } : profile);
-  await storageSet(STORAGE_KEY, json);
-  await storageSet(LEGACY_STORAGE_KEY, json);
-  await storageSet(ALT_STORAGE_KEY, json);
+/** Also inside the profile: a pack and the note that it was added must never be separated by a crash. */
+let payBook: PayBook = createPayBook();
+
+function createPayBook(): PayBook {
+  return { phoneId: `phone-${generateUUID()}`.slice(0, MAX_BUYER_ID_LENGTH), credited: [], packs: [] };
 }
 
-async function persistProfile(profile: PlayerProfile, updatedAtMs: number = Date.now()): Promise<void> {
-  await writeProfile(profile);
+function readPayBook(stored: any): PayBook {
+  if (typeof stored?.phoneId !== 'string' || !Array.isArray(stored.credited) || !Array.isArray(stored.packs)) {
+    return createPayBook();
+  }
+  return stored;
+}
+
+const PROFILE_KEYS = [STORAGE_KEY, LEGACY_STORAGE_KEY, ALT_STORAGE_KEY];
+
+/** Returns the text that was written. */
+async function writeProfile(profile: PlayerProfile): Promise<string> {
+  const cloud = cloudBook?.userId === profile.id ? cloudBook : undefined;
+  if (!cloud?.base) payBook = { ...payBook, packs: limitPacks(payBook.packs, profile) };
+  const json = JSON.stringify({ ...profile, cloud, pay: payBook });
+  for (const key of PROFILE_KEYS) await storageSet(key, json);
+  return json;
+}
+
+async function persistProfile(profile: PlayerProfile, updatedAtMs: number = Date.now()): Promise<string> {
+  const json = await writeProfile(profile);
   await storageSet(LOCAL_PROFILE_UPDATED_AT_KEY, String(updatedAtMs));
+  return json;
+}
+
+/** storageSet hides a full or broken disk. Paid packs need to know. */
+async function isProfileOnDisk(json: string): Promise<boolean> {
+  try {
+    const stored = await Promise.all(PROFILE_KEYS.map((key) => AsyncStorage.getItem(key)));
+    return stored.every((value) => value === json);
+  } catch {
+    return false;
+  }
 }
 
 async function markGuestUnsyncedIfApplicable(profile: PlayerProfile): Promise<void> {
@@ -615,6 +665,7 @@ class PlayerProfileService {
           isGuest,
           email,
         };
+        payBook = readPayBook(best.pay);
         await this.loadBook(best.cloud);
         this.notify();
         return this.cachedProfile;
@@ -627,6 +678,7 @@ class PlayerProfileService {
     const defaultProfile = createGuestProfile();
 
     cloudBook = null;
+    payBook = createPayBook();
     this.cachedProfile = defaultProfile;
     await persistProfile(defaultProfile);
     this.notify();
@@ -1085,15 +1137,16 @@ class PlayerProfileService {
 
     // Remembered before sending: if the answer gets lost, the next save must not count the same coins twice
     const { sent } = cloudBook;
+    const packs = (state.packs ?? []).map(({ key }) => key);
     const last = sent.at(-1);
     let save: SentSave;
     if (last && last.coins === state.coins && last.gems === state.gems) {
-      save = { ...last, isMarked: last.isMarked && canSaveItems, tries: last.tries + 1 };
+      save = { ...last, isMarked: last.isMarked && canSaveItems, tries: last.tries + 1, packs };
       cloudBook = { ...cloudBook, sent: [...sent.slice(0, -1), save] };
     } else {
       const after = Math.max(timeOf(cloudBook.base?.updatedAt), timeOf(last?.at));
       const at = new Date(Math.max(Date.now(), after + 1)).toISOString();
-      save = { at, coins: state.coins, gems: state.gems, isMarked: canSaveItems, tries: 1 };
+      save = { at, coins: state.coins, gems: state.gems, isMarked: canSaveItems, tries: 1, packs };
       cloudBook = { ...cloudBook, sent: [...sent, save].slice(-MAX_SENT_SAVES) };
     }
     await writeProfile(profile);
@@ -1142,6 +1195,8 @@ class PlayerProfileService {
   private async confirmSave(epoch: number, base: OnlineRow): Promise<void> {
     if (epoch !== this.accountEpoch || !cloudBook) return;
     cloudBook = { ...cloudBook, base, sent: [] };
+    const paidOnline = readPaidKeys(base.inventory);
+    payBook = { ...payBook, packs: payBook.packs.filter(({ key }) => !paidOnline.includes(key)) };
     await writeProfile(await this.loadProfileUnsafe());
     await this.forgetOldSyncNotes(cloudBook.userId);
   }
@@ -1211,6 +1266,7 @@ class PlayerProfileService {
       avatars: normalizeAllUnlockedAvatars(profile.unlockedAvatars, profile.avatarId),
       ...(await getAccountItems().readAccountItems(profile.id, profile.nickname, profile.avatarId)),
       botDay: coinsEarned > 0 ? { date, coins: coinsEarned } : null,
+      packs: payBook.packs,
     };
   }
 
@@ -1240,6 +1296,7 @@ class PlayerProfileService {
     }
     await getAccountItems().applyAccountItems(account.id, state);
     cloudBook = book;
+    payBook = { ...payBook, packs: state.packs ?? [] };
     this.cachedProfile = profile;
     await persistProfile(profile);
     this.notify();
@@ -1539,6 +1596,65 @@ class PlayerProfileService {
     });
   }
 
+  /** Tells Google Play who is buying. It comes back inside the signed receipt, see creditPaidPack. */
+  public async getBuyerId(): Promise<string> {
+    return this.runSerializedMutation(async () => {
+      const profile = await this.loadProfileUnsafe();
+      if (!profile.isGuest) return profile.id.slice(0, MAX_BUYER_ID_LENGTH);
+      // On the disk before the payment starts: a slow payment may arrive after a restart
+      await writeProfile(profile);
+      return payBook.phoneId;
+    });
+  }
+
+  /**
+   * Adds a coin or gem pack from Google Play. The caller has checked the signature of its receipt.
+   * Every purchase counts once: the balance and the note about the pack are one write, and the online save carries
+   * the note to the other phones of the account. Finish the purchase with Google Play only after 'credited' or
+   * 'already', because only then it is really on the disk.
+   */
+  public async creditPaidPack(
+    pack: PaidPack,
+    buyer: { id: string | null; isBuyingNow: boolean }
+  ): Promise<{ result: PackCredit; profile: PlayerProfile }> {
+    return this.runSerializedMutation(async () => {
+      const current = await this.loadProfileUnsafe();
+      if (payBook.credited.includes(pack.key) || readPaidKeys(cloudBook?.base?.inventory).includes(pack.key)) {
+        // It is finished with Google Play next, so the note about it must be on the disk in every copy
+        const isStored = await isProfileOnDisk(await writeProfile(current));
+        return { result: isStored ? 'already' : 'not_saved', profile: current };
+      }
+      // Without a name another phone could add the same purchase, so it only counts where it is being bought
+      const isMine =
+        buyer.id === null
+          ? buyer.isBuyingNow
+          : buyer.id === payBook.phoneId ||
+            (!current.isGuest && buyer.id === current.id.slice(0, MAX_BUYER_ID_LENGTH));
+      if (!isMine) return { result: 'other_account', profile: current };
+
+      const bookBefore = payBook;
+      payBook = {
+        ...payBook,
+        credited: [...payBook.credited, pack.key].slice(-MAX_CREDITED_PACKS),
+        packs: [...payBook.packs, current.isGuest ? pack : { ...pack, receipt: undefined }],
+      };
+      const updated: PlayerProfile = {
+        ...current,
+        coins: current.coins + pack.coins,
+        gems: current.gems + pack.gems,
+      };
+      if (!(await isProfileOnDisk(await persistProfile(updated)))) {
+        payBook = bookBefore;
+        await writeProfile(current);
+        return { result: 'not_saved', profile: current };
+      }
+      this.cachedProfile = updated;
+      this.notify();
+      if (!updated.isGuest) this.requestCloudSave();
+      return { result: 'credited', profile: updated };
+    });
+  }
+
   /**
    * Deducts coins and/or gems from the player profile if sufficient funds exist.
    * Returns true if successful, or false if insufficient balance.
@@ -1588,6 +1704,8 @@ class PlayerProfileService {
     const guest = createGuestProfile();
     const previousId = this.cachedProfile?.id ?? '';
     cloudBook = null;
+    // Which packs were added stays known for the next account on this phone
+    payBook = { ...payBook, packs: [] };
     this.cachedProfile = guest;
     await persistProfile(guest);
     await this.removeAccountData(previousId);
@@ -1614,6 +1732,7 @@ class PlayerProfileService {
     return this.runSerializedMutation(async () => {
       this.leaveAccount();
       await storageRemove(KEPT_PROGRESS_KEY);
+      payBook = createPayBook();
       return this.startAsNewGuest();
     });
   }
@@ -1668,6 +1787,23 @@ class PlayerProfileService {
     return profile;
   }
 
+  /** Packs a guest bought move into the account only with a receipt that Google Play signed. */
+  private checkGuestPacks(state: AccountState): AccountState {
+    const packs = state.packs ?? [];
+    if (packs.length === 0) return state;
+    // Loaded when it is needed, because the store itself uses this service
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { iapService } = require('./iapService') as typeof import('./iapService');
+    const valid = packs.filter((pack) => iapService.isPackConfirmed(pack));
+    const refused = packs.filter((pack) => !valid.includes(pack));
+    return {
+      ...state,
+      coins: refused.reduce((coins, pack) => Math.max(0, coins - pack.coins), state.coins),
+      gems: refused.reduce((gems, pack) => Math.max(0, gems - pack.gems), state.gems),
+      packs: valid.map(({ key, coins, gems }) => ({ key, coins, gems })),
+    };
+  }
+
   /** row: null when the account has no online save, undefined when that could not be found out. */
   private async linkAccount(
     authUser: AuthUserLike,
@@ -1685,6 +1821,7 @@ class PlayerProfileService {
     if (!current.isGuest) {
       book = cloudBook ?? createBook(authUser.id, 'old_version');
     } else {
+      state = this.checkGuestPacks(state);
       book = createBook(authUser.id, 'guest');
       const kept = (await this.readKeptProgress())[authUser.id];
       if (kept) {

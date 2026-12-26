@@ -231,6 +231,7 @@ export class Phone {
       ...(require('../../services/settingsService') as typeof import('../../services/settingsService')),
       ...(require('../../services/tutorialService') as typeof import('../../services/tutorialService')),
       ...(require('../../services/authService') as typeof import('../../services/authService')),
+      ...(require('../../services/iapService') as typeof import('../../services/iapService')),
     };
     globalThis.fetch = async (input) => {
       throw new Error(`A test must never use the internet: ${input}`);

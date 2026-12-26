@@ -292,6 +292,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             celebrationKind: 'crown',
             unlockedAvatarId: result.unlockedAvatarId,
           });
+        } else if (result.alreadyProcessed) {
+          showToast(result.message);
         } else {
           const isGemPack = item.packType === 'gems' || (result.gemsAwarded ?? 0) > 0;
           const badge =

@@ -9,12 +9,14 @@ import {
   IAP_PRODUCT_LIST,
   IapAvatarReward,
   IapCurrencyReward,
+  IapProductDefinition,
   IapProductType,
   isIapAvatarReward,
 } from '../constants/iapProducts';
 import { PLAY_LICENSE_KEY } from '../constants/playLicenseKey';
 import { isPlayLicenseKey, PlayReceipt, readPlayReceipt } from '../utils/playReceipt';
 import { playerProfileService, PlayerProfile } from './playerProfileService';
+import type { PaidPack } from '../utils/cloudMerge';
 import { ANDROID_PACKAGE_ID } from './reviewService';
 import { isExpoGoRuntime } from './googleMobileAdsLoader';
 import { getExpoIapModule } from './expoIapLoader';
@@ -32,6 +34,11 @@ export const IAP_UNAVAILABLE_LAUNCH_MESSAGE =
 
 export const IAP_NOT_CONFIRMED_MESSAGE =
   'Google Play did not confirm this purchase, so nothing was added.';
+
+export const IAP_OTHER_ACCOUNT_MESSAGE =
+  'This pack belongs to another account or phone. Get it there, or Google Play refunds it within 3 days.';
+export const IAP_NOT_SAVED_MESSAGE =
+  'Your phone could not store this pack. It is safe with Google Play, and the game tries again.';
 
 const MAX_TRACKED_TRANSACTION_IDS = 200;
 const PURCHASE_RESPONSE_TIMEOUT_MS = 90_000;
@@ -220,11 +227,10 @@ function getPurchaseSku(purchase?: ExpoIapPurchaseLike | null): string {
   return '';
 }
 
-function toObfuscatedAccountId(userId?: string | null): string | undefined {
-  const clean = userId?.trim();
-  if (!clean) return undefined;
-  return clean.slice(0, 64);
-}
+const describePacks = (coins: number, gems: number): string =>
+  [coins > 0 && `+${coins.toLocaleString()} Coins`, gems > 0 && `+${gems.toLocaleString()} Gems`]
+    .filter(Boolean)
+    .join(' & ');
 
 interface PendingPurchaseResolver {
   productId: string;
@@ -238,7 +244,6 @@ class IapService {
   private testOverrides: IapTestOverrides | null = null;
   private isConnected = false;
   private connectPromise: Promise<boolean> | null = null;
-  private currentUserId: string | null = null;
   private storeProductsById: Map<string, ExpoIapProductLike> = new Map();
   private processedTxIdsCache: string[] | null = null;
   private updatedSub: ExpoIapSubscriptionLike | null = null;
@@ -248,6 +253,10 @@ class IapService {
   private ownedAvatarProductIds: Set<string> = new Set();
   private profileUnsubscribe: (() => void) | null = null;
   private returningAvatars: Promise<void> | null = null;
+  /** Until Google Play is asked: a quick second tap must not start a second purchase. */
+  private isStartingPurchase = false;
+  private packQueue: Promise<unknown> = Promise.resolve();
+  private lastProfileId: string | null = null;
 
   private getPlatformOS(): string {
     return this.testOverrides?.platformOS ?? defaultPlatformOS();
@@ -282,6 +291,21 @@ class IapService {
     return receipt;
   }
 
+  /** A pack that a guest bought, checked once more before it moves into an account. */
+  public isPackConfirmed({ key, coins, gems, receipt }: PaidPack): boolean {
+    if (!receipt) return false;
+    return IAP_PRODUCT_LIST.some(({ productId, reward }) => {
+      if (isIapAvatarReward(reward) || coins > reward.coins || gems > reward.gems) return false;
+      const purchase = {
+        productId,
+        purchaseState: 'purchased' as const,
+        dataAndroid: receipt.data,
+        signatureAndroid: receipt.signature,
+      };
+      return this.readConfirmedReceipt(purchase, productId)?.purchaseKey === key;
+    });
+  }
+
   /**
    * Returns true on Android native builds where the `expo-iap` module is linked
    * (excluding Web, Node, and Expo Go) and receipts can be checked. Without the key the store stays closed,
@@ -295,14 +319,6 @@ class IapService {
       return false;
     }
     return Boolean(this.resolveExpoIapModule()) && isPlayLicenseKey(this.getLicenseKey());
-  }
-
-  /**
-   * Keeps the signed-in Supabase user ID locally so Android Play Billing can optionally
-   * attach an `obfuscatedAccountId` without needing any external third-party SDK.
-   */
-  public async syncUser(userId?: string | null): Promise<void> {
-    this.currentUserId = userId?.trim() || null;
   }
 
   /**
@@ -368,11 +384,7 @@ class IapService {
    * Initializes Google Play Billing connection once on startup or Shop open,
    * registering purchase update/error listeners cleanly.
    */
-  public async initialize(userId?: string | null): Promise<boolean> {
-    if (userId !== undefined) {
-      this.currentUserId = userId?.trim() || null;
-    }
-
+  public async initialize(): Promise<boolean> {
     if (!this.isIapConfigured()) {
       return false;
     }
@@ -644,12 +656,17 @@ class IapService {
       return;
     }
 
-    const isConsumable = def.type === 'consumable';
+    if (def.type === 'consumable') {
+      const isBuyingNow = this.activePurchase?.productId === def.productId;
+      this.settleActivePurchase(await this.deliverPack(expoIap, purchase, isBuyingNow));
+      return;
+    }
+
     const txKey = receipt.transactionKey;
 
     const processed = await this.getProcessedTransactionIds();
     if (processed.includes(txKey)) {
-      await this.finalizePlayTransaction(expoIap, purchase, isConsumable);
+      await this.finalizePlayTransaction(expoIap, purchase, false);
       this.settleActivePurchase({
         success: true,
         cancelled: false,
@@ -662,71 +679,130 @@ class IapService {
       return;
     }
 
-    if (def.type === 'non_consumable' && isIapAvatarReward(def.reward)) {
-      const grantRes = await playerProfileService.grantVipAvatarUnlock(def.reward.avatarId, {
-        equip: true,
-      });
-      if (!grantRes.success) {
-        this.settleActivePurchase({
-          success: false,
-          cancelled: false,
-          productId: def.productId,
-          transactionId: txKey,
-          message: grantRes.error || 'Could not unlock VIP avatar.',
-          error: grantRes.error || 'Could not unlock VIP avatar.',
-        });
-        return;
-      }
-
-      this.ownedAvatarProductIds.add(def.productId);
-      const shop = getShopService();
-      if (shop && typeof shop.mergeInventory === 'function') {
-        await shop.mergeInventory([def.shopItemId]).catch(() => {});
-      }
-
-      await this.markTransactionProcessed(txKey);
-      await this.finalizePlayTransaction(expoIap, purchase, false);
-
+    if (!isIapAvatarReward(def.reward)) return;
+    const grantRes = await playerProfileService.grantVipAvatarUnlock(def.reward.avatarId, {
+      equip: true,
+    });
+    if (!grantRes.success) {
       this.settleActivePurchase({
-        success: true,
+        success: false,
         cancelled: false,
         productId: def.productId,
         transactionId: txKey,
-        unlockedAvatarId: def.reward.avatarId,
-        profile: grantRes.profile,
-        message: `Unlocked & Equipped ${def.title}!`,
+        message: grantRes.error || 'Could not unlock VIP avatar.',
+        error: grantRes.error || 'Could not unlock VIP avatar.',
       });
       return;
     }
 
-    // Consumable currency pack fulfillment
-    const currencyReward = def.reward as IapCurrencyReward;
-    const updatedProfile = await playerProfileService.addCurrency(
-      currencyReward.coins,
-      currencyReward.gems
-    );
+    this.ownedAvatarProductIds.add(def.productId);
+    const shop = getShopService();
+    if (shop && typeof shop.mergeInventory === 'function') {
+      await shop.mergeInventory([def.shopItemId]).catch(() => {});
+    }
 
     await this.markTransactionProcessed(txKey);
-    await this.finalizePlayTransaction(expoIap, purchase, true);
-
-    const rewardParts: string[] = [];
-    if (currencyReward.coins > 0) {
-      rewardParts.push(`+${currencyReward.coins.toLocaleString()} Coins`);
-    }
-    if (currencyReward.gems > 0) {
-      rewardParts.push(`+${currencyReward.gems.toLocaleString()} Gems`);
-    }
+    await this.finalizePlayTransaction(expoIap, purchase, false);
 
     this.settleActivePurchase({
       success: true,
       cancelled: false,
       productId: def.productId,
       transactionId: txKey,
-      coinsAwarded: currencyReward.coins,
-      gemsAwarded: currencyReward.gems,
-      profile: updatedProfile,
-      message: `${rewardParts.join(' & ')} added to your balance!`,
+      unlockedAvatarId: def.reward.avatarId,
+      profile: grantRes.profile,
+      message: `Unlocked & Equipped ${def.title}!`,
     });
+  }
+
+  /**
+   * Gives one coin or gem pack to the player: checks its receipt, adds it once, and only when it is stored on the
+   * phone finishes the purchase. A purchase that is not finished stays with Google Play, so the next try finds it,
+   * and Google Play refunds it after three days if it never arrives.
+   */
+  private async deliverPack(
+    expoIap: ExpoIapModuleLike,
+    purchase: ExpoIapPurchaseLike,
+    isBuyingNow: boolean
+  ): Promise<IapPurchaseResult> {
+    const def = getIapProductById(getPurchaseSku(purchase))!;
+    const { coins, gems } = def.reward as IapCurrencyReward;
+    const refuse = (message: string): IapPurchaseResult => ({
+      success: false,
+      cancelled: false,
+      productId: def.productId,
+      message,
+      error: message,
+    });
+
+    const receipt = this.readConfirmedReceipt(purchase, def.productId);
+    if (!receipt?.purchaseKey) return refuse(IAP_NOT_CONFIRMED_MESSAGE);
+
+    // Older app versions only remembered packs in this list
+    const processed = await this.getProcessedTransactionIds();
+    const names = [receipt.transactionKey, purchase.transactionId, purchase.purchaseToken, purchase.id];
+    const wasProcessed = names.some((name) => name && processed.includes(name));
+    const pack: PaidPack = {
+      key: receipt.purchaseKey,
+      coins,
+      gems,
+      receipt: { data: purchase.dataAndroid!, signature: purchase.signatureAndroid! },
+    };
+    const { result, profile } = wasProcessed
+      ? { result: 'already' as const, profile: await playerProfileService.getProfile() }
+      : await playerProfileService.creditPaidPack(pack, { id: receipt.buyerId, isBuyingNow });
+    if (result === 'other_account') return refuse(IAP_OTHER_ACCOUNT_MESSAGE);
+    if (result === 'not_saved') return refuse(IAP_NOT_SAVED_MESSAGE);
+
+    await this.markTransactionProcessed(receipt.transactionKey);
+    await this.finalizePlayTransaction(expoIap, purchase, true);
+
+    const delivered = {
+      success: true,
+      cancelled: false,
+      productId: def.productId,
+      transactionId: receipt.transactionKey,
+      profile,
+    };
+    if (result === 'already') {
+      return { ...delivered, alreadyProcessed: true, message: `${def.title} was already credited!` };
+    }
+    return {
+      ...delivered,
+      coinsAwarded: coins,
+      gemsAwarded: gems,
+      message: `${describePacks(coins, gems)} added to your balance!`,
+    };
+  }
+
+  /**
+   * Finds paid packs that never arrived, for example because the app was closed or the payment was slow.
+   * Call it at the app start and when the player comes back to the app. A purchase that is still open is left to
+   * its own answer from Google Play, unless that answer was "already owned".
+   */
+  public deliverWaitingPacks(alreadyOwnedId?: string): Promise<IapPurchaseResult[]> {
+    const next = this.packQueue.then(() => this.findWaitingPacks(alreadyOwnedId));
+    this.packQueue = next;
+    return next;
+  }
+
+  private async findWaitingPacks(alreadyOwnedId?: string): Promise<IapPurchaseResult[]> {
+    const results: IapPurchaseResult[] = [];
+    const expoIap = this.resolveExpoIapModule();
+    if (!(await this.initialize()) || !expoIap) return results;
+    try {
+      const available = await expoIap.getAvailablePurchases();
+      for (const purchase of Array.isArray(available) ? available : []) {
+        if (!purchase || purchase.purchaseState === 'pending') continue;
+        const def = getIapProductById(getPurchaseSku(purchase));
+        if (def?.type !== 'consumable') continue;
+        if (def.productId === this.activePurchase?.productId && def.productId !== alreadyOwnedId) continue;
+        results.push(await this.deliverPack(expoIap, purchase, false));
+      }
+    } catch (err) {
+      console.warn('[IapService] Could not look for waiting packs:', err);
+    }
+    return results;
   }
 
   private async handlePurchaseError(
@@ -773,6 +849,16 @@ class IapService {
       }
     }
 
+    // The pack was paid before but not finished: this delivers it, and then it can be bought again
+    if (isAlreadyOwnedBillingError(error, expoIap) && def?.type === 'consumable') {
+      const waiting = (await this.deliverWaitingPacks(def.productId)).filter(({ productId }) => productId === def.productId);
+      const found = waiting.find(({ coinsAwarded, gemsAwarded }) => coinsAwarded || gemsAwarded) ?? waiting[0];
+      if (found) {
+        this.settleActivePurchase(found);
+        return;
+      }
+    }
+
     const msg = extractReadableErrorMessage(error, expoIap);
     this.settleActivePurchase({
       success: false,
@@ -812,7 +898,7 @@ class IapService {
       };
     }
 
-    if (this.activePurchase) {
+    if (this.activePurchase || this.isStartingPurchase) {
       return {
         success: false,
         cancelled: false,
@@ -822,6 +908,15 @@ class IapService {
       };
     }
 
+    this.isStartingPurchase = true;
+    try {
+      return await this.startPurchase(def);
+    } finally {
+      this.isStartingPurchase = false;
+    }
+  }
+
+  private async startPurchase(def: IapProductDefinition): Promise<IapPurchaseResult> {
     const connected = await this.initialize();
     const expoIap = this.resolveExpoIapModule();
     if (!connected || !expoIap) {
@@ -850,6 +945,7 @@ class IapService {
       };
     }
 
+    const buyerId = await playerProfileService.getBuyerId();
     return new Promise<IapPurchaseResult>((resolve) => {
       const timer = setTimeout(() => {
         if (this.activePurchase?.productId === def.productId) {
@@ -870,13 +966,12 @@ class IapService {
         timer,
       };
 
-      const obfuscatedAccountId = toObfuscatedAccountId(this.currentUserId);
       expoIap
         .requestPurchase({
           request: {
             google: {
               skus: [def.productId],
-              ...(obfuscatedAccountId ? { obfuscatedAccountId } : {}),
+              obfuscatedAccountId: buyerId,
             },
           },
           type: 'in-app',
@@ -896,8 +991,8 @@ class IapService {
   }
 
   /**
-   * Restores owned non-consumable VIP Avatar purchases from Google Play via `getAvailablePurchases()`.
-   * Consumable packs are intentionally excluded per Google Play policy.
+   * Restores owned non-consumable VIP Avatar purchases from Google Play via `getAvailablePurchases()`,
+   * and delivers paid packs that never arrived. Packs that were added before are never given again.
    */
   public async restoreIapPurchases(): Promise<IapRestoreResult> {
     if (!this.isIapConfigured()) {
@@ -930,22 +1025,22 @@ class IapService {
           equipFirst: false,
         });
 
-      if (restoredAvatarIds.length === 0) {
-        return {
-          success: true,
-          restoredAvatarIds: [],
-          restoredProductIds: [],
-          profile: await playerProfileService.getProfile(),
-          message: 'No previous VIP purchases found to restore.',
-        };
-      }
+      const packs = await this.deliverWaitingPacks();
+      const sum = (kind: 'coinsAwarded' | 'gemsAwarded') => packs.reduce((total, pack) => total + (pack[kind] ?? 0), 0);
+      const added = describePacks(sum('coinsAwarded'), sum('gemsAwarded'));
+      const messages = [
+        restoredAvatarIds.length > 0 &&
+          `Restored ${restoredAvatarIds.length} VIP Avatar${restoredAvatarIds.length === 1 ? '' : 's'}!`,
+        added && `${added} added to your balance!`,
+      ].filter(Boolean);
+      const problem = packs.find(({ success }) => !success)?.message;
 
       return {
         success: true,
         restoredAvatarIds,
         restoredProductIds,
-        profile,
-        message: `Restored ${restoredAvatarIds.length} VIP Avatar${restoredAvatarIds.length === 1 ? '' : 's'}!`,
+        profile: added || !profile ? await playerProfileService.getProfile() : profile,
+        message: messages.join(' ') || problem || 'No previous VIP purchases found to restore.',
       };
     } catch (err: any) {
       const errorMessage = extractReadableErrorMessage(err, expoIap);
@@ -987,8 +1082,11 @@ class IapService {
     } catch (err) {
       console.warn('[IapService] Could not read owned avatars:', err);
     }
-    this.profileUnsubscribe ??= playerProfileService.subscribe(() => {
+    this.profileUnsubscribe ??= playerProfileService.subscribe(({ id }) => {
       void this.returnMissingAvatars();
+      // A pack may be waiting for the account that signed in now
+      if (this.lastProfileId && this.lastProfileId !== id) void this.deliverWaitingPacks();
+      this.lastProfileId = id;
     });
     await this.returnMissingAvatars();
   }
@@ -1021,6 +1119,7 @@ class IapService {
   private forgetOwnedAvatars(): void {
     this.profileUnsubscribe?.();
     this.profileUnsubscribe = null;
+    this.lastProfileId = null;
     this.ownedAvatarProductIds.clear();
   }
 
@@ -1037,7 +1136,7 @@ class IapService {
     this.testOverrides = overrides;
     this.isConnected = false;
     this.connectPromise = null;
-    this.currentUserId = null;
+    this.isStartingPurchase = false;
     this.storeProductsById.clear();
   }
 
@@ -1051,7 +1150,7 @@ class IapService {
     this.testOverrides = null;
     this.isConnected = false;
     this.connectPromise = null;
-    this.currentUserId = null;
+    this.isStartingPurchase = false;
     this.storeProductsById.clear();
     this.processedTxIdsCache = null;
     this.purchaseListeners.clear();
@@ -1062,8 +1161,7 @@ class IapService {
 export const iapService = new IapService();
 
 export const isIapConfigured = (): boolean => iapService.isIapConfigured();
-export const initializeIap = (userId?: string | null): Promise<boolean> =>
-  iapService.initialize(userId);
+export const initializeIap = (): Promise<boolean> => iapService.initialize();
 export const fetchStoreProducts = (): Promise<IapCatalogProduct[]> =>
   iapService.fetchStoreProducts();
 export const purchaseIapProduct = (productId: string): Promise<IapPurchaseResult> =>

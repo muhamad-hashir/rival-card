@@ -29,6 +29,8 @@ describe('Google Play receipts', () => {
       packageName: 'com.hashir.rivalcard',
       productIds: ['rivalcard_avatar_robo_king'],
       transactionKey: 'GPA.1234-5678',
+      purchaseKey: createHash('sha1').update('token-1').digest('hex').slice(0, 20),
+      buyerId: null,
       isPending: false,
     });
     // Every length around the 64 byte blocks of the hash, and letters of 2, 3 and 4 bytes

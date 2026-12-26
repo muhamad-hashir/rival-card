@@ -36,6 +36,17 @@ export interface BotDay {
   coins: number;
 }
 
+/** A coin or gem pack from Google Play that this phone added to the balance. */
+export interface PaidPack {
+  /** Fingerprint of the purchase token. Each one may count only once, see `inventory.paid`. */
+  key: string;
+  /** What is left of it, as long as the balance was never put together with an online save. */
+  coins: number;
+  gems: number;
+  /** Only for guests: checked once more when they sign in. */
+  receipt?: { data: string; signature: string };
+}
+
 /** Everything that belongs to the account, as it is on the phone. */
 export interface AccountState {
   level: number;
@@ -51,6 +62,8 @@ export interface AccountState {
   chosenAt: ChoiceTimes;
   tutorialDone: boolean;
   botDay: BotDay | null;
+  /** Packs inside coins and gems that are not surely online yet. */
+  packs?: PaidPack[];
 }
 
 /** The online row. A value that the server did not send is left out, and never counts as 0. */
@@ -82,6 +95,8 @@ export interface SentSave {
   isMarked: boolean;
   /** How often it was sent. After one try a "no" from the server is certain. */
   tries: number;
+  /** Keys of the packs inside these coins and gems. */
+  packs?: string[];
 }
 
 export interface MergeContext {
@@ -103,6 +118,8 @@ export const INVENTORY_VERSION = 1;
 export const START_BALANCE = { coins: 250, gems: 10 } as const;
 /** inventory.saves remembers this many phones. */
 const MAX_PHONES = 8;
+/** inventory.paid remembers this many packs, which stays far below the size limit of the column. */
+const MAX_PAID_PACKS = 200;
 
 export const DEFAULT_PLAY_OPTIONS: PlayOptions = { fastBots: false, autoPass: true, throwablesEnabled: true };
 export const playOptionsToChoice = ({ fastBots, autoPass, throwablesEnabled }: PlayOptions): string =>
@@ -131,6 +148,22 @@ const asTexts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 const union = (...lists: string[][]): string[] => [...new Set(lists.flat())].sort();
 export const timeOf = (iso: string | null | undefined): number => (iso ? Date.parse(iso) || 0 : 0);
+
+/** Packs that are already part of the online coins and gems. */
+export const readPaidKeys = (inventory: Record<string, any> | null | undefined): string[] => asTexts(inventory?.paid);
+const sumPacks = (packs: PaidPack[], kind: 'coins' | 'gems'): number =>
+  packs.reduce((sum, pack) => sum + pack[kind], 0);
+
+/** After spending, a pack cannot have more left than the whole balance. Free coins are spent first. */
+export function limitPacks(packs: PaidPack[], balance: { coins: number; gems: number }): PaidPack[] {
+  let { coins, gems } = balance;
+  return packs.map((pack) => {
+    const left = { ...pack, coins: Math.min(pack.coins, coins), gems: Math.min(pack.gems, gems) };
+    coins -= left.coins;
+    gems -= left.gems;
+    return left;
+  });
+}
 
 const asBotDay = (value: unknown): BotDay | null => {
   const day = asObject(value);
@@ -207,12 +240,17 @@ export function writeInventory(
     chosen_at: { ...asObject(online?.chosen_at), ...state.chosenAt },
     tutorial_done: state.tutorialDone || online?.tutorial_done === true,
     bot_day: laterBotDay(state.botDay, asBotDay(online?.bot_day)),
+    paid: [...new Set([...readPaidKeys(online), ...(state.packs ?? []).map(({ key }) => key)])].slice(-MAX_PAID_PACKS),
     saves: Object.fromEntries(saves),
   };
 }
 
 /** What is online after this state was saved. Without the column `inventory` only the profile is. */
-export function asOnlineRow(state: AccountState, updatedAt: string, inventory: Record<string, any> | null): OnlineRow {
+export function asOnlineRow(
+  { packs: _packs, ...state }: AccountState,
+  updatedAt: string,
+  inventory: Record<string, any> | null
+): OnlineRow {
   if (inventory) return { ...state, updatedAt, inventory, owned: asTexts(inventory.owned) };
   const { name, avatar } = state.choices;
   return {
@@ -256,7 +294,7 @@ const hasEverything = (online: OnlineRow, phone: AccountState, context: MergeCon
   timeOf(online.updatedAt) >= context.changedAt &&
   !isBehind(online, phone);
 
-type Balance = { coins?: number; gems?: number };
+type Balance = { coins?: number; gems?: number; packs: string[] };
 
 /**
  * The coins and gems of this phone that are already inside the online row. Normally exactly one answer.
@@ -269,21 +307,25 @@ function findIncluded(online: OnlineRow, { base, sent, phoneId }: MergeContext):
       : // The time alone is not enough: another phone can save in the same millisecond
         isSameSave({ ...save, updatedAt: save.at }, online)
   );
-  if (arrived) return [arrived];
+  const asBalance = ({ coins, gems, packs = [] }: SentSave): Balance => ({ coins, gems, packs });
+  if (arrived) return [asBalance(arrived)];
   if (!base) return [];
-  if (isSameSave(base, online)) return [base];
-  return [base, ...sent.filter((save) => !save.isMarked || !online.inventory)];
+  const before: Balance = { coins: base.coins, gems: base.gems, packs: readPaidKeys(base.inventory) };
+  if (isSameSave(base, online)) return [before];
+  return [before, ...sent.filter((save) => !save.isMarked || !online.inventory).map(asBalance)];
 }
 
 /**
  * Coins and gems: the online amount plus what this phone earned minus what it spent since its last save.
- * If that is not known, the higher amount wins, so nobody loses coins.
+ * If that is not known, the higher amount wins, so nobody loses coins. Paid packs are always added, each one once.
  */
 function mergeBalance(kind: 'coins' | 'gems', phone: AccountState, online: OnlineRow, context: MergeContext): number {
   const mine = phone[kind];
   const theirs = online[kind];
   if (theirs === undefined) return mine;
 
+  const packs = phone.packs ?? [];
+  const paidOnline = readPaidKeys(online.inventory);
   const included = findIncluded(online, context);
   if (included.length > 0) {
     // An old app version on another phone writes its whole old state back. Lower progress gives it away.
@@ -292,15 +334,19 @@ function mergeBalance(kind: 'coins' | 'gems', phone: AccountState, online: Onlin
       0,
       ...included.map((balance) => {
         const before = balance[kind] ?? theirs;
-        return (isOldState ? Math.max(theirs, before) : theirs) + mine - before;
+        // Another phone of this account was faster and added the same packs
+        const twice = packs.filter(({ key }) => paidOnline.includes(key) && !balance.packs.includes(key));
+        return (isOldState ? Math.max(theirs, before) : theirs) + mine - before - sumPacks(twice, kind);
       })
     );
   }
+  const free = Math.max(0, mine - sumPacks(packs, kind));
+  const paid = sumPacks(packs.filter(({ key }) => !paidOnline.includes(key)), kind);
   if (context.start === 'guest') {
     // The 250 coins and 10 gems of a new guest are not earned
-    return context.guestHasPlayed && mine > START_BALANCE[kind] ? Math.max(theirs, mine) : theirs;
+    return (context.guestHasPlayed && free > START_BALANCE[kind] ? Math.max(theirs, free) : theirs) + paid;
   }
-  return hasEverything(online, phone, context) ? theirs : Math.max(theirs, mine);
+  return (hasEverything(online, phone, context) ? theirs : Math.max(theirs, free)) + paid;
 }
 
 function mergeStats(phone: Stats, online: Partial<Stats>): Stats {
@@ -380,6 +426,7 @@ export function mergeAccount(phone: AccountState, online: OnlineRow, context: Me
     chosenAt,
     tutorialDone: phone.tutorialDone || online.tutorialDone,
     botDay: laterBotDay(phone.botDay, online.botDay),
+    packs: phone.packs?.filter(({ key }) => !readPaidKeys(online.inventory).includes(key)),
   };
 }
 
@@ -394,7 +441,8 @@ export function addGuestProgress(kept: AccountState, guest: AccountState, guestH
     hadFailedSave: false,
     changedAt: 0,
   };
-  return mergeAccount(guest, asOnlineRow(kept, '', { owned: kept.owned }), context);
+  const both = mergeAccount(guest, asOnlineRow(kept, '', { owned: kept.owned }), context);
+  return { ...both, packs: [...(kept.packs ?? []), ...(both.packs ?? [])] };
 }
 
 export interface Unsaved {
@@ -420,6 +468,7 @@ export function findUnsaved(phone: AccountState, base: OnlineRow | null): Unsave
     phone.choices.name !== base.choices.name ||
     phone.choices.avatar !== base.choices.avatar;
 
+  const paidOnline = readPaidKeys(base?.inventory);
   const boughtItems = phone.owned.some((id) => !base?.owned.includes(id));
   const items =
     boughtItems ||
@@ -427,6 +476,7 @@ export function findUnsaved(phone: AccountState, base: OnlineRow | null): Unsave
       (key) => phone.choices[key] !== (base?.choices[key] ?? DEFAULT_CHOICES[key])
     ) ||
     (phone.tutorialDone && !base?.tutorialDone) ||
+    (phone.packs ?? []).some(({ key }) => !paidOnline.includes(key)) ||
     (phone.botDay !== null &&
       phone.botDay.coins > 0 &&
       laterBotDay(base?.botDay ?? null, phone.botDay) !== (base?.botDay ?? null));

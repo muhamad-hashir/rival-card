@@ -1,4 +1,4 @@
-// src/__tests__/cloudSaveRandom.test.ts - Two phones, random moves, bad internet and restarts: no coin is lost or doubled
+// src/__tests__/cloudSaveRandom.test.ts - Two phones, random moves, paid packs, bad internet and restarts: no coin is lost or doubled
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeAllPhones, FakeCloud, Phone } from './helpers/cloudKit';
@@ -35,10 +35,11 @@ describe('Online save with random moves', () => {
     await phones[1].signIn(ANNA);
 
     const expected = { coins: 5_000, gems: 50 };
+    let packs = 0;
     for (let move = 0; move < MOVES; move++) {
       const phone = phones[random(2)];
       const amount = 1 + random(60);
-      switch (random(8)) {
+      switch (random(9)) {
         case 0:
         case 1:
           await phone.service.addCurrency(amount, amount % 3);
@@ -60,6 +61,17 @@ describe('Online save with random moves', () => {
         case 6:
           await phone.refresh();
           break;
+        case 7: {
+          // Google Play can show one paid pack to both phones. It counts once.
+          packs += 1;
+          const pack = { key: `pack-${packs}`, coins: 500, gems: 5 };
+          for (const buyer of random(2) ? phones : [phone]) {
+            await buyer.service.creditPaidPack(pack, { id: ANNA, isBuyingNow: false });
+          }
+          expected.coins += pack.coins;
+          expected.gems += pack.gems;
+          break;
+        }
         default:
           for (const arrive of phone.delayed.splice(0)) await arrive();
       }

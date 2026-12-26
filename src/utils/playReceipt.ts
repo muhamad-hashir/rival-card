@@ -9,6 +9,10 @@ export interface PlayReceipt {
   productIds: string[];
   /** The same for every copy of one purchase. */
   transactionKey: string;
+  /** Short fingerprint of Google's purchase token. Every purchase has its own. Empty when the token is missing. */
+  purchaseKey: string;
+  /** Who bought it, as the game told Google Play before the payment. null: nobody was named. */
+  buyerId: string | null;
   isPending: boolean;
 }
 
@@ -191,6 +195,8 @@ export function readPlayReceipt(
       packageName: String(data.packageName ?? ''),
       productIds: Array.isArray(data.productIds) ? data.productIds.map(String) : [String(data.productId ?? '')],
       transactionKey,
+      purchaseKey: data.purchaseToken ? sha1Hex(encodeUtf8(String(data.purchaseToken))).slice(0, 20) : '',
+      buyerId: data.obfuscatedAccountId ? String(data.obfuscatedAccountId) : null,
       // Google's own billing library reads every other state as purchased
       isPending: data.purchaseState === PENDING_STATE,
     };

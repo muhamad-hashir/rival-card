@@ -1,4 +1,5 @@
 // src/services/__tests__/iapService.test.ts - Unit tests for Direct Google Play Billing (expo-iap) SKU catalog, fulfillment, finishTransaction & restore
+import '../../__tests__/helpers/fakeDisk';
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -264,8 +265,8 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
     });
 
     assert.strictEqual(iapService.isIapConfigured(), true);
-    assert.strictEqual(await iapService.initialize('supa_user_1'), true);
-    assert.strictEqual(await iapService.initialize('supa_user_1'), true);
+    assert.strictEqual(await iapService.initialize(), true);
+    assert.strictEqual(await iapService.initialize(), true);
     assert.strictEqual(mock.getInitCalls(), 1, 'initConnection should only run once while connected');
 
     const liveCatalog = await iapService.fetchStoreProducts();
@@ -294,13 +295,13 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
       expoIapModule: mock.sdk,
       licenseKey: TEST_LICENSE_KEY,
     });
-    await iapService.initialize('supa_user_99');
+    await iapService.initialize();
 
     const coinRes = await iapService.purchaseIapProduct('rivalcard_coins_3500');
     assert.strictEqual(coinRes.success, true);
     assert.strictEqual(coinRes.coinsAwarded, 3500);
     assert.strictEqual((await playerProfileService.getProfile()).coins, 3750);
-    assert.strictEqual(mock.requestCalls[0].obfuscatedAccountId, 'supa_user_99');
+    assert.match(mock.requestCalls[0].obfuscatedAccountId!, /^phone-/, 'a guest buys in the name of this phone');
     assert.strictEqual(mock.finishCalls.length, 1);
     assert.strictEqual(mock.finishCalls[0].isConsumable, true);
 
@@ -554,7 +555,11 @@ describe('Direct Google Play Billing (expo-iap) Service & SKU Catalog', () => {
     await iapService.keepOwnedAvatars();
     assert.deepStrictEqual((await playerProfileService.getProfile()).unlockedAvatars, ['fox', 'bot']);
     const appTsx = fs.readFileSync(path.resolve(process.cwd(), 'App.tsx'), 'utf8');
-    assert.match(appTsx, /iapService\s*\.initialize\(bootUserId\)\s*\.then\(\(\) => iapService\.keepOwnedAvatars\(\)\)/);
+    assert.match(
+      appTsx,
+      /iapService\s*\.initialize\(\)\s*\.then\(\(\) => iapService\.keepOwnedAvatars\(\)\)\s*\.then\(\(\) => iapService\.deliverWaitingPacks\(\)\)/
+    );
+    assert.match(appTsx, /nextState === 'active'[\s\S]{0,400}iapService\.deliverWaitingPacks\(\)/, 'and when the player comes back');
   });
 
   test('Handles E_USER_CANCELLED / user-cancelled silently and pending payment without crediting or finishing', async () => {
