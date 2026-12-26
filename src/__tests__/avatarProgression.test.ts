@@ -60,7 +60,7 @@ describe('12-Avatar Level + Coin Progression System', () => {
     assert.strictEqual(AVATAR_CATALOG.length, 12);
 
     const expected: Array<[string, string, number, number, number]> = [
-      ['fox', 'Fox', 1, 0, 0],
+      ['fox', 'Bunny', 1, 0, 0],
       ['bot', 'Bot', 1, 0, 0],
       ['panda', 'Panda', 3, 500, 0],
       ['shield', 'Shield', 7, 900, 0],
@@ -300,8 +300,9 @@ describe('12-Avatar Level + Coin Progression System', () => {
     const avatarsDir = path.resolve(__dirname, '../../assets/avatars');
     for (const key of expectedKeys) {
       assert.ok(key in AVATAR_IMAGES, `AVATAR_IMAGES missing ${key}`);
-      const pngPath = path.join(avatarsDir, `${key}.png`);
-      assert.ok(fs.existsSync(pngPath), `Missing PNG asset: assets/avatars/${key}.png`);
+      // The starter shows a bunny now, and keeps the id of the fox for saved profiles
+      const pngPath = path.join(avatarsDir, `${key === 'fox' ? 'bunny' : key}.png`);
+      assert.ok(fs.existsSync(pngPath), `Missing PNG asset: ${pngPath}`);
 
       // Parse PNG IHDR width/height bytes (offsets 16..24) to verify 256x256 dimensions
       const buf = fs.readFileSync(pngPath);

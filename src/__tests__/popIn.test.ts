@@ -23,7 +23,7 @@ describe('Popups open with a small bounce', () => {
   });
 
   test('the other popups use it inside a Modal that fades', () => {
-    for (const name of ['ColorPickerModal', 'SettingsModal', 'GameOverModal']) {
+    for (const name of ['ColorPickerModal', 'GameOverModal']) {
       const modal = read(`src/components/${name}.tsx`);
       assert.equal(modal.split('<PopInView').length - 1, 1, name);
       assert.equal(modal.split('</PopInView>').length - 1, 1, name);
@@ -34,7 +34,7 @@ describe('Popups open with a small bounce', () => {
   test('the remaining popups bounce the whole card, buttons included, inside a Modal that fades', () => {
     const names = [
       'ModesModal',
-      'PagedModal', // Profile, Store, How to Play and Special Cards
+      'PagedModal', // Profile, Store, Settings, How to Play and Special Cards
       'LeaveConfirmationModal',
       'PrivateSeriesModal',
       'MultiplayerLobbyModal',

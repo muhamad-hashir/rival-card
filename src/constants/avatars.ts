@@ -71,7 +71,8 @@ function safePngRequire(loader: () => any): any {
 }
 
 export const AVATAR_IMAGES: Readonly<Record<AnyAvatarKey, any>> = {
-  fox: safePngRequire(() => require('../../assets/avatars/fox.png')),
+  // The starter was a fox before. Its id stays, because saved profiles and older app versions use it.
+  fox: safePngRequire(() => require('../../assets/avatars/bunny.png')),
   bot: safePngRequire(() => require('../../assets/avatars/bot.png')),
   panda: safePngRequire(() => require('../../assets/avatars/panda.png')),
   shield: safePngRequire(() => require('../../assets/avatars/shield.png')),
@@ -114,10 +115,10 @@ export const AVATAR_CATALOG: readonly AvatarOption[] = [
   {
     id: 'fox',
     legacyId: 'avatar_1',
-    emoji: '🦊',
-    label: 'Fox',
-    bgColor: '#FED7AA',
-    accentColor: '#EA580C',
+    emoji: '🐰',
+    label: 'Bunny',
+    bgColor: '#FBCFE8',
+    accentColor: '#DB2777',
     requiredLevel: 1,
     coinCost: 0,
     gemCost: 0,
@@ -295,7 +296,7 @@ export const VIP_AVATAR_CATALOG: readonly VipAvatarOption[] = [
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
-    description: 'Arcane card-master draped in an indigo & gold-trimmed mantle.',
+    description: 'Wise card-master with a starry hat and cards that float.',
   },
   {
     id: 'cyber_samurai',
@@ -308,7 +309,7 @@ export const VIP_AVATAR_CATALOG: readonly VipAvatarOption[] = [
     unlockType: 'iap',
     isRealMoneyExclusive: true,
     comingSoon: true,
-    description: 'Armored neon duelists wearing a horned crimson kabuto crest.',
+    description: 'Armored neon duelist with golden horns and glowing eyes.',
   },
 ] as const;
 

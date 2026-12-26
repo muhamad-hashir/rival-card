@@ -142,6 +142,6 @@ describe('Festive snowfall', () => {
 
     const settings = read('src/components/SettingsModal.tsx');
     assert.match(settings, /isSnowSeason\(new Date\(\)\)/);
-    assert.match(settings, /handleToggle\('snowfallEnabled'\)/);
+    assert.match(settings, /showSnowfallToggle &&\s+renderToggle\(\s*'snowfallEnabled'/);
   });
 });

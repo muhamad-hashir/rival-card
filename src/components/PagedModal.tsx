@@ -1,9 +1,9 @@
-// src/components/PagedModal.tsx - Shared popup with tabs and swipeable pages: How to Play, Special Cards, Profile, Store
+// src/components/PagedModal.tsx - Shared popup with tabs and swipeable pages: How to Play, Special Cards, Profile, Store, Settings
 //
 // The page area has one fixed size, so the popup and its buttons never move between pages.
 import React from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { Image, Modal, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Modal, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
@@ -12,15 +12,20 @@ import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { FONT_DISPLAY } from '../styles/typography';
 import { COMIC_NAVY, ComicButton } from './ui/ComicButton';
+import {
+  POPUP_BORDER,
+  POPUP_BOTTOM_BORDER,
+  POPUP_HEADER_HEIGHT,
+  POPUP_PADDING,
+  PopupHeader,
+  popupStyles,
+} from './ui/ComicPopup';
 import { PopInView } from './ui/PopInView';
 import { PagerDots, SwipePager, useSwipePager } from './ui/SwipePager';
 
-const BORDER = 3;
-const BOTTOM_BORDER = 7;
-export const PAGE_PADDING = 14;
+export const PAGE_PADDING = POPUP_PADDING;
 const TAB_GAP = 6;
 const TAB_HEIGHT = 36;
-const HEADER_HEIGHT = 54;
 const FOOTER_HEIGHT = 66;
 const PORTRAIT = { maxWidth: 430, margin: 14 };
 const LANDSCAPE = { maxWidth: 740, margin: 10 };
@@ -53,6 +58,7 @@ export interface PagedLayout {
 interface PagedLayoutOptions {
   /** Height of a page in portrait when the screen is tall enough. */
   portraitPageHeight?: number;
+  landscapePageHeight?: number;
   /** False for a popup whose pages reach down to its edge (`footer={null}`). */
   hasFooter?: boolean;
 }
@@ -60,21 +66,22 @@ interface PagedLayoutOptions {
 /** The same numbers for every page: that is what keeps them equal. */
 export function usePagedLayout({
   portraitPageHeight = GUIDE_PAGE_HEIGHT,
+  landscapePageHeight = LANDSCAPE_PAGE_HEIGHT,
   hasFooter = true,
 }: PagedLayoutOptions = {}): PagedLayout {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const isCompact = width < COMPACT_WIDTH;
   const { maxWidth, margin: normalMargin } = isLandscape ? LANDSCAPE : PORTRAIT;
-  const pageHeight = isLandscape ? LANDSCAPE_PAGE_HEIGHT : portraitPageHeight;
+  const pageHeight = isLandscape ? landscapePageHeight : portraitPageHeight;
   const margin = isCompact ? COMPACT_MARGIN : normalMargin;
   const chrome =
-    HEADER_HEIGHT + (hasFooter ? FOOTER_HEIGHT : PAGE_PADDING) + BORDER + BOTTOM_BORDER + (isLandscape ? 0 : TAB_HEIGHT + PAGE_PADDING);
+    POPUP_HEADER_HEIGHT + (hasFooter ? FOOTER_HEIGHT : PAGE_PADDING) + POPUP_BORDER + POPUP_BOTTOM_BORDER + (isLandscape ? 0 : TAB_HEIGHT + PAGE_PADDING);
   const maxCardHeight = isLandscape ? height - margin * 2 : height * 0.9;
   return {
     isLandscape,
     isCompact,
-    pageWidth: Math.min(width - margin * 2, maxWidth) - BORDER * 2,
+    pageWidth: Math.min(width - margin * 2, maxWidth) - POPUP_BORDER * 2,
     pageHeight: Math.floor(Math.min(pageHeight, maxCardHeight - chrome)),
   };
 }
@@ -208,33 +215,9 @@ const PagedCard: React.FC<PagedCardProps> = ({
 
   return (
     <>
-      <View style={styles.header}>
-        {React.isValidElement(art) ? (
-          art
-        ) : (
-          <Image source={art as ImageSourcePropType} fadeDuration={0} style={styles.art} resizeMode="contain" />
-        )}
-        <Text
-          style={[styles.title, isCompact && styles.titleCompact]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-        >
-          {title}
-        </Text>
+      <PopupHeader title={title} art={art} isCompact={isCompact} onClose={onClose} testID={`${testIDPrefix}-close-btn`}>
         {isLandscape ? tabs : headerAction}
-        <TouchableOpacity
-          onPress={onClose}
-          style={styles.closeButton}
-          hitSlop={8}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel={`Close ${title}`}
-          testID={`${testIDPrefix}-close-btn`}
-        >
-          <Ionicons name="close" size={19} color={COMIC_NAVY} />
-        </TouchableOpacity>
-      </View>
+      </PopupHeader>
       {!isLandscape && <View style={styles.tabsRow}>{tabs}</View>}
 
       <SwipePager
@@ -316,8 +299,8 @@ export const PagedModal: React.FC<PagedModalProps> = ({ visible, onClose, initia
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.backdrop}>
-        <PopInView style={[styles.card, { width: card.layout.pageWidth + BORDER * 2 }]}>
+      <View style={popupStyles.backdrop}>
+        <PopInView style={[popupStyles.card, { width: card.layout.pageWidth + POPUP_BORDER * 2 }]}>
           <PagedCard {...card} initialPage={initialPage} onClose={handleClose} />
           {overlay}
         </PopInView>
@@ -327,54 +310,6 @@ export const PagedModal: React.FC<PagedModalProps> = ({ visible, onClose, initia
 };
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(13, 22, 50, 0.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  card: {
-    backgroundColor: '#FFF8ED',
-    borderRadius: 26,
-    borderWidth: BORDER,
-    borderBottomWidth: BOTTOM_BORDER,
-    borderColor: COMIC_NAVY,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: HEADER_HEIGHT,
-    paddingHorizontal: PAGE_PADDING,
-    gap: 6,
-  },
-  // Stands a little above the edge of the popup
-  art: {
-    width: 48,
-    height: 58,
-    marginLeft: -8,
-    marginTop: -20,
-    transform: [{ rotate: '-7deg' }],
-  },
-  title: {
-    ...FONT_DISPLAY,
-    flex: 1,
-    fontSize: 18.5,
-    lineHeight: 23,
-    color: COMIC_NAVY,
-  },
-  titleCompact: {
-    fontSize: 14.5,
-  },
-  closeButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2,
-    borderColor: COMIC_NAVY,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   tabsRow: {
     height: TAB_HEIGHT + PAGE_PADDING,
     paddingHorizontal: PAGE_PADDING,

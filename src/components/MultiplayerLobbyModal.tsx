@@ -32,6 +32,7 @@ import {
   createInitialSeriesState,
   PRIVATE_SERIES_TOTAL_MATCHES,
 } from '../utils/seriesEngine';
+import { copyText } from '../utils/copyText';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { errorToastService } from '../services/errorToastService';
@@ -39,9 +40,10 @@ import { networkService } from '../services/networkService';
 import {
   playerProfileService,
   PlayerProfile,
-  getAvatarConfig,
 } from '../services/playerProfileService';
 import { AvatarIcon } from './AvatarIcon';
+import { COMIC_NAVY } from './ui/ComicButton';
+import { POPUP_BORDER, POPUP_PADDING, PopupButton, PopupHeader, popupStyles } from './ui/ComicPopup';
 import { PopInView } from './ui/PopInView';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import type { GameState } from '../types';
@@ -56,6 +58,26 @@ interface MultiplayerLobbyModalProps {
 
 type PrivateRoomTab = 'host' | 'join';
 
+const GLOBE = require('../../assets/home/comic/icon-globe.png');
+const HUB_GAP = 10;
+const HUB_PADDING = 12;
+const HUB_BORDER = 2;
+const NARROW_HUB_WIDTH = 300;
+/** The copy button shows this long whether it worked. */
+const COPY_RESULT_MS = 2_000;
+
+const PRIVATE_TABS: { key: PrivateRoomTab; label: string }[] = [
+  { key: 'host', label: 'Host Room' },
+  { key: 'join', label: 'Join Room' },
+];
+
+/** Beside the title, only while there is something to tell. */
+const CONNECTION_BADGE: Partial<Record<ConnectionStatus, { label: string; color: string }>> = {
+  connected: { label: 'Online', color: '#1B9A4B' },
+  connecting: { label: 'Connecting', color: '#E08A00' },
+  error: { label: 'No connection', color: '#DC2626' },
+};
+
 /** A guest without connection keeps the seat this long. */
 const ABSENT_GUEST_MS = 8_000;
 
@@ -68,7 +90,6 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   const [privateTab, setPrivateTab] = useState<PrivateRoomTab>('host');
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const isLandscape = screenWidth > screenHeight;
-  const lobbyCardWidth = isLandscape ? Math.min(screenWidth - 36, 760) : 440;
 
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [joinCode, setJoinCode] = useState<string>('');
@@ -77,6 +98,13 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
   const [roomPlayers, setRoomPlayers] = useState<RoomPlayer[]>([]);
   const [myPlayerId] = useState<string>(() => `p_${Date.now().toString(36)}`);
   const [isBusy, setIsBusy] = useState<boolean>(false);
+
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!copyResult) return;
+    const timer = setTimeout(() => setCopyResult(null), COPY_RESULT_MS);
+    return () => clearTimeout(timer);
+  }, [copyResult]);
 
   // Matchmaking State
   const [isSearching, setIsSearching] = useState<boolean>(false);
@@ -386,8 +414,238 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
     onClose();
   };
 
-  const avatarConfig = getAvatarConfig(profile?.avatarId);
   const isInRoom = connectionStatus === 'connected' && roomCode !== '';
+  const connection = CONNECTION_BADGE[connectionStatus];
+
+  const cardWidth = isLandscape ? Math.min(screenWidth - 20, 740) : Math.min(screenWidth - 28, 430);
+  const contentWidth = cardWidth - (POPUP_BORDER + POPUP_PADDING) * 2;
+  // In landscape the two cards stand beside each other
+  const hubWidth = isLandscape && !isInRoom ? (contentWidth - HUB_GAP) / 2 : contentWidth;
+  const buttonWidth = hubWidth - (HUB_PADDING + HUB_BORDER) * 2;
+
+  // Only the code: a friend can paste it right into "Join Room"
+  const handleCopyCode = async () => {
+    hapticsService.cardSelection();
+    soundService.playCardSnap();
+    setCopyResult((await copyText(roomCode)) ? 'copied' : 'failed');
+  };
+
+  const selectPrivateTab = (tab: PrivateRoomTab) => {
+    hapticsService.cardSelection();
+    soundService.playCardSnap();
+    setPrivateTab(tab);
+  };
+
+  const renderRoomPlayers = () =>
+    roomPlayers.map((p) => (
+      <View key={p.id} style={styles.player}>
+        <AvatarIcon avatarId={p.avatarId} size={34} showCircle />
+        <Text style={styles.playerName} numberOfLines={1}>
+          {p.name} {p.id === getResolvedPlayerId() ? '(You)' : ''}
+        </Text>
+        <View style={[styles.badge, { backgroundColor: p.isHost ? '#B45309' : '#15803D' }]}>
+          <Text style={styles.badgeText}>{p.isHost ? 'Host' : 'Ready'}</Text>
+        </View>
+      </View>
+    ));
+
+  const quickMatch = (
+    <View style={[styles.hub, styles.hubQuick, { width: hubWidth }]}>
+      <View style={styles.hubHeader}>
+        <View style={[styles.hubIcon, { backgroundColor: '#1B9A4B' }]}>
+          <Ionicons name="flash" size={22} color="#FFFFFF" />
+        </View>
+        <View style={styles.hubTitles}>
+          <Text style={styles.hubTitle}>Quick Match</Text>
+          <Text style={styles.hubText}>Play against 3 online rivals</Text>
+        </View>
+        {/* A narrow phone has no room beside the text */}
+        {hubWidth > NARROW_HUB_WIDTH && (
+          <View style={[styles.badge, { backgroundColor: '#15803D' }]}>
+            <Text style={styles.badgeText}>4 PLAYERS</Text>
+          </View>
+        )}
+      </View>
+
+      {isSearching || isStartingSearch ? (
+        <>
+          <View
+            style={styles.seats}
+            accessible
+            accessibilityLabel={`${foundPlayers.length} of ${QUICK_MATCH_PLAYERS} players found`}
+          >
+            {Array.from({ length: QUICK_MATCH_PLAYERS }, (_, seat) => {
+              const player = foundPlayers[seat];
+              return player ? (
+                <AvatarIcon key={player.id} avatarId={player.avatarId} size={48} showCircle />
+              ) : (
+                <View key={`free-${seat}`} style={styles.freeSeat}>
+                  <ActivityIndicator size="small" color="#15803D" />
+                </View>
+              );
+            })}
+          </View>
+          <Text style={styles.searchText}>Finding players... 0:{String(searchSeconds).padStart(2, '0')}</Text>
+          <PopupButton
+            label="Cancel Search"
+            tone="white"
+            width={buttonWidth}
+            onPress={handleCancelSearch}
+            inScrollView
+            testID="cancel-search-btn"
+          />
+        </>
+      ) : (
+        <>
+          {isNobodyFound && <Text style={styles.searchText}>No players found. Try again in a moment.</Text>}
+          <PopupButton
+            label={isNobodyFound ? 'Try Again' : 'Find Match'}
+            icon="search"
+            tone="green"
+            width={buttonWidth}
+            onPress={handleFindMatch}
+            inScrollView
+            testID="find-match-btn"
+          />
+        </>
+      )}
+    </View>
+  );
+
+  const hostRoom = roomCode ? (
+    <>
+      <Text style={styles.label}>Share this room code</Text>
+      <View style={styles.codeRow} accessible accessibilityLabel={`Room code ${roomCode.split('').join(' ')}`}>
+        {roomCode.split('').map((char, idx) => (
+          <View key={idx} style={styles.codeDigit}>
+            <Text style={styles.codeDigitText}>{char}</Text>
+          </View>
+        ))}
+      </View>
+      <PopupButton
+        label={copyResult === 'copied' ? 'Copied!' : copyResult === 'failed' ? 'Copying did not work' : 'Copy Code'}
+        icon={copyResult === 'copied' ? 'checkmark' : 'copy'}
+        tone="white"
+        width={buttonWidth}
+        height={42}
+        onPress={handleCopyCode}
+        inScrollView
+        testID="copy-room-code-btn"
+      />
+      <Text style={styles.label}>
+        Players in room: {roomPlayers.length} of {MAX_ROOM_PLAYERS}
+      </Text>
+      {renderRoomPlayers()}
+      {roomPlayers.length < MIN_ROOM_PLAYERS && (
+        <View style={styles.waiting}>
+          <ActivityIndicator size="small" color="#2472C8" />
+          <Text style={styles.waitingText}>Waiting for your friends to enter the code...</Text>
+        </View>
+      )}
+      <PopupButton
+        label={
+          roomPlayers.length < MIN_ROOM_PLAYERS
+            ? `Need ${MIN_ROOM_PLAYERS} players to start`
+            : `Start Match (${roomPlayers.length} of ${MAX_ROOM_PLAYERS})`
+        }
+        icon={roomPlayers.length < MIN_ROOM_PLAYERS ? undefined : 'play'}
+        tone="green"
+        width={buttonWidth}
+        disabled={roomPlayers.length < MIN_ROOM_PLAYERS}
+        isBusy={isBusy}
+        onPress={handleHostStartGame}
+        inScrollView
+        testID="start-room-match-btn"
+      />
+    </>
+  ) : (
+    <>
+      <Text style={styles.hubText}>You get a 4-digit code. Send it to your friends, and they join your match.</Text>
+      <PopupButton
+        label="Create Room"
+        icon="add-circle"
+        tone="blue"
+        width={buttonWidth}
+        isBusy={isBusy}
+        onPress={handleHostRoom}
+        inScrollView
+        testID="host-room-btn"
+      />
+    </>
+  );
+
+  const joinRoom = (
+    <>
+      <TextInput
+        style={styles.codeInput}
+        value={joinCode}
+        onChangeText={(val) => setJoinCode(val.replace(/[^0-9]/g, '').slice(0, 4))}
+        placeholder="0000"
+        placeholderTextColor="#A79C86"
+        keyboardType="numeric"
+        maxLength={4}
+        accessibilityLabel="4-digit room code"
+        testID="room-code-input"
+      />
+      <PopupButton
+        label={joinCode.length === 4 ? 'Join Room' : 'Enter the 4-digit code'}
+        icon={joinCode.length === 4 ? 'enter' : undefined}
+        tone="blue"
+        width={buttonWidth}
+        disabled={joinCode.length !== 4}
+        isBusy={isBusy}
+        onPress={handleJoinRoom}
+        inScrollView
+        testID="join-room-btn"
+      />
+      {isInRoom && (
+        <>
+          <Text style={styles.label}>
+            You are in room {roomCode}: {roomPlayers.length} of {MAX_ROOM_PLAYERS} players
+          </Text>
+          {renderRoomPlayers()}
+          <View style={styles.waiting}>
+            <ActivityIndicator size="small" color="#2472C8" />
+            <Text style={styles.waitingText}>Waiting for the host to start the match...</Text>
+          </View>
+        </>
+      )}
+    </>
+  );
+
+  const privateRoom = (
+    <View style={[styles.hub, { width: hubWidth }]}>
+      <View style={styles.hubHeader}>
+        <View style={[styles.hubIcon, { backgroundColor: '#2E86DE' }]}>
+          <Ionicons name="people" size={22} color="#FFFFFF" />
+        </View>
+        <View style={styles.hubTitles}>
+          <Text style={styles.hubTitle}>Private Room</Text>
+          <Text style={styles.hubText}>Play with your friends</Text>
+        </View>
+      </View>
+
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {PRIVATE_TABS.map(({ key, label }) => {
+          const isActive = privateTab === key;
+          return (
+            <TouchableOpacity
+              key={key}
+              style={[styles.tab, isActive && styles.tabActive]}
+              onPress={() => selectPrivateTab(key)}
+              activeOpacity={0.8}
+              accessibilityRole="tab"
+              aria-selected={isActive}
+              testID={`private-tab-${key}`}
+            >
+              <Text style={[styles.tabText, isActive && styles.tabTextActive]}>{label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      {privateTab === 'host' ? hostRoom : joinRoom}
+    </View>
+  );
 
   return (
     <Modal
@@ -398,399 +656,26 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={[styles.backdrop, isLandscape && { padding: 8 }]}>
-        <PopInView
-          style={[
-            styles.card,
-            {
-              maxWidth: lobbyCardWidth,
-              maxHeight: isLandscape ? '94%' : '90%',
-              padding: isLandscape ? 12 : 20,
-            },
-          ]}
-        >
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={[
-              styles.scrollContent,
-              isLandscape && { paddingBottom: 2 },
-            ]}
-            bounces={false}
-          >
-            {/* Header Row */}
-            <View style={[styles.headerRow, isLandscape && { marginBottom: 7 }]}>
-              <View style={styles.headerTitles}>
-                <Text style={[styles.title, isLandscape && { fontSize: 18, lineHeight: 22 }]}>MULTIPLAYER HUB</Text>
-                {!isLandscape && (
-                  <Text style={styles.subtitle}>Quick Match & Private Rooms</Text>
-                )}
-              </View>
-              {isLandscape && (
-                <View style={[styles.profileChip, { marginBottom: 0, paddingVertical: 4, paddingHorizontal: 8, marginRight: 8 }]}>
-                  <AvatarIcon avatarId={profile?.avatarId} size={28} style={{ marginRight: 6 }} />
-                  <View>
-                    <Text style={[styles.profileChipName, { fontSize: 12 }]} numberOfLines={1}>
-                      {profile?.nickname || 'Player'}
-                    </Text>
-                  </View>
-                  <View style={[styles.connectionBadge, { marginLeft: 8, paddingVertical: 2, paddingHorizontal: 6 }]}>
-                    <View
-                      style={[
-                        styles.statusDot,
-                        connectionStatus === 'connected' && styles.statusConnected,
-                        connectionStatus === 'connecting' && styles.statusConnecting,
-                        connectionStatus === 'error' && styles.statusError,
-                      ]}
-                    />
-                    <Text style={styles.connectionText}>
-                      {connectionStatus === 'connected'
-                        ? 'Online'
-                        : connectionStatus === 'connecting'
-                        ? 'Connecting'
-                        : 'Realtime'}
-                    </Text>
-                  </View>
-                </View>
-              )}
-              <TouchableOpacity onPress={handleClose} style={styles.closeBtn} activeOpacity={0.75}>
-                <Ionicons name="close" size={18} color="#0F172A" />
-              </TouchableOpacity>
-            </View>
-
-            {/* Profile Status Chip (Portrait only — tucked in header in landscape) */}
-            {!isLandscape && (
-              <View style={styles.profileChip}>
-                <AvatarIcon
-                  avatarId={profile?.avatarId}
-                  size={44}
-                  style={{ marginRight: 10 }}
-                />
-                <View style={styles.profileChipInfo}>
-                  <Text style={styles.profileChipLabel}>Playing as</Text>
-                  <Text style={styles.profileChipName} numberOfLines={1}>
-                    {profile?.nickname || 'Player'}
-                  </Text>
-                </View>
-                <View style={styles.connectionBadge}>
-                  <View
-                    style={[
-                      styles.statusDot,
-                      connectionStatus === 'connected' && styles.statusConnected,
-                      connectionStatus === 'connecting' && styles.statusConnecting,
-                      connectionStatus === 'error' && styles.statusError,
-                    ]}
-                  />
-                  <Text style={styles.connectionText}>
-                    {connectionStatus === 'connected'
-                      ? 'Online'
-                      : connectionStatus === 'connecting'
-                      ? 'Connecting'
-                      : 'Realtime'}
-                  </Text>
-                </View>
+      <View style={popupStyles.backdrop}>
+        <PopInView style={[popupStyles.card, { width: cardWidth, maxHeight: isLandscape ? '94%' : '90%' }]}>
+          <PopupHeader title="PLAY ONLINE" art={GLOBE} onClose={handleClose} testID="lobby-close-btn">
+            {connection && (
+              <View style={styles.connection}>
+                <View style={[styles.connectionDot, { backgroundColor: connection.color }]} />
+                <Text style={styles.connectionText}>{connection.label}</Text>
               </View>
             )}
-
-            <View style={isLandscape ? styles.landscapeHubRow : undefined}>
-              {/* ================================================================= */}
-              {/* CARD 1: QUICK MATCH (4 players) */}
-              {/* ================================================================= */}
-              {/* Not while a room is open: it would close the room, and push "Start Match" off the screen */}
-              {!isInRoom && (
-              <View style={[styles.hubCard, isLandscape && styles.hubCardLandscape]}>
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.cardHeaderLeft}>
-                  <Text style={styles.cardTitle}>Quick Match</Text>
-                  <Text style={styles.cardSub}>Play against 3 online rivals</Text>
-                </View>
-                <View style={styles.cardBadgeGreen}>
-                  <Text style={styles.cardBadgeGreenText}>4 PLAYERS</Text>
-                </View>
-              </View>
-
-              {isSearching || isStartingSearch ? (
-                /* Searching Overlay on Card 1 */
-                <View style={styles.searchingOverlay}>
-                  <View
-                    style={styles.seats}
-                    accessible
-                    accessibilityLabel={`${foundPlayers.length} of ${QUICK_MATCH_PLAYERS} players found`}
-                  >
-                    {Array.from({ length: QUICK_MATCH_PLAYERS }, (_, seat) => {
-                      const player = foundPlayers[seat];
-                      return player ? (
-                        <AvatarIcon key={player.id} avatarId={player.avatarId} size={42} showCircle />
-                      ) : (
-                        <View key={`free-${seat}`} style={styles.freeSeat}>
-                          <ActivityIndicator size="small" color="#10B981" />
-                        </View>
-                      );
-                    })}
-                  </View>
-                  <Text style={styles.searchingTimerText}>
-                    Finding players... 0:{String(searchSeconds).padStart(2, '0')}
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.cancelSearchBtn}
-                    onPress={handleCancelSearch}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.cancelSearchBtnText}>Cancel Search</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                /* Normal Quick Match Action */
-                <>
-                  {isNobodyFound && (
-                    <Text style={styles.searchingTimerText}>No players found. Try again in a moment.</Text>
-                  )}
-                  <TouchableOpacity
-                    style={styles.primaryBtn}
-                    onPress={handleFindMatch}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={styles.primaryBtnText}>{isNobodyFound ? 'Try Again' : 'Find Match'}</Text>
-                  </TouchableOpacity>
-                </>
-              )}
-            </View>
-              )}
-
-            {/* ================================================================= */}
-            {/* CARD 2: PRIVATE ROOM (Play with Friends) */}
-            {/* ================================================================= */}
-            <View style={[styles.hubCard, isLandscape && styles.hubCardLandscape]}>
-              <View style={styles.cardHeaderRow}>
-                <View>
-                  <Text style={styles.cardTitle}>Private Room</Text>
-                  <Text style={styles.cardSub}>Play with friends via 4-digit code</Text>
-                </View>
-                <View style={styles.cardBadgeBlue}>
-                  <Text style={styles.cardBadgeBlueText}>WITH FRIENDS</Text>
-                </View>
-              </View>
-
-              {/* Segmented Pill Switch: Host Room vs Join Room */}
-              <View style={styles.segmentedBar}>
-                <TouchableOpacity
-                  style={[styles.segmentBtn, privateTab === 'host' && styles.segmentBtnActive]}
-                  onPress={() => {
-                    hapticsService.cardSelection();
-                    soundService.playCardSnap();
-                    setPrivateTab('host');
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.segmentBtnText,
-                      privateTab === 'host' && styles.segmentBtnTextActive,
-                    ]}
-                  >
-                    Host Room
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.segmentBtn, privateTab === 'join' && styles.segmentBtnActive]}
-                  onPress={() => {
-                    hapticsService.cardSelection();
-                    soundService.playCardSnap();
-                    setPrivateTab('join');
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.segmentBtnText,
-                      privateTab === 'join' && styles.segmentBtnTextActive,
-                    ]}
-                  >
-                    Join Room
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Private Room Tab Content */}
-              {privateTab === 'host' ? (
-                <View style={styles.privateTabContent}>
-                  {roomCode ? (
-                    <>
-                      <Text style={styles.codeLabel}>SHARE THIS 4-DIGIT ROOM CODE</Text>
-                      <View style={styles.codeBoxContainer}>
-                        {roomCode.split('').map((char, idx) => (
-                          <View key={idx} style={styles.codeDigitBox}>
-                            <Text style={styles.codeDigitText}>{char}</Text>
-                          </View>
-                        ))}
-                      </View>
-
-                      {/* Joined Players List */}
-                      <View style={styles.playersListCard}>
-                        <Text style={styles.playersListTitle}>
-                          PLAYERS IN ROOM ({roomPlayers.length}/{MAX_ROOM_PLAYERS})
-                        </Text>
-                        {roomPlayers.map((p) => {
-                          const pAvatar = getAvatarConfig(p.avatarId);
-                          return (
-                            <View key={p.id} style={styles.playerItemRow}>
-                              <View style={styles.playerItemLeft}>
-                                <AvatarIcon avatarId={p.avatarId} size={34} showCircle />
-                                <Text style={styles.playerItemName}>
-                                  {p.name} {p.id === getResolvedPlayerId() ? '(You)' : ''}
-                                </Text>
-                              </View>
-                              <View
-                                style={[
-                                  styles.playerItemBadge,
-                                  p.isHost ? styles.playerHostBadge : styles.playerReadyBadge,
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.playerItemBadgeText,
-                                    p.isHost
-                                      ? styles.playerHostBadgeText
-                                      : styles.playerReadyBadgeText,
-                                  ]}
-                                >
-                                  {p.isHost ? 'Host' : 'Ready'}
-                                </Text>
-                              </View>
-                            </View>
-                          );
-                        })}
-
-                        {roomPlayers.length < MIN_ROOM_PLAYERS && (
-                          <View style={styles.waitingNotice}>
-                            <ActivityIndicator size="small" color="#2B8EEA" />
-                            <Text style={styles.waitingNoticeText}>
-                              Waiting for players to enter code ({MIN_ROOM_PLAYERS}–{MAX_ROOM_PLAYERS} players)...
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-
-                      {/* Host Start Match Button (Primary Action) */}
-                      <TouchableOpacity
-                        style={[
-                          styles.primaryBtn,
-                          roomPlayers.length < MIN_ROOM_PLAYERS && styles.btnDisabled,
-                        ]}
-                        disabled={roomPlayers.length < MIN_ROOM_PLAYERS || isBusy}
-                        onPress={handleHostStartGame}
-                        activeOpacity={0.8}
-                      >
-                        {isBusy ? (
-                          <ActivityIndicator color="#FFFFFF" />
-                        ) : (
-                          <Text style={styles.primaryBtnText}>
-                            {roomPlayers.length < MIN_ROOM_PLAYERS
-                              ? `Need ${MIN_ROOM_PLAYERS}+ Players to Start`
-                              : `Start Match (${roomPlayers.length}/${MAX_ROOM_PLAYERS})`}
-                          </Text>
-                        )}
-                      </TouchableOpacity>
-                    </>
-                  ) : (
-                    <View style={styles.privateIntroContainer}>
-                      <Text style={styles.tabIntroText}>
-                        Create a room with a 4-digit code and invite friends to join your match.
-                      </Text>
-                      <TouchableOpacity
-                        style={styles.primaryBtn}
-                        onPress={handleHostRoom}
-                        disabled={isBusy}
-                        activeOpacity={0.85}
-                      >
-                        {isBusy ? (
-                          <ActivityIndicator color="#FFFFFF" />
-                        ) : (
-                          <Text style={styles.primaryBtnText}>Host Room</Text>
-                        )}
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                </View>
-              ) : (
-                <View style={styles.privateTabContent}>
-                  <Text style={styles.codeLabel}>ENTER 4-DIGIT ROOM CODE</Text>
-                  <TextInput
-                    style={styles.codeEntryInput}
-                    value={joinCode}
-                    onChangeText={(val) => setJoinCode(val.replace(/[^0-9]/g, '').slice(0, 4))}
-                    placeholder="0000"
-                    placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
-                    maxLength={4}
-                  />
-
-                  {/* Secondary Action: Cobalt Blue Pill Button */}
-                  <TouchableOpacity
-                    style={[
-                      styles.secondaryBtn,
-                      joinCode.length !== 4 && styles.btnDisabled,
-                    ]}
-                    disabled={joinCode.length !== 4 || isBusy}
-                    onPress={handleJoinRoom}
-                    activeOpacity={0.85}
-                  >
-                    {isBusy ? (
-                      <ActivityIndicator color="#FFFFFF" />
-                    ) : (
-                      <Text style={styles.secondaryBtnText}>Join Room</Text>
-                    )}
-                  </TouchableOpacity>
-
-                  {connectionStatus === 'connected' && roomCode && (
-                    <View style={styles.joinedNotice}>
-                      <Text style={styles.joinedNoticeTitle}>
-                        Connected to Room #{roomCode} ({roomPlayers.length}/{MAX_ROOM_PLAYERS})
-                      </Text>
-                      {roomPlayers.length > 0 && (
-                        <View style={[styles.playersListCard, { width: '100%', marginTop: 8 }]}>
-                          {roomPlayers.map((p) => {
-                            const pAvatar = getAvatarConfig(p.avatarId);
-                            return (
-                              <View key={p.id} style={styles.playerItemRow}>
-                                <View style={styles.playerItemLeft}>
-                                  <AvatarIcon avatarId={p.avatarId} size={34} showCircle />
-                                  <Text style={styles.playerItemName}>
-                                    {p.name} {p.id === getResolvedPlayerId() ? '(You)' : ''}
-                                  </Text>
-                                </View>
-                                <View
-                                  style={[
-                                    styles.playerItemBadge,
-                                    p.isHost ? styles.playerHostBadge : styles.playerReadyBadge,
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.playerItemBadgeText,
-                                      p.isHost
-                                        ? styles.playerHostBadgeText
-                                        : styles.playerReadyBadgeText,
-                                    ]}
-                                  >
-                                    {p.isHost ? 'Host' : 'Ready'}
-                                  </Text>
-                                </View>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      )}
-                      <Text style={styles.joinedNoticeSub}>
-                        Waiting for host to start the match...
-                      </Text>
-                      <ActivityIndicator size="small" color="#16A34A" style={{ marginTop: 6 }} />
-                    </View>
-                  )}
-                </View>
-              )}
-            </View>
-            </View>
+          </PopupHeader>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={[styles.content, isLandscape && styles.contentLandscape]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+          >
+            {/* Not while a room is open: it would close the room, and push "Start Match" off the screen */}
+            {!isInRoom && quickMatch}
+            {privateRoom}
           </ScrollView>
         </PopInView>
       </View>
@@ -799,494 +684,223 @@ export const MultiplayerLobbyModal: React.FC<MultiplayerLobbyModalProps> = ({
 };
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
-  card: {
-    backgroundColor: '#FEF6E9', // Warm cream container surface
-    borderRadius: 24,
-    padding: 20,
-    width: '100%',
-    maxWidth: 440,
-    maxHeight: '90%',
-    borderWidth: 3,
-    borderColor: '#E2D9C8',
-    shadowColor: '#1E293B',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.35,
-    shadowRadius: 18,
-    elevation: 8,
+  content: {
+    gap: HUB_GAP,
+    paddingHorizontal: POPUP_PADDING,
+    paddingBottom: POPUP_PADDING,
   },
-  scrollContent: {
-    paddingBottom: 8,
-  },
-  landscapeHubRow: {
+  contentLandscape: {
     flexDirection: 'row',
-    gap: 10,
-    alignItems: 'stretch',
   },
-  hubCardLandscape: {
-    flex: 1,
-    marginBottom: 0,
-    padding: 11,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  headerTitles: {
-    flex: 1,
-  },
-  title: {
-    ...FONT_DISPLAY,
-    fontSize: 22,
-    lineHeight: 26.5,
-    color: '#0F172A',
-    letterSpacing: 0.5,
-  },
-  subtitle: {
-    ...FONT_BODY,
-    fontSize: 13,
-    lineHeight: 15.5,
-    color: '#475569',
-    marginTop: 2,
-  },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 999,
-    backgroundColor: '#E2E8F0',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 12,
-  },
-  closeBtnText: {
-    ...FONT_DISPLAY,
-    color: '#0F172A',
-    fontSize: 15,
-    lineHeight: 18,
-  },
-
-  /* Profile Chip */
-  profileChip: {
+  connection: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFDF7',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    gap: 5,
+    marginRight: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 12,
     borderWidth: 2,
-    borderColor: '#E2D9C8',
-    marginBottom: 14,
+    borderColor: '#E3D6BD',
+    backgroundColor: '#FFFFFF',
   },
-  profileAvatarCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-    borderWidth: 1.5,
-    borderColor: '#E2D9C8',
-  },
-  profileAvatarEmoji: {
-    fontSize: 18,
-  },
-  profileChipInfo: {
-    flex: 1,
-  },
-  profileChipLabel: {
-    ...FONT_BODY,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#64748B',
-  },
-  profileChipName: {
-    ...FONT_LABEL_HEAVY,
-    fontSize: 14,
-    lineHeight: 17,
-    color: '#0F172A',
-  },
-  connectionBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: '#94A3B8',
-    marginRight: 5,
-  },
-  statusConnected: {
-    backgroundColor: '#10B981',
-  },
-  statusConnecting: {
-    backgroundColor: '#F59E0B',
-  },
-  statusError: {
-    backgroundColor: '#EF4444',
+  connectionDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
   },
   connectionText: {
     ...FONT_LABEL,
-    color: '#475569',
-    fontSize: 11,
-    lineHeight: 13.5,
+    fontSize: 12,
+    lineHeight: 15,
+    color: COMIC_NAVY,
   },
 
-  /* Hub Cards */
-  hubCard: {
-    backgroundColor: '#FFFDF7', // Warm off-white
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: '#E2D9C8',
-    padding: 16,
-    marginBottom: 14,
+  // Quick Match and Private Room
+  hub: {
+    gap: 10,
+    padding: HUB_PADDING,
+    borderRadius: 18,
+    borderWidth: HUB_BORDER,
+    borderBottomWidth: 4.5,
+    borderColor: '#E3D6BD',
+    backgroundColor: '#FFFFFF',
   },
-  cardHeaderRow: {
+  hubQuick: {
+    borderColor: '#A5D9B7',
+    backgroundColor: '#EFFBF3',
+  },
+  hubHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
+    alignItems: 'center',
+    gap: 10,
   },
-  cardHeaderLeft: {
+  hubIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    borderWidth: 2,
+    borderColor: COMIC_NAVY,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hubTitles: {
     flex: 1,
-    paddingRight: 8,
   },
-  cardTitle: {
+  hubTitle: {
     ...FONT_DISPLAY,
     fontSize: 18,
     lineHeight: 22,
-    color: '#0F172A',
+    color: COMIC_NAVY,
   },
-  cardSub: {
+  hubText: {
     ...FONT_BODY,
-    fontSize: 12,
-    lineHeight: 14.5,
-    color: '#475569',
-    marginTop: 2,
-  },
-  cardBadgeGreen: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#BBF7D0',
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  cardBadgeGreenText: {
-    ...FONT_LABEL,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#15803D',
-  },
-  cardBadgeBlue: {
-    backgroundColor: '#DBEAFE',
-    borderColor: '#BFDBFE',
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  cardBadgeBlueText: {
-    ...FONT_LABEL,
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#1D4ED8',
-  },
-
-  /* Buttons */
-  primaryBtn: {
-    backgroundColor: '#10B981', // Modern vibrant emerald green
-    borderBottomWidth: 4,
-    borderColor: '#059669',
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  primaryBtnText: {
-    ...FONT_DISPLAY,
-    color: '#FFFFFF',
-    fontSize: 16,
-    lineHeight: 19.5,
-    letterSpacing: 0.5,
-  },
-  secondaryBtn: {
-    backgroundColor: '#2B8EEA',
-    borderBottomWidth: 4,
-    borderColor: '#1D4ED8',
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-  },
-  secondaryBtnText: {
-    ...FONT_DISPLAY,
-    color: '#FFFFFF',
-    fontSize: 15,
-    lineHeight: 18,
-    letterSpacing: 0.5,
-  },
-  cancelSearchBtn: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#FCA5A5',
-    borderWidth: 2,
-    borderRadius: 999,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-  },
-  cancelSearchBtnText: {
-    ...FONT_DISPLAY,
-    color: '#DC2626',
-    fontSize: 14,
+    fontSize: 13,
     lineHeight: 17,
+    color: '#3B4A6B',
   },
-  btnDisabled: {
-    backgroundColor: '#94A3B8',
-    borderColor: '#64748B',
-    opacity: 0.7,
+  badge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  badgeText: {
+    ...FONT_LABEL_HEAVY,
+    fontSize: 12,
+    lineHeight: 15,
+    color: '#FFFFFF',
   },
 
-  /* Searching Overlay */
-  searchingOverlay: {
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
+  // Searching
   seats: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 8,
+    justifyContent: 'center',
+    gap: 12,
   },
   freeSeat: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     borderWidth: 2,
     borderStyle: 'dashed',
-    borderColor: '#A7D9C3',
+    borderColor: '#5DB47C',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchingTimerText: {
-    ...FONT_DISPLAY,
-    fontSize: 15,
+  searchText: {
+    ...FONT_LABEL,
+    fontSize: 14,
     lineHeight: 18,
-    color: '#0F172A',
-    marginTop: 8,
-    marginBottom: 8,
+    color: COMIC_NAVY,
     textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
 
-  /* Segmented Pill Switch */
-  segmentedBar: {
+  // Create a room, or join one
+  tabs: {
     flexDirection: 'row',
-    backgroundColor: '#0F172A',
-    borderRadius: 999,
-    padding: 4,
-    marginBottom: 14,
+    gap: 6,
   },
-  segmentBtn: {
+  tab: {
     flex: 1,
-    paddingVertical: 8,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 999,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderBottomWidth: 3.5,
+    borderColor: '#D9CDB6',
+    backgroundColor: '#FFF8ED',
   },
-  segmentBtnActive: {
-    backgroundColor: '#2B8EEA',
+  tabActive: {
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#8B46D6',
   },
-  segmentBtnText: {
+  tabText: {
     ...FONT_DISPLAY,
-    fontSize: 13,
-    lineHeight: 15.5,
-    color: '#94A3B8',
+    fontSize: 14,
+    lineHeight: 18,
+    color: COMIC_NAVY,
   },
-  segmentBtnTextActive: {
-    ...FONT_LABEL_HEAVY,
+  tabTextActive: {
     color: '#FFFFFF',
   },
-
-  /* Private Room Content */
-  privateTabContent: {
-    paddingTop: 4,
-  },
-  privateIntroContainer: {
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  tabIntroText: {
-    ...FONT_BODY,
-    fontSize: 13,
-    color: '#475569',
-    textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: 14,
-  },
-  codeLabel: {
+  label: {
     ...FONT_LABEL,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#475569',
+    fontSize: 13,
+    lineHeight: 17,
+    color: '#3B4A6B',
     textAlign: 'center',
-    marginBottom: 10,
-    letterSpacing: 0.8,
   },
-  codeBoxContainer: {
+  codeRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 8,
-    marginBottom: 14,
   },
-  codeDigitBox: {
+  codeDigit: {
     width: 48,
-    height: 54,
-    borderRadius: 12,
-    backgroundColor: '#0F172A',
-    borderWidth: 2,
-    borderColor: '#2B8EEA',
-    justifyContent: 'center',
+    height: 56,
+    borderRadius: 13,
+    borderWidth: 2.5,
+    borderBottomWidth: 5,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFC629',
     alignItems: 'center',
+    justifyContent: 'center',
   },
   codeDigitText: {
     ...FONT_DISPLAY,
-    fontSize: 26,
-    lineHeight: 31.5,
-    color: '#38BDF8',
+    fontSize: 29,
+    lineHeight: 35,
+    color: COMIC_NAVY,
   },
-  codeEntryInput: {
+  codeInput: {
     ...FONT_DISPLAY,
-    backgroundColor: '#FFFFFF',
+    height: 56,
+    paddingVertical: 0,
     borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#2B8EEA',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    fontSize: 24,
-    color: '#0F172A',
+    borderWidth: 2.5,
+    borderColor: COMIC_NAVY,
+    backgroundColor: '#FFFFFF',
+    fontSize: 28,
+    letterSpacing: 12,
+    color: COMIC_NAVY,
     textAlign: 'center',
-    letterSpacing: 8,
-    marginBottom: 14,
   },
-  playersListCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 10,
-    marginBottom: 14,
-    borderWidth: 1.5,
-    borderColor: '#E2D9C8',
-  },
-  playersListTitle: {
-    ...FONT_LABEL,
-    fontSize: 11,
-    lineHeight: 13.5,
-    color: '#475569',
-    marginBottom: 6,
-    letterSpacing: 0.6,
-  },
-  playerItemRow: {
+  player: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 9,
     paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderRadius: 13,
+    borderWidth: 2,
+    borderColor: '#E3D6BD',
+    backgroundColor: '#FFF8ED',
   },
-  playerItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  playerItemEmoji: {
-    fontSize: 16,
-    marginRight: 6,
-  },
-  playerItemName: {
+  playerName: {
     ...FONT_LABEL_HEAVY,
-    fontSize: 13,
-    lineHeight: 15.5,
-    color: '#0F172A',
+    flex: 1,
+    fontSize: 14.5,
+    lineHeight: 18,
+    color: COMIC_NAVY,
   },
-  playerItemBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  playerHostBadge: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
-  },
-  playerReadyBadge: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#BBF7D0',
-  },
-  playerItemBadgeText: {
-    ...FONT_LABEL,
-    fontSize: 10,
-    lineHeight: 12,
-  },
-  playerHostBadgeText: {
-    color: '#B45309',
-  },
-  playerReadyBadgeText: {
-    color: '#15803D',
-  },
-  waitingNotice: {
+  waiting: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 8,
   },
-  waitingNoticeText: {
-    ...FONT_BODY,
-    color: '#64748B',
-    fontSize: 12,
-    lineHeight: 14.5,
-  },
-  joinedNotice: {
-    backgroundColor: '#DCFCE7',
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 12,
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-  },
-  joinedNoticeTitle: {
+  waitingText: {
     ...FONT_LABEL,
-    color: '#15803D',
+    flexShrink: 1,
     fontSize: 13,
-    lineHeight: 15.5,
-  },
-  joinedNoticeSub: {
-    ...FONT_BODY,
-    color: '#166534',
-    fontSize: 11,
-    lineHeight: 13.5,
-    marginTop: 2,
+    lineHeight: 17,
+    color: '#3B4A6B',
   },
 });

@@ -5,7 +5,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { getAvatarConfig, getAvatarImageSource } from '../constants/avatars';
 
 const INK_NAVY = '#0F1142';
-const VIP_GOLD = '#FACC15';
 
 export interface AvatarIconProps {
   avatarId?: string | null;
@@ -35,21 +34,14 @@ export const AvatarIcon: React.FC<AvatarIconProps> = ({
   const isVip = Boolean(config.isVipExclusive);
 
   const resolvedBorderWidth =
-    borderWidth ??
-    (isVip
-      ? size >= 44
-        ? 2.5
-        : 2
-      : size >= 44
-      ? 2
-      : 1.5);
+    borderWidth ?? (size >= 44 && !isVip ? 2 : 1.5);
 
-  const resolvedBorderColor =
-    borderColor ?? (isVip ? VIP_GOLD : config.accentColor || INK_NAVY);
+  // The picture of a VIP avatar has its own gold frame, so a dark line around it is enough
+  const resolvedBorderColor = borderColor ?? (isVip ? INK_NAVY : config.accentColor || INK_NAVY);
 
   const glowStyle: ViewStyle | null = isVip
     ? {
-        shadowColor: config.accentColor || VIP_GOLD,
+        shadowColor: config.accentColor || INK_NAVY,
         shadowOffset: { width: 0, height: 0 },
         shadowOpacity: 0.72,
         shadowRadius: size >= 44 ? 8 : 4,
