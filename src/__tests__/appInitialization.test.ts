@@ -150,6 +150,27 @@ describe('App Initialization & Crash Protections', () => {
     assert.match(appSrc, /onReady=\{handleLoadingScreenReady\}/);
   });
 
+  test('Every Android phone shows our icon first, on the colour of the loading screen', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+    const plugins: any[] = JSON.parse(read('app.json')).expo.plugins;
+
+    // Without settings, phones that draw the window background show Expo's grey placeholder picture
+    const splashIndex = plugins.findIndex((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-splash-screen');
+    assert.ok(splashIndex >= 0 && !plugins.includes('expo-splash-screen'));
+    const { image, imageWidth, backgroundColor, android, dark } = plugins[splashIndex][1];
+    assert.ok(fs.existsSync(path.join(process.cwd(), image)), image);
+    assert.equal(imageWidth, 288);
+    assert.equal(android ?? dark, undefined, 'the same on every phone');
+    assert.ok(read('src/components/ComicBackdrop.tsx').includes(`CREAM_BG = '${backgroundColor}'`));
+
+    // Listed first, so that it changes the theme last
+    const ourIndex = plugins.indexOf('./plugins/withSplashOnEveryPhone');
+    assert.ok(ourIndex >= 0 && ourIndex < splashIndex);
+    assert.match(read('plugins/withSplashOnEveryPhone.js'), /'android:windowBackground', '@drawable\/ic_launcher_background'/);
+  });
+
   test('LoadingScreen is only shown once every card has its picture', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');

@@ -59,15 +59,13 @@
         }
       ],
       "@react-native-google-signin/google-signin",
+      "./plugins/withSplashOnEveryPhone",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0B1020",
-          "android": {
-            "backgroundColor": "#0B1020",
-            "image": "./assets/icon-adaptive.png",
-            "imageWidth": 288
-          }
+          "backgroundColor": "#FDF3DA",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 288
         }
       ],
       "expo-iap",

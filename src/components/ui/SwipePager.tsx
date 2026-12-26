@@ -1,8 +1,8 @@
 // src/components/ui/SwipePager.tsx - Equal-sized pages side by side: swipe them or move with buttons
 //
-// Every page is mounted from the start and the native ScrollView does the moving, so a page change
-// never swaps content halfway. Dots and tabs follow `position` on the UI thread.
-import React, { useRef, useState } from 'react';
+// The first page is there at once, so the popup opens fast; the others follow right after it has opened, or on the
+// first touch. The native ScrollView does the moving, so a page change never swaps content halfway. Dots and tabs follow `position` on the UI thread.
+import React, { useEffect, useRef, useState } from 'react';
 import type { ComponentRef, ReactNode, Ref, RefObject } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
@@ -17,6 +17,9 @@ import type { ScrollHandlerProcessed, SharedValue } from 'react-native-reanimate
 import { scheduleOnRN } from 'react-native-worklets';
 
 const NO_TARGET = -1;
+/** The popup has finished its opening animation. */
+const OPENING_MS = 280;
+const NEXT_PAGE_MS = 60;
 type ScrollViewRef = ComponentRef<typeof ScrollView>;
 
 export interface SwipePagerState {
@@ -102,8 +105,26 @@ export const SwipePager: React.FC<SwipePagerProps> = ({
   onScroll,
   onContentSizeChange,
   children,
-}) => (
+}) => {
+  const [firstPage] = useState(page);
+  const pageCount = React.Children.count(children);
+  // How many of the other pages are there. They come one by one, so none of them holds up the screen for long
+  const [extraPages, setExtraPages] = useState(0);
+  const showAllPages = () => setExtraPages(pageCount);
+  const hasAllPages = page !== firstPage;
+  useEffect(() => {
+    if (extraPages >= pageCount - 1) return;
+    const timer = setTimeout(() => setExtraPages((n) => n + 1), extraPages === 0 ? OPENING_MS : NEXT_PAGE_MS);
+    return () => clearTimeout(timer);
+  }, [extraPages, pageCount]);
+  // Once the player moved to another page they all stay, also after going back
+  useEffect(() => {
+    if (hasAllPages) setExtraPages(pageCount);
+  }, [hasAllPages, pageCount]);
+
+  return (
   <Animated.ScrollView
+    onTouchStart={showAllPages}
     ref={ref}
     horizontal
     pagingEnabled
@@ -123,11 +144,12 @@ export const SwipePager: React.FC<SwipePagerProps> = ({
         aria-hidden={page !== i + 1}
         importantForAccessibility={page === i + 1 ? 'auto' : 'no-hide-descendants'}
       >
-        {child}
+        {(hasAllPages || i + 1 === firstPage || (i + 1 < firstPage ? i + 1 : i) <= extraPages) && child}
       </View>
     ))}
   </Animated.ScrollView>
-);
+  );
+};
 
 const DOT = 8;
 const ACTIVE_DOT = 24;

@@ -14,20 +14,21 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ComicButton, COMIC_NAVY } from '../components/ui/ComicButton';
 import { ArcadePressable } from '../components/ui/ArcadePressable';
+import { skipWhileHidden } from '../components/ui/skipWhileHidden';
 import { deferAfterPress } from '../utils/uiSchedule';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ModesModal } from '../components/ModesModal';
+import { ModesModal as ModesModalPopup } from '../components/ModesModal';
 import { MultiplayerLobbyModal } from '../components/MultiplayerLobbyModal';
-import { ProfileModal } from '../components/ProfileModal';
+import { ProfileModal as ProfileModalPopup } from '../components/ProfileModal';
 import { ResumeMatchModal } from '../components/ResumeMatchModal';
-import { HowToPlayModal } from '../components/HowToPlayModal';
-import { SpecialCardsModal } from '../components/SpecialCardsModal';
+import { HowToPlayModal as HowToPlayModalPopup } from '../components/HowToPlayModal';
+import { SpecialCardsModal as SpecialCardsModalPopup } from '../components/SpecialCardsModal';
 import { AvatarIcon } from '../components/AvatarIcon';
 import { ComicBackdrop, CREAM_BG } from '../components/ComicBackdrop';
-import { ShopModal } from '../components/ShopModal';
-import { SettingsModal } from '../components/SettingsModal';
-import { OnboardingAuthModal } from '../components/OnboardingAuthModal';
+import { ShopModal as ShopModalPopup } from '../components/ShopModal';
+import { SettingsModal as SettingsModalPopup } from '../components/SettingsModal';
+import { OnboardingAuthModal as OnboardingAuthModalPopup } from '../components/OnboardingAuthModal';
 import { TutorialWelcomeModal } from '../components/TutorialWelcomeModal';
 import { ErrorToast } from '../components/ErrorToast';
 import { SnowfallOverlay } from '../components/SnowfallOverlay';
@@ -133,6 +134,15 @@ interface HomeScreenProps {
   ) => void;
   onStartTutorialGame?: () => void;
 }
+
+// Popups that are closed are not drawn again with every change of the screen
+const ModesModal = skipWhileHidden(ModesModalPopup);
+const ProfileModal = skipWhileHidden(ProfileModalPopup);
+const HowToPlayModal = skipWhileHidden(HowToPlayModalPopup);
+const SpecialCardsModal = skipWhileHidden(SpecialCardsModalPopup);
+const ShopModal = skipWhileHidden(ShopModalPopup);
+const SettingsModal = skipWhileHidden(SettingsModalPopup);
+const OnboardingAuthModal = skipWhileHidden(OnboardingAuthModalPopup);
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onStartOfflineGame,
@@ -337,9 +347,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const handlePressOnlineMultiplayer = useCallback(async () => {
     void hapticsService.cardSelection();
     void soundService.playCardSnap();
+    // Opens at once; the check can take seconds on a slow connection. Offline it closes again, with a message.
+    await new Promise<void>((resolve) =>
+      deferAfterPress(() => {
+        setIsLobbyModalOpen(true);
+        resolve();
+      })
+    );
     const canProceed = await networkService.ensureOnline('Online Multiplayer');
-    if (!canProceed) return;
-    deferAfterPress(() => setIsLobbyModalOpen(true));
+    if (!canProceed) setIsLobbyModalOpen(false);
   }, []);
 
   const handlePressHowToPlay = useCallback(() => {

@@ -1,5 +1,5 @@
 // src/components/ShopModal.tsx - Store in four tabs: card backs, avatars, emotes, coins and gems
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useLayoutEffect, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Animated, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -470,6 +470,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const twoColumns = cardWidth(2);
   const threeColumns = cardWidth(3);
 
+  // Cards that look the same are not drawn again, so their buttons ask for the newest handler when pressed
+  const latest = useRef({ handleBuyItem, handleEquipItem, handleEquipProgressionAvatar });
+  useLayoutEffect(() => {
+    latest.current = { handleBuyItem, handleEquipItem, handleEquipProgressionAvatar };
+  });
+
   // Card backs and emotes
   const getItemAction = (item: ShopItem): ShopAction => {
     if (inventory.equippedItems[item.category] === item.id) return 'equipped';
@@ -477,7 +483,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       return {
         look: 'equip',
         text: 'Equip',
-        onPress: () => handleEquipItem(item),
+        onPress: () => latest.current.handleEquipItem(item),
         accessibilityLabel: `Equip ${item.name}`,
         testID: `item-equip-btn-${item.id}`,
       };
@@ -491,7 +497,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       text: amount.toLocaleString(),
       currency,
       isLocked: isUnavailable,
-      onPress: () => handleBuyItem(item),
+      onPress: () => latest.current.handleBuyItem(item),
       disabled: isProcessing,
       accessibilityLabel: isUnavailable
         ? `${item.name}, purchases unavailable`
@@ -506,7 +512,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       : {
           look: 'equip',
           text: 'Equip',
-          onPress: () => handleEquipProgressionAvatar(item),
+          onPress: () => latest.current.handleEquipProgressionAvatar(item),
           accessibilityLabel: `Equip ${item.name}`,
           testID: `item-equip-btn-${item.id}`,
         };
@@ -523,7 +529,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       look: isComingSoon || !iapEnabled ? 'locked' : 'buy',
       text: isComingSoon ? 'Coming Soon' : displayPrice,
       isBusy: purchasingProductId === productId,
-      onPress: () => handleBuyItem(item),
+      onPress: () => latest.current.handleBuyItem(item),
       disabled: iapEnabled && (isInactiveSku || Boolean(purchasingProductId) || isRestoringPurchases),
       accessibilityLabel: isComingSoon
         ? `${item.name}, coming soon`
@@ -563,7 +569,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           look: isLevelLocked ? 'locked' : canAfford ? 'buy' : 'short',
           text: isLevelLocked ? `Lv. ${reqLevel}` : 'Unlock',
           isLocked: isLevelLocked,
-          onPress: () => handleBuyItem(item),
+          onPress: () => latest.current.handleBuyItem(item),
           disabled: !isLevelLocked && isProcessing,
           accessibilityLabel: isLevelLocked
             ? `${item.name} locked until Level ${reqLevel}, costs ${price}`

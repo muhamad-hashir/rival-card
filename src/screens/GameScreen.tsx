@@ -61,10 +61,10 @@ import { CardView } from '../components/CardView';
 import { DefenseReactionModal } from '../components/DefenseReactionModal';
 import { DraggableCard } from '../components/DraggableCard';
 import { ColorPickerModal } from '../components/ColorPickerModal';
-import { PrivacyMaskModal } from '../components/PrivacyMaskModal';
-import { GameOverModal } from '../components/GameOverModal';
-import { PrivateSeriesModal } from '../components/PrivateSeriesModal';
-import { LeaveConfirmationModal } from '../components/LeaveConfirmationModal';
+import { PrivacyMaskModal as PrivacyMaskModalPopup } from '../components/PrivacyMaskModal';
+import { GameOverModal as GameOverModalPopup } from '../components/GameOverModal';
+import { PrivateSeriesModal as PrivateSeriesModalPopup } from '../components/PrivateSeriesModal';
+import { LeaveConfirmationModal as LeaveConfirmationModalPopup } from '../components/LeaveConfirmationModal';
 import { MultiplayerLobbyModal } from '../components/MultiplayerLobbyModal';
 import { ErrorToast } from '../components/ErrorToast';
 import { DirectionArrows } from '../components/DirectionArrows';
@@ -72,24 +72,28 @@ import { SnowfallOverlay } from '../components/SnowfallOverlay';
 import { ThrowMenu, ThrowSeatPressable, ThrowTargetAvatar, TopThrowTray } from '../components/AvatarThrowTarget';
 import { ThrowableLayer, useThrowables } from '../components/ThrowableLayer';
 import { errorToastService } from '../services/errorToastService';
-import { ModesModal } from '../components/ModesModal';
-import { SettingsModal } from '../components/SettingsModal';
-import { HowToPlayModal } from '../components/HowToPlayModal';
+import { ModesModal as ModesModalPopup } from '../components/ModesModal';
+import { SettingsModal as SettingsModalPopup } from '../components/SettingsModal';
+import { HowToPlayModal as HowToPlayModalPopup } from '../components/HowToPlayModal';
 import { TutorialCoach } from '../components/TutorialCoach';
-import { TutorialCompleteModal } from '../components/TutorialCompleteModal';
+import { TutorialCompleteModal as TutorialCompleteModalPopup } from '../components/TutorialCompleteModal';
 import { TutorialIntro } from '../components/TutorialIntro';
 import { TutorialPointer } from '../components/TutorialPointer';
 import { TutorialPraise } from '../components/TutorialPraise';
 import { TauntBar } from '../components/TauntBar';
 import { TurnGlow } from '../components/TurnGlow';
 import { TurnTimerBadge } from '../components/TurnTimerBadge';
-import { MatchTimerBadge } from '../components/MatchTimerBadge';
 import { FlyingCard, FlyingCardData } from '../components/FlyingCard';
+import { DealingLayer, DealtCount, useDeal } from '../components/Dealing';
+import { OpponentFan } from '../components/OpponentFan';
+import { MatchClock, useMatchClockStore } from '../components/MatchClock';
+import { skipWhileHidden } from '../components/ui/skipWhileHidden';
+import { DEAL_FAILSAFE_EXTRA_MS, DEAL_LEAD_MS, getDealDurationMs, getDealLandMs, TABLE_WAIT_LIMIT_MS } from '../utils/dealing';
 import { DiscardPile } from '../components/DiscardPile';
 import { PulseWhileActive } from '../components/PulseWhileActive';
 import type { DragRelease } from '../utils/playedCardFlight';
 import { ArcadePressable } from '../components/ui/ArcadePressable';
-import { deferAfterPress } from '../utils/uiSchedule';
+import { deferAfterPress, waitAtMost } from '../utils/uiSchedule';
 import { hapticsService } from '../services/hapticsService';
 import { soundService } from '../services/soundService';
 import { audioService } from '../services/audioService';
@@ -524,9 +528,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   // Active flying card animations (deals and draws)
   const [flyingCards, setFlyingCards] = useState<FlyingCardData[]>([]);
 
-  // Dealing phase synchronization (cards appear only as flying card lands)
+  // Dealing: the hands are on the table, and each card appears when its flight lands (see Dealing.tsx)
   const [isDealing, setIsDealing] = useState(true);
-  const [dealtCardsCount, setDealtCardsCount] = useState<Record<string, number>>({});
+  const [dealId, setDealId] = useState(0);
+  const deal = useDeal();
+  const dealIdRef = useRef(0);
+  const dealFailsafeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Pending penalty cards (cards drawn due to +2 / +4 that haven't landed yet)
   const [pendingPenaltyCount, setPendingPenaltyCount] = useState<Record<string, number>>({});
@@ -638,10 +645,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       errorToastService.hide();
       await clearActiveMatchSession();
       if (isOnlineMode) {
-        await multiplayerService.leaveRoom();
+        await waitAtMost(multiplayerService.leaveRoom(), LEAVE_ROOM_WAIT_MS);
       }
-      await audioService.playMenuBgm();
-      await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+      // The home screen starts its music and turns the phone upright itself, so the tap is not kept waiting for that
     } catch {
       // Fallback
     }
@@ -1366,7 +1372,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   // =========================================================================
   // 3-MINUTE MATCH TIMER (ALL MODES) & TIMEOUT TIE-BREAKER
   // =========================================================================
-  const [matchRemainingMs, setMatchRemainingMs] = useState<number>(() => {
+  const [initialMatchMs] = useState<number>(() => {
     if (initialGameState?.gameMode === 'multiplayer' && initialGameState.matchStartedAt) {
       return computeRemainingMsFromStart(
         initialGameState.matchStartedAt,
@@ -1376,7 +1382,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
     return initialGameState?.matchTimeRemainingMs ?? MATCH_DURATION_MS;
   });
-  const matchRemainingRef = useRef<number>(matchRemainingMs);
+  const matchClock = useMatchClockStore(initialMatchMs);
+  // The exact time: the clock store only holds the whole seconds that are shown
+  const matchRemainingRef = useRef<number>(initialMatchMs);
   const hasTriggeredMatchTimeoutRef = useRef<boolean>(Boolean(initialGameState?.isGameOver));
   const lastMatchTickSecRef = useRef<number | null>(null);
   const matchLastTickAtRef = useRef<number>(Date.now());
@@ -1388,7 +1396,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     lastMatchTickSecRef.current = null;
     matchRemainingRef.current = nextRemainingMs;
     matchLastTickAtRef.current = Date.now();
-    setMatchRemainingMs(nextRemainingMs);
+    matchClock.set(nextRemainingMs);
     audioService.resetGameplayBgmIntensity();
   }, []);
 
@@ -1454,7 +1462,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
 
       matchRemainingRef.current = nextMs;
-      setMatchRemainingMs(nextMs);
+      matchClock.set(nextMs);
 
       const sec = Math.ceil(nextMs / 1000);
       if (sec <= 10 && sec > 0 && sec !== lastMatchTickSecRef.current) {
@@ -1486,13 +1494,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
     return () => clearInterval(interval);
   }, [gameState.isGameOver, isDealing, isMatchTimerPaused, myPlayer.id, commitGameState]);
-
-  // Seamlessly escalate gameplay BGM tempo & energy in the final 20 seconds of an active match
-  useEffect(() => {
-    const timeLeftSeconds = Math.ceil(matchRemainingMs / 1000);
-    const isMatchActive = !gameState.isGameOver && !isDealing && !isMatchTimerPaused;
-    audioService.updateGameplayBgmIntensity(timeLeftSeconds, isMatchActive);
-  }, [matchRemainingMs, gameState.isGameOver, isDealing, isMatchTimerPaused]);
 
   // =========================================================================
   // 15-SECOND TURN TIMER & AFK AUTO-PLAY LOGIC
@@ -1772,42 +1773,38 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     [isFourPlayer, isThreePlayer, myPlayer.id, opponentLeft?.id, opponentRight?.id, windowWidth, windowHeight]
   );
 
-  // Rapid sequential card dealing animation at game start: hands start empty and each card reveals on arrival
-  const runDealingAnimation = useCallback((initialPlayers: { id: string }[]) => {
-    setIsDealing(true);
-    const initialCounts: Record<string, number> = {};
-    initialPlayers.forEach((p) => {
-      initialCounts[p.id] = 0;
-    });
-    setDealtCardsCount(initialCounts);
-    setPendingPenaltyCount({});
+  // Ends the deal once: when the animation is over, or after a time limit if it was interrupted
+  const finishDealing = useCallback((finishedDealId: number) => {
+    if (finishedDealId !== dealIdRef.current) return;
+    if (dealFailsafeRef.current) clearTimeout(dealFailsafeRef.current);
+    dealFailsafeRef.current = null;
+    setIsDealing(false);
+  }, []);
 
-    const cardsPerPlayer = 7;
-    const totalRounds = cardsPerPlayer * initialPlayers.length;
-    let flightIndex = 0;
+  useEffect(
+    () => () => {
+      if (dealFailsafeRef.current) clearTimeout(dealFailsafeRef.current);
+    },
+    []
+  );
 
-    for (let round = 0; round < cardsPerPlayer; round++) {
-      for (let pIdx = 0; pIdx < initialPlayers.length; pIdx++) {
-        const playerId = initialPlayers[pIdx].id;
-        const currentFlight = flightIndex++;
+  // Card dealing at game start: DealingLayer shows it, this only starts it
+  const runDealingAnimation = useCallback(
+    (initialPlayers: { id: string }[]) => {
+      const nextDealId = ++dealIdRef.current;
+      deal.clock.value = 0;
+      setIsDealing(true);
+      setDealId(nextDealId);
+      setPendingPenaltyCount({});
 
-        setTimeout(() => {
-          triggerFlyingCard(playerId, () => {
-            soundService.playCardSnap();
-            setDealtCardsCount((prev) => ({
-              ...prev,
-              [playerId]: (prev[playerId] || 0) + 1,
-            }));
-          });
-        }, currentFlight * 95);
-      }
-    }
-
-    const totalDuration = totalRounds * 95 + 360;
-    setTimeout(() => {
-      setIsDealing(false);
-    }, totalDuration);
-  }, [triggerFlyingCard]);
+      if (dealFailsafeRef.current) clearTimeout(dealFailsafeRef.current);
+      dealFailsafeRef.current = setTimeout(
+        () => finishDealing(nextDealId),
+        TABLE_WAIT_LIMIT_MS + DEAL_LEAD_MS + getDealDurationMs(initialPlayers.length) + DEAL_FAILSAFE_EXTRA_MS
+      );
+    },
+    [deal, finishDealing]
+  );
 
   // Trigger dealing animation on initial match mount (Tutorial shows scripted starting hand immediately)
   useEffect(() => {
@@ -2117,7 +2114,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
     if (isOnlineMode) {
       try {
-        await multiplayerService.leaveRoom();
+        await waitAtMost(multiplayerService.leaveRoom(), LEAVE_ROOM_WAIT_MS);
       } catch (err) {
         console.warn('Error leaving room on quit:', err);
       }
@@ -2304,7 +2301,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               (normalizedRemote.matchDurationSeconds ?? 180) * 1000
             );
             matchRemainingRef.current = syncedRem;
-            setMatchRemainingMs(syncedRem);
+            matchClock.set(syncedRem);
           }
           setGameState(normalizedRemote);
           setIsReconnecting(false);
@@ -2313,7 +2310,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             hasTriggeredMatchTimeoutRef.current = true;
             if (normalizedRemote.endedByTimeout) {
               matchRemainingRef.current = 0;
-              setMatchRemainingMs(0);
+              matchClock.set(0);
             }
             if (!wasGameOver) {
               soundService.playWinChime();
@@ -2395,7 +2392,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           hasTriggeredMatchTimeoutRef.current = true;
           if (recoveredState.endedByTimeout) {
             matchRemainingRef.current = 0;
-            setMatchRemainingMs(0);
+            matchClock.set(0);
           }
         } else {
           clearPostMatchPacingTimers();
@@ -3676,16 +3673,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const renderOpponentBox = (opp: Player, layout: 'top' | 'diagonal-left' | 'diagonal-right') => {
     const isOppTurn = gameState.players[gameState.currentTurnIndex].id === opp.id;
     const isCatchable = opp.hand.length === 1 && !opp.hasDeclaredRival;
-    const oppVisibleCount = isDealing
-      ? (dealtCardsCount[opp.id] ?? 0)
-      : pendingPenaltyCount[opp.id]
+    const oppSeat = gameState.players.findIndex((p) => p.id === opp.id);
+    const oppVisibleCount = !isDealing && pendingPenaltyCount[opp.id]
       ? Math.max(0, opp.hand.length - pendingPenaltyCount[opp.id])
       : opp.hand.length;
 
     const isSide = layout === 'diagonal-left' || layout === 'diagonal-right';
 
     if (isSide) {
-      const fanCardCount = Math.min(oppVisibleCount, 4);
       const isLeft = layout === 'diagonal-left';
       return (
         <View
@@ -3727,7 +3722,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 oppVisibleCount === 1 && styles.opponentCountBadgeRival,
               ]}
             >
-              <Text style={styles.opponentCountBadgeText}>{oppVisibleCount}</Text>
+              <DealtCount
+                deal={deal}
+                isDealing={isDealing}
+                seat={oppSeat}
+                playerCount={gameState.players.length}
+                count={oppVisibleCount}
+                style={styles.opponentCountBadgeText}
+              />
             </View>
             {opp.isMuted && (
               <View style={styles.mutedBadge}>
@@ -3744,47 +3746,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
           {/* Cards fanned along diagonal */}
           <View style={styles.sideOpponentFanContainer}>
-            {fanCardCount > 0 ? (
-              Array.from({ length: fanCardCount }).map((_, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.sideCardWrapper,
-                    isOppTurn && styles.activeOpponentCardWrapper,
-                    {
-                      marginTop: idx === 0 ? 0 : -34,
-                      marginLeft: isLeft ? idx * 7 : 0,
-                      marginRight: !isLeft ? idx * 7 : 0,
-                      zIndex: idx + 1,
-                      transform: [
-                        {
-                          rotate: isLeft
-                            ? `${(idx - (fanCardCount - 1) / 2) * 8 - 12}deg`
-                            : `${(idx - (fanCardCount - 1) / 2) * 8 + 12}deg`,
-                        },
-                      ],
-                    },
-                  ]}
-                >
-                  <CardView
-                    isFaceDown
-                    size="small"
-                    disabled
-                    cardBackImage={equippedCardBackImage}
-                    cardBackStyle={equippedCardBack?.previewStyle}
-                  />
-                </View>
-              ))
-            ) : (
-              <Text style={styles.opponentEmptyText}>{isDealing ? 'Dealing...' : 'Empty'}</Text>
-            )}
-            {oppVisibleCount > 4 && (
-              <View style={styles.sideOverflowPill}>
-                <Text style={styles.sideOverflowPillText}>
-                  +{oppVisibleCount - 4}
-                </Text>
-              </View>
-            )}
+            <OpponentFan
+              deal={deal}
+              playerId={opp.id}
+              place={isLeft ? 'left' : 'right'}
+              cardCount={oppVisibleCount}
+              isActive={isOppTurn}
+              isDealing={isDealing}
+              seat={oppSeat}
+              playerCount={gameState.players.length}
+              cardBackImage={equippedCardBackImage}
+              cardBackStyle={equippedCardBack?.previewStyle}
+            />
             <ThrowMenu
               throwables={throwables}
               playerId={opp.id}
@@ -3812,7 +3785,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
 
     // Horizontal Layout for 12 O'Clock (Top Center)
-    const fanCardCount = Math.min(oppVisibleCount, 6);
     return (
       <View
         key={opp.id}
@@ -3854,7 +3826,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               oppVisibleCount === 1 && styles.opponentCountBadgeRival,
             ]}
           >
-            <Text style={styles.opponentCountBadgeText}>{oppVisibleCount}</Text>
+            <DealtCount
+                deal={deal}
+                isDealing={isDealing}
+                seat={oppSeat}
+                playerCount={gameState.players.length}
+                count={oppVisibleCount}
+                style={styles.opponentCountBadgeText}
+              />
           </View>
           {opp.isMuted && (
             <View style={styles.mutedBadge}>
@@ -3871,41 +3850,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         {/* Physical Face-Down Cards Fan Horizontal */}
         <View style={styles.opponentFanContainer}>
-          {fanCardCount > 0 ? (
-            Array.from({ length: fanCardCount }).map((_, idx) => (
-              <View
-                key={idx}
-                style={[
-                  styles.opponentCardWrapper,
-                  isOppTurn && styles.activeOpponentCardWrapper,
-                  {
-                    marginLeft: idx === 0 ? 0 : -22,
-                    zIndex: idx + 1,
-                    transform: [
-                      { rotate: `${(idx - (fanCardCount - 1) / 2) * 4}deg` },
-                    ],
-                  },
-                ]}
-              >
-                <CardView
-                  isFaceDown
-                  size="small"
-                  disabled
-                  cardBackImage={equippedCardBackImage}
-                  cardBackStyle={equippedCardBack?.previewStyle}
-                />
-              </View>
-            ))
-          ) : (
-            <Text style={styles.opponentEmptyText}>{isDealing ? 'Dealing...' : 'Empty'}</Text>
-          )}
-          {oppVisibleCount > 6 && (
-            <View style={styles.opponentOverflowPill}>
-              <Text style={styles.opponentOverflowPillText}>
-                +{oppVisibleCount - 6}
-              </Text>
-            </View>
-          )}
+          <OpponentFan
+            deal={deal}
+            playerId={opp.id}
+            place="top"
+            cardCount={oppVisibleCount}
+            isActive={isOppTurn}
+            isDealing={isDealing}
+            seat={oppSeat}
+            playerCount={gameState.players.length}
+            cardBackImage={equippedCardBackImage}
+            cardBackStyle={equippedCardBack?.previewStyle}
+          />
           <ThrowMenu
             throwables={throwables}
             playerId={opp.id}
@@ -4034,7 +3990,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 ) : (
                   <>
                     {/* 3-Minute Match Countdown Pill */}
-                    <MatchTimerBadge remainingMs={matchRemainingMs} isPaused={isMatchTimerPaused} />
+                    <MatchClock
+                      store={matchClock}
+                      isPaused={isMatchTimerPaused}
+                      isActive={!gameState.isGameOver && !isDealing && !isMatchTimerPaused}
+                    />
 
                     {/* Real-time Quick Taunt Bar Button */}
                     <TauntBar
@@ -4129,7 +4089,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             )}
 
             {/* Draw Deck: Positioned top-left of discard pile with counter badge */}
-            <View style={styles.drawDeckAbsoluteAnchor}>
+            <View ref={deal.deckRef} collapsable={false} style={styles.drawDeckAbsoluteAnchor}>
               <ArcadePressable
                 pressScale={0.94}
                 onPress={stableOnDrawCard}
@@ -4219,9 +4179,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         {/* 4. PLAYER HAND & ACTION CONTROLS */}
         {/* ================================================================= */}
         {(() => {
-          const visiblePlayerHand = isDealing
-            ? myPlayer.hand.slice(0, dealtCardsCount[myPlayer.id] ?? 0)
-            : pendingPenaltyCount[myPlayer.id]
+          const visiblePlayerHand = !isDealing && pendingPenaltyCount[myPlayer.id]
             ? myPlayer.hand.slice(0, Math.max(0, myPlayer.hand.length - pendingPenaltyCount[myPlayer.id]))
             : myPlayer.hand;
           const canCallRival = isTutorial
@@ -4239,6 +4197,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 isDealing,
                 gameState.isGameOver
               );
+          const myPlayerSeat = gameState.players.findIndex((p) => p.id === myPlayer.id);
           const handOverlapMargin = !isTutorial
             ? getCardOverlapMargin(visiblePlayerHand.length, windowWidth)
             : visiblePlayerHand.length <= 5
@@ -4290,9 +4249,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     </View>
                   </View>
                   <View style={styles.playerCardCountRow}>
-                    <Text style={styles.playerCardCountText}>
-                      {visiblePlayerHand.length} card{visiblePlayerHand.length === 1 ? '' : 's'}
-                    </Text>
+                    <DealtCount
+                      deal={deal}
+                      isDealing={isDealing}
+                      seat={myPlayerSeat}
+                      playerCount={gameState.players.length}
+                      count={visiblePlayerHand.length}
+                      format={formatCardCount}
+                      style={styles.playerCardCountText}
+                    />
                     {isMyTurn && !isTutorial && !gameState.isGameOver && !isDealing && !gameState.privacyMask.isActive && (
                       <TurnTimerBadge seconds={turnTimeRemaining} size="compact" />
                     )}
@@ -4355,6 +4320,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               {/* Hand anchored strictly centered in bottom slot regardless of card count */}
               {/* Out of sight until the next Pass & Play player has the phone, also while the cover fades in */}
               <View
+                ref={deal.handRef}
+                collapsable={false}
                 style={[styles.handTrayWrapper, gameState.privacyMask.isActive && styles.handHidden]}
                 pointerEvents="box-none"
               >
@@ -4409,6 +4376,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         handSize={myPlayer.hand.length}
                         isMyTurn={isMyTurnShown}
                         turnScale={turnHandScale}
+                        dealClock={deal.clock}
+                        dealtAtMs={isDealing ? getDealLandMs(myPlayerSeat, gameState.players.length, index) : null}
                         onPlay={stableOnPlayCard}
                       />
                     );
@@ -4760,6 +4729,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </View>
         )}
 
+        {isDealing && dealId > 0 && (
+          <DealingLayer
+            deal={deal}
+            dealId={dealId}
+            players={gameState.players}
+            myPlayerId={myPlayer.id}
+            handSlots={myPlayer.hand.map((_, index) =>
+              getHandSlotX(index, myPlayer.hand.length, getCardOverlapMargin(myPlayer.hand.length, windowWidth))
+            )}
+            cardBackImage={equippedCardBackImage}
+            windowWidth={windowWidth}
+            windowHeight={windowHeight}
+            onCardLanded={playCardLanding}
+            onDone={finishDealing}
+          />
+        )}
+
         {/* Active Flying Cards Overlay */}
         {flyingCards.map((card) => (
           <FlyingCard
@@ -4779,7 +4765,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   );
 };
 
+// Popups that are closed are not drawn again with every change of the screen
+const PrivacyMaskModal = skipWhileHidden(PrivacyMaskModalPopup);
+const GameOverModal = skipWhileHidden(GameOverModalPopup);
+const PrivateSeriesModal = skipWhileHidden(PrivateSeriesModalPopup);
+const LeaveConfirmationModal = skipWhileHidden(LeaveConfirmationModalPopup);
+const ModesModal = skipWhileHidden(ModesModalPopup);
+const SettingsModal = skipWhileHidden(SettingsModalPopup);
+const HowToPlayModal = skipWhileHidden(HowToPlayModalPopup);
+const TutorialCompleteModal = skipWhileHidden(TutorialCompleteModalPopup);
+
 const HEADER_PADDING = { x: 12, y: 4 };
+/** Leaving goes on in the background after this, so a bad connection never holds the player in a match. */
+const LEAVE_ROOM_WAIT_MS = 800;
+
+const formatCardCount = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
+const playCardLanding = () => soundService.playCardSnap();
 
 /** From a layout inside the left part of the top bar to a position on the screen. */
 function getHeaderEdge({ x, y, width, height }: LayoutRectangle) {
@@ -5232,40 +5233,6 @@ const styles = StyleSheet.create({
     minHeight: 38,
     marginTop: -3,
   },
-  opponentCardWrapper: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  activeOpponentCardWrapper: {
-    shadowColor: '#34D399',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.85,
-    shadowRadius: 6,
-    elevation: 6,
-  },
-  opponentOverflowPill: {
-    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginLeft: 4,
-  },
-  opponentOverflowPillText: {
-    ...FONT_LABEL_HEAVY,
-    color: '#FFFFFF',
-    fontSize: 9,
-    lineHeight: 11,
-  },
-  opponentEmptyText: {
-    ...FONT_LABEL,
-    fontSize: 9,
-    lineHeight: 11,
-    color: '#34D399',
-    paddingVertical: 8,
-  },
   rivalDeclaredBadge: {
     backgroundColor: '#FEF3C7',
     paddingHorizontal: 4,
@@ -5355,26 +5322,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 1,
     minHeight: 50,
-  },
-  sideCardWrapper: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  sideOverflowPill: {
-    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 6,
-    marginTop: 2,
-  },
-  sideOverflowPillText: {
-    ...FONT_LABEL_HEAVY,
-    color: '#FFFFFF',
-    fontSize: 9,
-    lineHeight: 11,
   },
   centerTableArena: {
     position: 'absolute',

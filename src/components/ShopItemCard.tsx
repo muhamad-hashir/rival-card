@@ -3,7 +3,7 @@ import React from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { getShopItemImageSource } from '../services/shopService';
+import { getCardBackPreviewSource } from '../services/shopService';
 import type { ShopItem } from '../services/shopService';
 import { FONT_BODY, FONT_DISPLAY, FONT_LABEL, FONT_LABEL_HEAVY } from '../styles/typography';
 import { AvatarIcon } from './AvatarIcon';
@@ -92,7 +92,7 @@ const ActionButton: React.FC<{ button: ShopButton; width: number }> = ({ button,
 
 /** A back lies a little turned behind the same back, like two cards in a hand. */
 const CardBackPreview: React.FC<{ item: ShopItem }> = ({ item }) => {
-  const image = item.image || getShopItemImageSource(item.id);
+  const image = getCardBackPreviewSource(item.id) || item.image;
   return (
     <View style={styles.cardBacks}>
       {(['12deg', '-4deg'] as const).map((rotate) => (
@@ -170,7 +170,36 @@ interface ShopItemCardProps {
   children?: ReactNode;
 }
 
-export const ShopItemCard: React.FC<ShopItemCardProps> = ({
+/** The same button for the player. `onPress` is left out: the store always runs its newest handler. */
+function isSameAction(a: ShopAction, b: ShopAction): boolean {
+  if (a === 'equipped' || b === 'equipped') return a === b;
+  return (
+    a.look === b.look &&
+    a.text === b.text &&
+    a.currency === b.currency &&
+    a.isLocked === b.isLocked &&
+    a.isBusy === b.isBusy &&
+    a.disabled === b.disabled &&
+    a.accessibilityLabel === b.accessibilityLabel &&
+    a.testID === b.testID
+  );
+}
+
+export function isSameShopItemCard(before: ShopItemCardProps, after: ShopItemCardProps): boolean {
+  return (
+    before.item === after.item &&
+    before.width === after.width &&
+    before.tag === after.tag &&
+    before.packSize === after.packSize &&
+    before.avatarSize === after.avatarSize &&
+    before.isDimmed === after.isDimmed &&
+    before.description === after.description &&
+    before.children === after.children &&
+    isSameAction(before.action, after.action)
+  );
+}
+
+export const ShopItemCard: React.FC<ShopItemCardProps> = React.memo(({
   item,
   width,
   action,
@@ -222,7 +251,7 @@ export const ShopItemCard: React.FC<ShopItemCardProps> = ({
       )}
     </View>
   );
-};
+}, isSameShopItemCard);
 
 // The card fills this part of its picture, the rest is a white margin
 const BACK_WIDTH = 70;

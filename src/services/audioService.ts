@@ -189,6 +189,14 @@ function getMirrorAsset(): any {
   }
 }
 
+/** Music that kept playing this long counts as fine again. */
+const BGM_RETRY_FORGET_MS = 15_000;
+
+/** Wait before background music that stopped by itself is started again: at once, then 1, 2, 4 and at most 8 seconds. */
+export function getBgmRetryPause(tries: number): number {
+  return tries === 0 ? 0 : Math.min(8000, 500 * 2 ** Math.min(tries, 4));
+}
+
 export class AudioService {
   private currentBgmType: BgmTrackType = 'none';
   private currentBgmPlayer: any | null = null;
@@ -603,54 +611,54 @@ export class AudioService {
 
   private attachBgmLoopSafety(player: any, trackType: Exclude<BgmTrackType, 'none'>): void {
     if (!player || typeof player.addListener !== 'function') return;
+    // A refused play() reports "not playing" again, for example during a phone call. Without a pause between
+    // the tries that never ends and freezes the game.
+    let tries = 0;
+    let lastTryAt = 0;
+    let isTryPlanned = false;
+
+    const playAgain = (fromStart: boolean) => {
+      if (isTryPlanned) return;
+      isTryPlanned = true;
+      const run = async () => {
+        try {
+          const s = await settingsService.getSettings();
+          if (
+            !s.bgmEnabled ||
+            this.masterMuted ||
+            this.isBgmPaused ||
+            this.currentBgmPlayer !== player ||
+            this.currentBgmType !== trackType
+          ) {
+            return;
+          }
+          player.loop = true;
+          player.muted = false;
+          this.applyPlayerBgmParams(player, this.currentBgmRate, this.getActiveBgmVolume(trackType));
+          if (fromStart) player.seekTo?.(0)?.catch?.(() => {});
+          player.play();
+        } catch {
+          // the next status update tries again
+        } finally {
+          isTryPlanned = false;
+        }
+      };
+      const now = Date.now();
+      if (now - lastTryAt > BGM_RETRY_FORGET_MS) tries = 0;
+      const pause = getBgmRetryPause(tries++);
+      lastTryAt = now + pause;
+      if (pause === 0) void run();
+      else setTimeout(run, pause);
+    };
+
     try {
       this.bgmStatusSubscription = player.addListener('playbackStatusUpdate', (status: any) => {
         if (this.currentBgmPlayer !== player || this.currentBgmType !== trackType) return;
         if (this.isBgmPaused) return;
 
         // Expo-audio players created from local modules can finish native load asynchronously after initial play()
-        if (status?.isLoaded && !status?.playing && !status?.didJustFinish) {
-          settingsService.getSettings().then((s) => {
-            if (
-              s.bgmEnabled &&
-              !this.masterMuted &&
-              !this.isBgmPaused &&
-              this.currentBgmPlayer === player &&
-              this.currentBgmType === trackType
-            ) {
-              try {
-                player.loop = true;
-                player.muted = false;
-                this.applyPlayerBgmParams(
-                  player,
-                  this.currentBgmRate,
-                  this.getActiveBgmVolume(trackType)
-                );
-                player.play();
-              } catch {}
-            }
-          }).catch(() => {});
-        } else if (status?.didJustFinish) {
-          settingsService.getSettings().then((s) => {
-            if (
-              s.bgmEnabled &&
-              !this.masterMuted &&
-              !this.isBgmPaused &&
-              this.currentBgmPlayer === player &&
-              this.currentBgmType === trackType
-            ) {
-              try {
-                this.applyPlayerBgmParams(
-                  player,
-                  this.currentBgmRate,
-                  this.getActiveBgmVolume(trackType)
-                );
-                player.seekTo?.(0)?.catch?.(() => {});
-                player.play();
-              } catch {}
-            }
-          }).catch(() => {});
-        }
+        if (status?.didJustFinish) playAgain(true);
+        else if (status?.isLoaded && !status?.playing) playAgain(false);
       });
     } catch {
       // Ignore on environments without addListener

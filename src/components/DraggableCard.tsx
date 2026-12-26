@@ -14,9 +14,11 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import { CardView } from './CardView';
 import { hapticsService } from '../services/hapticsService';
 import { HAND_CARD_TOP, HAND_CARD_WIDTH } from '../utils/boardLayout';
+import { getDealTurnProgress } from '../utils/dealing';
 import {
   getBottomAnchorOffset,
   getHandCardOpacity,
@@ -46,6 +48,9 @@ interface DraggableCardProps {
   isMyTurn?: boolean;
   /** Size of the hand cards on my turn; 1 when a long hand has no room to grow. */
   turnScale?: number;
+  /** While dealing: the card is invisible until this moment on the clock, then it turns its face up. */
+  dealClock?: SharedValue<number>;
+  dealtAtMs?: number | null;
   /** `release` is set for drags: the offset from the hand slot where the card was let go. */
   onPlay: (card: Card, release?: { x: number; y: number }) => void;
   onTap?: (card: Card) => void;
@@ -63,6 +68,8 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
   handSize,
   isMyTurn = false,
   turnScale = 1,
+  dealClock,
+  dealtAtMs = null,
   onPlay,
   onTap,
 }) => {
@@ -72,7 +79,9 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
   const isGlowing = isRaisedForTurn && isPlayable && !disabled && !isSelected;
   const lifts = getHandLifts(isRaisedForTurn, turnScale);
   const growthTarget = isRaisedForTurn ? turnScale : 1;
-  const opacityTarget = getHandCardOpacity({ isMyTurn, isPlayable, isDisabled: disabled, isSelected });
+  // Solid while dealing, so cards that land on each other do not shine through
+  const opacityTarget =
+    dealtAtMs !== null ? 1 : getHandCardOpacity({ isMyTurn, isPlayable, isDisabled: disabled, isSelected });
   const growth = useSharedValue(growthTarget);
   const faceOpacity = useSharedValue(opacityTarget);
   const glowOpacity = useSharedValue(isGlowing ? 1 : 0);
@@ -233,14 +242,17 @@ export const DraggableCard: React.FC<DraggableCardProps> = React.memo(({
       isSelected ||
       isTutorialHighlighted ||
       liftY.value < -4;
+    const turned = dealClock && dealtAtMs !== null ? getDealTurnProgress(dealClock.value, dealtAtMs) : 1;
 
     return {
+      opacity: turned > 0 ? 1 : 0,
       transform: [
         { translateX: slideX.value + translateX.value },
         { translateY: currentY + getBottomAnchorOffset(growth.value) },
         { rotateZ },
         // The larger one wins, so a dragged card does not grow twice
         { scale: Math.max(growth.value, scale.value * tutorialPulse.value) },
+        { scaleX: turned },
       ],
       zIndex: isElevated ? 999 : zIndex,
     };

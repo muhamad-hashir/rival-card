@@ -19,6 +19,7 @@ import { HomeScreen, SetupPreset } from './src/screens/HomeScreen';
 import { GameScreen } from './src/screens/GameScreen';
 import { FULL_HAND_TIME, LoadingScreen } from './src/screens/LoadingScreen';
 import { FONT_ASSETS } from './src/styles/typography';
+import { useScreenCurtain } from './src/components/ScreenCurtain';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { supabase } from './src/services/supabase';
 import { authService } from './src/services/authService';
@@ -62,6 +63,7 @@ function MainAppContent() {
 
   const [currentScreen, setCurrentScreen] = useState<'home' | 'game'>('home');
   const [activePreset, setActivePreset] = useState<SetupPreset>('vs_bot_2p');
+  const { changeScreen, changeScreenNow, curtain } = useScreenCurtain();
   const [isTutorialSession, setIsTutorialSession] = useState(false);
   const [activeOnlineMatch, setActiveOnlineMatch] = useState<{
     initialState: GameState;
@@ -405,34 +407,46 @@ function MainAppContent() {
     };
   }, []);
 
-  const handleStartOfflineGame = useCallback((preset: SetupPreset) => {
-    setIsTutorialSession(false);
-    setActivePreset(preset);
-    setActiveOnlineMatch(null);
-    setCurrentScreen('game');
-  }, []);
+  const handleStartOfflineGame = useCallback(
+    (preset: SetupPreset) => {
+      changeScreen('landscape', () => {
+        setIsTutorialSession(false);
+        setActivePreset(preset);
+        setActiveOnlineMatch(null);
+        setCurrentScreen('game');
+      });
+    },
+    [changeScreen]
+  );
 
   const handleStartTutorialGame = useCallback(() => {
-    setIsTutorialSession(true);
-    setActivePreset('vs_bot_2p');
-    setActiveOnlineMatch(null);
-    setCurrentScreen('game');
-  }, []);
+    changeScreen('landscape', () => {
+      setIsTutorialSession(true);
+      setActivePreset('vs_bot_2p');
+      setActiveOnlineMatch(null);
+      setCurrentScreen('game');
+    });
+  }, [changeScreen]);
 
+  // Without closing first: messages of an online match must never arrive before its screen exists
   const handleStartOnlineGame = useCallback(
     (initialState: GameState, playerId: string, roomCode: string, isQuickMatch: boolean = false) => {
-      setIsTutorialSession(false);
-      setActiveOnlineMatch({ initialState, playerId, roomCode, isQuickMatch });
-      setCurrentScreen('game');
+      changeScreenNow('landscape', () => {
+        setIsTutorialSession(false);
+        setActiveOnlineMatch({ initialState, playerId, roomCode, isQuickMatch });
+        setCurrentScreen('game');
+      });
     },
-    []
+    [changeScreenNow]
   );
 
   const handleGoHome = useCallback(() => {
-    setIsTutorialSession(false);
-    setActiveOnlineMatch(null);
-    setCurrentScreen('home');
-  }, []);
+    changeScreen('portrait', () => {
+      setIsTutorialSession(false);
+      setActiveOnlineMatch(null);
+      setCurrentScreen('home');
+    });
+  }, [changeScreen]);
 
   // Every picture of the loading screen is drawn. It stays until all cards have been shown, so a fast start does
   // not cut it off halfway. The game keeps loading in that time, so a slower start does not take longer.
@@ -477,6 +491,7 @@ function MainAppContent() {
           onGoHome={handleGoHome}
         />
       )}
+      {curtain}
     </GestureHandlerRootView>
   );
 }
